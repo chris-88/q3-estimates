@@ -28,7 +28,8 @@ export type BusinessRow = {
 export type ClaimOutcome =
   | { outcome: 'claimed'; freeDraftsRemaining: number }
   | { outcome: 'replay'; result: unknown }
-  | { outcome: 'in_progress' | 'not_found' | 'bad_path' | 'rate_limited' }
+  | { outcome: 'in_progress' | 'not_found' | 'bad_path' }
+  | { outcome: 'rate_limited'; reason?: 'hourly' | 'daily' }
   | { outcome: 'allowance_exhausted' }
 
 export type Usage = {

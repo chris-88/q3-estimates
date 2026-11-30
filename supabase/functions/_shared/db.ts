@@ -66,10 +66,17 @@ export function createDb(): Db {
       const [r] = await q`
         select private.claim_ai_operation(${owner}, ${estimateId}, ${operationId}, ${kind},
           ${audioPath}) as c`
-      const c = r?.c as { outcome: string; result?: unknown; free_drafts_remaining?: number }
+      const c = r?.c as {
+        outcome: string
+        result?: unknown
+        free_drafts_remaining?: number
+        reason?: string
+      }
       if (c.outcome === 'claimed')
         return { outcome: 'claimed', freeDraftsRemaining: c.free_drafts_remaining ?? 0 }
       if (c.outcome === 'replay') return { outcome: 'replay', result: c.result }
+      if (c.outcome === 'rate_limited')
+        return { outcome: 'rate_limited', reason: c.reason === 'daily' ? 'daily' : 'hourly' }
       return { outcome: c.outcome } as ClaimOutcome
     },
     async completeAi(operationId, usage, result) {
@@ -80,14 +87,7 @@ export function createDb(): Db {
       await q`select private.fail_ai_operation(${operationId}, ${errorCode}, ${q.json(usage)})`
     },
     async freeDraftsRemaining(owner) {
-      const [r] = await q`
-        select greatest(coalesce(a.free_draft_limit, 3) - (
-          select count(distinct coalesce(u.estimate_id::text, u.id::text))
-          from public.ai_usage u
-          where u.owner_id = ${owner} and u.status in ('pending', 'succeeded')
-        ), 0)::integer as n
-        from (select ${owner}::uuid as owner_id) o
-        left join public.usage_accounts a on a.owner_id = o.owner_id`
+      const [r] = await q`select private.free_drafts_remaining(${owner}) as n`
       return Number(r?.n ?? 0)
     },
     async audioDue(limit) {

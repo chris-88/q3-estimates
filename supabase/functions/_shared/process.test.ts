@@ -239,6 +239,18 @@ Deno.test('claim outcomes map to typed errors', async () => {
   }
 })
 
+Deno.test('a daily limit says so', async () => {
+  const { db, storage } = setup()
+  db.claimOverride = { outcome: 'rate_limited', reason: 'daily' }
+  const res = await handleProcess(OWNER, text(), {
+    db,
+    storage,
+    extractor: fakeExtractor(MODEL_OUTPUT),
+    transcriber: null,
+  })
+  assertEquals(res, { status: 429, body: { reason: 'daily', error: 'rate_limited' } })
+})
+
 Deno.test("another trader's estimate is not found, and bad input is refused", async () => {
   const { db, storage } = setup()
   const deps = { db, storage, extractor: fakeExtractor(MODEL_OUTPUT), transcriber: null }
