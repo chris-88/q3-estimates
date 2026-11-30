@@ -1,0 +1,24 @@
+// Public surface of the pricing engine. Pure TypeScript with relative `.ts` imports and no
+// platform APIs, so the Deno functions import the same files (see docs/backend.md, "Shared code").
+export {
+  calculatePrice,
+  FORMULA_VERSION,
+  MAX_CENTS,
+  MAX_COMPANY_COST_PCT,
+  MAX_DAYS,
+  MAX_OTHER_COSTS,
+  RANGE_PRESETS,
+  type Breakdown,
+  type DetailedInput,
+  type FormulaVersion,
+  type LabourInput,
+  type PriceError,
+  type PriceErrorCode,
+  type PriceInput,
+  type PriceMode,
+  type PriceQuote,
+  type PriceResult,
+  type SingleInput,
+} from './price.ts'
+export { taxLabel, TAX_MODES, type TaxLabelResult, type TaxMode } from './tax.ts'
+export { formatEuro, formatEuroRange } from './format.ts'
