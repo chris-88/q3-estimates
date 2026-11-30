@@ -12,6 +12,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
+    "test:e2e": "playwright test",
     "test:coverage": "vitest run --coverage",
     "db:migrate": "scripts/db-migrate.sh",
     "test:db": "scripts/db-test.sh",
@@ -19,6 +20,7 @@
     "brand:images": "node scripts/brand-images.cjs"
   },
   "dependencies": {
+    "@base-ui/react": "^1.9.0",
     "@fontsource/roboto": "^5.3.0",
     "@hookform/resolvers": "^7.0.7",
     "@supabase/supabase-js": "^2.119.2",

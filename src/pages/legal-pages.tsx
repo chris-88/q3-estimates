@@ -1,0 +1,145 @@
+import type { ReactNode } from 'react'
+import { PublicLayout } from '@/components/layout'
+
+/*
+ * Drafts. The bracketed placeholders are for the seller to fill in: who they are, where they are,
+ * how to reach them and which processors they use. Nothing in brackets is invented.
+ */
+
+function LegalPage({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <PublicLayout>
+      <article className="[&_h2]:text-title mx-auto flex w-full max-w-prose flex-col gap-4 px-4 pt-4 pb-12 [&_h2]:mt-4 [&_h2]:font-medium [&_li]:ml-5 [&_li]:list-disc">
+        <p
+          role="note"
+          className="border-destructive text-destructive rounded-md border p-3 text-sm font-medium"
+        >
+          Draft, not yet in force. Text in [square brackets] is still to be completed.
+        </p>
+        <h1 className="text-section font-medium">{title}</h1>
+        {children}
+      </article>
+    </PublicLayout>
+  )
+}
+
+export function PrivacyPage() {
+  return (
+    <LegalPage title="Privacy notice">
+      <p>
+        Q3 Estimates is provided by [seller&apos;s legal name], [address]. We decide how your
+        personal data is used in Q3 Estimates and are responsible for it. Contact: [contact email or
+        phone for privacy questions].
+      </p>
+
+      <h2>What we collect</h2>
+      <ul>
+        <li>Your account email, used to send your sign-in codes and to identify your account.</li>
+        <li>
+          Your business details: business name, logo or initials, phone, email, and the pricing
+          defaults you choose to save.
+        </li>
+        <li>
+          Recordings of your site visits. They are used only to write up your estimate and are
+          deleted after processing, or within [24 hours] if processing fails.
+        </li>
+        <li>The estimates you create, including the scope, prices and notes you enter.</li>
+        <li>
+          Your customers&apos; contact details that you enter (such as a name, phone number, email
+          or address) so that you can send them an estimate.
+        </li>
+        <li>Basic technical records needed to keep the service secure and working.</li>
+      </ul>
+
+      <h2>Why we use it</h2>
+      <p>
+        To provide the service you signed up for: signing you in, producing and showing your
+        estimates, sending them where you ask, and keeping account of the usage you pay for. [Lawful
+        bases to be confirmed.]
+      </p>
+
+      <h2>Your customers&apos; details</h2>
+      <p>
+        When you enter a customer&apos;s details, you are responsible for having a good reason to
+        use them, and for telling your customer how you use them. [Seller&apos;s role for customer
+        data, for example processor on the trader&apos;s behalf, to be confirmed.]
+      </p>
+
+      <h2>Who processes it for us</h2>
+      <ul>
+        <li>[Hosting and database provider, location]</li>
+        <li>[Email provider for sign-in codes]</li>
+        <li>[Speech-to-text provider]</li>
+        <li>[AI provider used to structure the scope]</li>
+        <li>[Payment provider]</li>
+      </ul>
+
+      <h2>How long we keep it</h2>
+      <p>
+        Recordings: deleted after processing. Account, business details and estimates: while your
+        account is open, then [retention period]. Payment records: [period required by law].
+      </p>
+
+      <h2>Your rights</h2>
+      <p>
+        You can ask for a copy of your data, ask us to correct or delete it, or object to how we use
+        it, by contacting [contact]. You can also complain to the Data Protection Commission
+        (dataprotection.ie).
+      </p>
+
+      <p className="text-muted-foreground text-sm">Last updated: [date].</p>
+    </LegalPage>
+  )
+}
+
+export function TermsPage() {
+  return (
+    <LegalPage title="Terms of use">
+      <p>
+        These terms are between you and [seller&apos;s legal name], [address] (&quot;we&quot;).
+        Contact: [contact email or phone].
+      </p>
+
+      <h2>What Q3 Estimates is</h2>
+      <p>
+        Q3 Estimates is a tool that helps you write up an estimate from your own notes and figures.
+        It gives you information, not advice. It suggests a scope from what you record or type, and
+        works out a price from the figures you enter.
+      </p>
+
+      <h2>Your prices are your responsibility</h2>
+      <p>
+        You check every estimate before you send it. You are responsible for the scope, the prices,
+        the VAT treatment and anything else you send to your customer, and for any agreement you
+        make with them. We do not see your customer&apos;s job and cannot know whether a price is
+        right for it.
+      </p>
+
+      <h2>Your account</h2>
+      <p>
+        You sign in with a code sent to your email. Keep access to that email secure. You must give
+        accurate business details, and only enter customer details you are entitled to use.
+      </p>
+
+      <h2>Credit and payment</h2>
+      <p>
+        Payments are not open yet. When they open: [how credit is bought and used, the founding
+        offer, refunds, VAT on credit, and what happens to unused credit].
+      </p>
+
+      <h2>Availability</h2>
+      <p>
+        We work to keep the service running but cannot promise it will always be available or free
+        of errors. [Limits of liability to be completed.]
+      </p>
+
+      <h2>Ending your account</h2>
+      <p>[How to close an account and what happens to its data.]</p>
+
+      <h2>Law</h2>
+      <p>These terms are governed by the law of [Ireland].</p>
+
+      <p className="text-muted-foreground text-sm">Last updated: [date].</p>
+    </LegalPage>
+  )
+}

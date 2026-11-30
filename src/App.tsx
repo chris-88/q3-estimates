@@ -1,13 +1,44 @@
+import { Navigate, Route, Routes } from 'react-router'
+import { ComingNextPage, HomePage } from '@/pages/home-page'
+import { LandingPage } from '@/pages/landing-page'
+import { PrivacyPage, TermsPage } from '@/pages/legal-pages'
+import { SettingsPage, SetupPage } from '@/pages/setup-pages'
+import { SignInPage } from '@/pages/sign-in-page'
+import { RequireBusiness, RequireSignedIn, SessionProvider, SignedOutOnly } from '@/session'
+
 export default function App() {
   return (
-    <div className="flex min-h-dvh flex-col">
-      <header className="px-4 py-4">
-        <img src="/brand/q3-full-black.svg" alt="Q3 Interiors" className="h-auto w-36 md:w-40" />
-      </header>
-      <main className="max-w-form mx-auto flex w-full flex-1 flex-col justify-center gap-3 px-4 pb-24">
-        <h1 className="text-display font-medium">Do the work. Not the paperwork.</h1>
-        <p className="text-body text-muted-foreground">Coming soon.</p>
-      </main>
-    </div>
+    <SessionProvider>
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <SignedOutOnly>
+              <LandingPage />
+            </SignedOutOnly>
+          }
+        />
+        <Route
+          path="/sign-in"
+          element={
+            <SignedOutOnly>
+              <SignInPage />
+            </SignedOutOnly>
+          }
+        />
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route element={<RequireSignedIn />}>
+          <Route path="/setup" element={<SetupPage />} />
+          <Route element={<RequireBusiness />}>
+            <Route path="/home" element={<HomePage />} />
+            <Route path="/record" element={<ComingNextPage what="record" />} />
+            <Route path="/type" element={<ComingNextPage what="type" />} />
+            <Route path="/settings" element={<SettingsPage />} />
+          </Route>
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </SessionProvider>
   )
 }

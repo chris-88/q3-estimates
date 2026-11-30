@@ -6,7 +6,7 @@ Guidance for the development agent working on this project. Read this fully befo
 
 Q3 Estimates is a voice-first estimating tool for sole traders in any trade, sold under the Q3 Interiors brand: record a site visit, check an editable scope and price, and send a branded estimate link. Usage is paid for with prepaid credits. It is multi-tenant: each trader sees only their own data. A mobile-first installable web app (PWA).
 
-The briefs live in the vault at `~/vault/cards/canonical/q3/` (`q3-estimates-developer-brief`, `q3-estimates-product-overview`); read them before building a feature. The sister app is `~/code/q3-interiors` (same brand, same self-hosted pattern). Right now this repo is a scaffold: a hello page, the brand, the PWA shell and the deploy.
+The briefs live in the vault at `~/vault/cards/canonical/q3/` (`q3-estimates-developer-brief`, `q3-estimates-product-overview`); read them before building a feature. The sister app is `~/code/q3-interiors` (same brand, same self-hosted pattern). Phase 1 (foundation) is built: landing, sign-in by emailed code, business setup and Settings, the home shell, draft legal pages and the PWA. Recording, pricing, delivery and payments are later phases.
 
 | Concern            | Choice                                                                                                                                                                     |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -57,6 +57,32 @@ If you can't satisfy an item, say so explicitly rather than quietly skipping it.
 - The service worker caches this app's own files only, never another origin, so no trader data is cached. The app is online-only.
 - shadcn components land in `src/components/ui/`; check shadcn before hand-building a component.
 - Conventional commits, one concern each.
+
+## Routes (HashRouter)
+
+| Route                    | Who        | What                                                                                                                           |
+| ------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `/#/`                    | signed out | Landing: "Do the work. Not the paperwork.", record/check/send, the founding offer marked "Opening soon", "Sign in or register" |
+| `/#/sign-in`             | signed out | Email, then the six-digit code (Supabase email OTP); signed in it goes to `/#/home`                                            |
+| `/#/privacy`, `/#/terms` | anyone     | Labelled drafts with [bracketed] placeholders for the seller's legal name, address, contact and processors                     |
+| `/#/setup`               | signed in  | First run: business details and pricing defaults; once a business exists it goes to `/#/home`                                  |
+| `/#/home`                | business   | "Record estimate" (the one filled action), "Type it instead", balance slot (hidden), history (empty state), install hint once  |
+| `/#/record`, `/#/type`   | business   | Placeholder "Coming next" (Phase 2)                                                                                            |
+| `/#/settings`            | business   | The same business form, and Sign out                                                                                           |
+
+Gates (`src/session.tsx`): signed-in routes without a session go to `/#/sign-in` (to `/#/` after a deliberate sign-out); routes marked "business" go to `/#/setup` while the trader has no `businesses` row. Unknown routes go to `/#/`.
+
+## Foundation decisions (Phase 1, 2026-11-30)
+
+- **Sign-in**: `signInWithOtp` (`shouldCreateUser: true`, open registration) then `verifyOtp` (`type: 'email'`); no password, no link. The client stores the session in localStorage (`storageKey` `q3-estimates-auth`, `detectSessionInUrl: false`), so it survives closing the installed app. The email a code went to is kept for an hour (`q3.estimates.pendingSignIn`, never the code) so the code step survives the app being unloaded while the trader reads their mail. "Send a new code" waits 60 seconds (the auth server's per-address limit); a 429 shows the wait the server gives. A wrong and an expired code read the same ("That code did not work…"); GoTrue does not tell them apart. Sign-out is local scope (other devices stay signed in). Error mapping: `src/lib/auth-errors.ts`.
+- **Sign-in email**: `supabase/templates/sign-in-code.html` shows the code only (`{{ .Token }}`), no link: a link would open a browser and leave the installed app, and with the hash router a token in the URL is a route. The stack fetches it by raw GitHub URL (infra `stacks/q3-estimates/docker-compose.q3-estimates.yml`, as the saoi stack does).
+- **`businesses`** (migration `20261130130000_businesses`): one row per trader, `owner_id` = `auth.users.id`. Exactly: `owner_id`, `name` (required, 1 to 120), `logo_path` (under `<owner_id>/`), `initials` (1 to 3), `phone`, `email`, `daily_rate_cents`, `company_cost_pct`, `profit_pct` (below 100: profit is a share of the price, gross margin), `range_pct`, `tax_mode` (`unset` default, `none`, `included`, `plus`), `tax_rate_pct` (required for `plus`, typed by the trader, never prefilled), `created_at`, `updated_at` (trigger). Owner select/insert/update under RLS, no delete (the row goes with the account), default grants revoked, anon nothing. `supabase/tests/businesses.sql` checks trader A against trader B and anon.
+- **Logos**: private bucket `logos` (PNG, JPEG, WebP; 1 MB), owner-scoped policies on `<owner_id>/…`. The browser scales a picked image to 512px on its longest side and saves PNG (JPEG if still over 1 MB; `src/lib/logo-image.ts`), so a phone photo fits. Each upload gets a new name (`<owner_id>/logo-<ms>.<ext>`) so a sent estimate can keep the logo it went out with; old files are not deleted yet. Screens show it through a one-hour signed URL. A public estimate page will need a server function to read it.
+- **Saved defaults**: money in cents, typed in euro ("300", "€1,200.50"); percentages to two decimals. Range presets 5, 10, 15 fill the field. VAT is a label only. Wording in `src/components/business-form.tsx`.
+- **Forward compatibility**: `businessRowSchema` takes any `tax_mode` (`openEnum`), numeric strings and extra columns; an unknown VAT mode shows "set by a newer version" and a save leaves it unchanged (`formToWrite` omits it).
+- **Updates and forms** (`src/pwa.ts`): a new service worker still takes over at once, but the page reloads only when no form has unsaved changes (`useUnsavedChanges`); meanwhile a note says it will load after saving.
+- **Install hint**: on the first home screen after the first sign-in on a device (localStorage `q3.estimates.installHintSeen`), dismissible, hidden when running installed: Chrome's own prompt where offered, else the iPhone Share > Add to Home Screen or Android ⋮ > Add to Home screen instruction.
+- **Tests**: `npm run test` (unit, with `src/test/fake-backend.ts` stubbing fetch), `npm run test:e2e` (Playwright at 390px against `vite preview`; `e2e/fake-backend.ts` fakes Auth, `businesses` and storage; `SCREENSHOT_DIR=<dir>` saves screenshots; build first), `npm run test:db` (every `supabase/tests/*.sql` against the live database, rolled back; not in CI).
 
 ## Brand
 
