@@ -247,6 +247,33 @@ Deno.test("another trader's estimate is not found, and bad input is refused", as
   assertEquals((await handleProcess(OWNER, null, deps)).status, 400)
 })
 
+Deno.test('an over-long recording is refused by size before any provider is called', async () => {
+  const { db, storage } = setup()
+  const path = `${OWNER}/${ESTIMATE}/long.webm`
+  storage.audio.set(path, { bytes: new Uint8Array(180 * 24_000 + 1), contentType: 'audio/webm' })
+  let transcribed = false
+  const res = await handleProcess(
+    OWNER,
+    { estimateId: ESTIMATE, operationId: OP, input: { kind: 'audio', path, durationSeconds: 60 } },
+    {
+      db,
+      storage,
+      extractor: fakeExtractor(MODEL_OUTPUT),
+      transcriber: {
+        provider: 'x',
+        model: 'x',
+        transcribe: () => {
+          transcribed = true
+          return Promise.resolve({ text: 'x', durationSeconds: 1 })
+        },
+      },
+    },
+  )
+  assertEquals((res.body as { reason: string }).reason, 'audio_too_large')
+  assertEquals(transcribed, false)
+  assertEquals(db.ops.get(OP)?.usage, {})
+})
+
 Deno.test('the sweep deletes due audio and records it', async () => {
   const { db, storage } = setup()
   db.due = ['a/b/c.webm']

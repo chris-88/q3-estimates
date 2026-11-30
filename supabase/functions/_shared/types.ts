@@ -83,6 +83,8 @@ export interface Db {
   resolveLink(tokenHash: string): Promise<ResolvedLink | null>
   recordView(tokenHash: string): Promise<ResolvedLink | null>
   rateLimitTake(bucket: string, addrHash: string, limit: number): Promise<boolean>
+  /** The pg_cron secret from Vault (private.cron_secret), or null. */
+  cronSecret(): Promise<string | null>
 }
 
 export interface Storage {
