@@ -70,7 +70,7 @@ export async function handleProcess(
     case 'in_progress':
       return fail('conflict', 409)
     case 'rate_limited':
-      return fail('rate_limited', 429)
+      return fail('rate_limited', 429, claim.reason ? { reason: claim.reason } : {})
     case 'allowance_exhausted':
       return fail('allowance_exhausted', 402)
     case 'claimed':
