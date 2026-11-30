@@ -23,7 +23,9 @@ import {
   missingText,
   type EstimateRow,
 } from '@/lib/estimate-row'
-import { formatEuroRange } from '@/lib/pricing'
+import { formatEuroRange, formatMicros } from '@/lib/pricing'
+import { sendCost, type SendCost } from '@/lib/credits'
+import { useCreditSummary } from '@/api/credits'
 import { emailLink, shareMessage, whatsAppLink } from '@/lib/share'
 import { cn } from '@/lib/utils'
 import { useBusinessRow } from '@/session'
@@ -64,6 +66,7 @@ function Send({ row }: { row: EstimateRow }) {
   const logo = useLogoUrl(business.logo_path)
   const delivery = useDelivery(row)
   const publish = usePublish()
+  const summary = useCreditSummary()
   const idempotencyKey = useRef(crypto.randomUUID())
   const [problem, setProblem] = useState<Problem | null>(null)
   const [published, setPublished] = useState<PublishResponse | null>(null)
@@ -112,6 +115,8 @@ function Send({ row }: { row: EstimateRow }) {
   })
   const preview = { ...snapshot, business: { ...snapshot.business, logoUrl: logo.data ?? null } }
   const replacing = row.current_version_id !== null
+  const cost: SendCost | null = summary.data ? sendCost(summary.data, row.id) : null
+  const short = problem?.kind === 'balance' || (cost?.kind === 'charge' && !cost.enough)
 
   function confirm() {
     if (publish.isPending) return
@@ -183,16 +188,41 @@ function Send({ row }: { row: EstimateRow }) {
         <p className="text-muted-foreground text-sm">
           It counts as delivered when your customer opens the link and taps View estimate.
         </p>
+        <CostLine cost={cost} />
         {problem && <ProblemText problem={problem} channel={row.channel} />}
-        <Button className="h-12 w-full text-base" disabled={publish.isPending} onClick={confirm}>
-          {publish.isPending
-            ? 'Creating the link…'
-            : problem?.kind === 'price_changed'
-              ? 'Yes, send this price'
-              : 'Yes, create the link'}
-        </Button>
+        {short ? (
+          <Link
+            to={`/credits?back=${encodeURIComponent(`/estimates/${row.id}/send`)}`}
+            className={cn(buttonVariants(), 'h-12 w-full text-base')}
+          >
+            Add credit
+          </Link>
+        ) : (
+          <Button className="h-12 w-full text-base" disabled={publish.isPending} onClick={confirm}>
+            {publish.isPending
+              ? 'Creating the link…'
+              : problem?.kind === 'price_changed'
+                ? 'Yes, send this price'
+                : 'Yes, create the link'}
+          </Button>
+        )}
       </section>
     </AppLayout>
+  )
+}
+
+function CostLine({ cost }: { cost: SendCost | null }) {
+  if (!cost) return null
+  if (cost.kind === 'none')
+    return <p className="text-sm">No usage on this estimate: sending it costs nothing.</p>
+  if (cost.kind === 'free')
+    return <p className="text-sm">This is one of your free drafts: sending it costs nothing.</p>
+  return (
+    <p className="text-sm">
+      Usage for this estimate: {formatMicros(cost.usageMicros)}. Available:{' '}
+      {formatMicros(cost.availableMicros)}. You are only charged when your customer opens the
+      estimate.
+    </p>
   )
 }
 
@@ -228,8 +258,8 @@ function ProblemText({ problem, channel }: { problem: Problem; channel: string |
     case 'balance':
       return (
         <p role="alert" className="text-destructive">
-          Your usage balance does not cover sending this estimate. Top-ups open soon; nothing was
-          sent and your estimate is saved.
+          Your available credit does not cover this estimate&apos;s usage. Nothing was sent and your
+          estimate is saved: add credit, then come back to send it.
         </p>
       )
     case 'rate_limited':

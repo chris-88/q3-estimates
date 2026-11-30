@@ -3,19 +3,31 @@ import { FileText, Plus } from 'lucide-react'
 import { InstallHint } from '@/components/install-hint'
 import { AppLayout } from '@/components/layout'
 import { buttonVariants } from '@/components/ui/button'
+import { useCreditSummary } from '@/api/credits'
 import { useEstimateHistory } from '@/api/estimates'
+import { formatMicros } from '@/lib/pricing'
 import { ErrorBlock, LoadingBlock } from '@/components/states'
 import { businessIdentity } from '@/lib/estimate-row'
 import { historyLine } from '@/lib/history'
 import { cn } from '@/lib/utils'
 import { useBusinessRow, useUser } from '@/session'
 
-/**
- * The credit balance, once payments are live (Phase 4). The slot is kept in the layout so the
- * home screen does not shift when it arrives; for now it renders nothing.
- */
+/** The credit balance, quiet, linking to Credits. Nothing while it loads or if it fails. */
 function BalanceSlot() {
-  return null
+  const summary = useCreditSummary()
+  if (!summary.data) return null
+  const s = summary.data
+  return (
+    <Link
+      to="/credits"
+      className="border-rule flex min-h-12 shrink-0 flex-col items-end justify-center rounded-md border px-3 py-1 text-right"
+    >
+      <span className="text-sm font-medium">{formatMicros(s.availableMicros)}</span>
+      <span className="text-muted-foreground text-xs">
+        {s.freeAllowanceApplies ? `${s.freeDraftsRemaining} free drafts left` : 'Credit'}
+      </span>
+    </Link>
+  )
 }
 
 function EmptyHistory() {

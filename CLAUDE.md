@@ -6,7 +6,7 @@ Guidance for the development agent working on this project. Read this fully befo
 
 Q3 Estimates is a voice-first estimating tool for sole traders in any trade, sold under the Q3 Interiors brand: talk through a site visit (dictated with the phone keyboard's microphone) or type it, check an editable scope and price, and send a branded estimate link. Usage is paid for with prepaid credits. It is multi-tenant: each trader sees only their own data. A mobile-first installable web app (PWA).
 
-The briefs live in the vault at `~/vault/cards/canonical/q3/` (`q3-estimates-developer-brief`, `q3-estimates-product-overview`); read them before building a feature. The sister app is `~/code/q3-interiors` (same brand, same self-hosted pattern). Phases 1 to 3 (client side) are built: landing, sign-in by emailed code, business setup, dictating or typing a job, review and pricing, preview and send, the customer page and history. Payments (credits, top-up, settlement) are the next phase. The backend contract is `docs/backend.md`.
+The briefs live in the vault at `~/vault/cards/canonical/q3/` (`q3-estimates-developer-brief`, `q3-estimates-product-overview`); read them before building a feature. The sister app is `~/code/q3-interiors` (same brand, same self-hosted pattern). Phases 1 to 3 (client side) are built: landing, sign-in by emailed code, business setup, dictating or typing a job, review and pricing, preview and send, the customer page and history. Credits screens are built against the credits contract (top-ups stay off until Stripe is configured). The backend contract is `docs/backend.md`.
 
 | Concern            | Choice                                                                                                                                                                     |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -66,13 +66,14 @@ If you can't satisfy an item, say so explicitly rather than quietly skipping it.
 | `/#/sign-in`             | signed out | Email, then the six-digit code (Supabase email OTP); signed in it goes to `/#/home`                                                                              |
 | `/#/privacy`, `/#/terms` | anyone     | Labelled drafts with [bracketed] placeholders for the seller's legal name, address, contact and processors                                                       |
 | `/#/setup`               | signed in  | First run: business details and pricing defaults; once a business exists it goes to `/#/home`                                                                    |
-| `/#/home`                | business   | "New estimate" (the one filled action) with the dictation hint, balance slot (hidden), history of drafts and sent estimates, install hint once                   |
+| `/#/home`                | business   | "New estimate" (the one filled action) with the dictation hint, the balance (links to Credits), history of drafts and sent estimates, install hint once          |
 | `/#/new`                 | business   | New estimate: one large notes box for keyboard dictation or typing, saved on the phone at every pause, "Read my notes" (`/#/record` and `/#/type` redirect here) |
 | `/#/estimates/:id/edit`  | business   | Review and pricing: scope lists, detailed or single price, range, VAT line, how to send, what is still needed, autosave                                          |
 | `/#/estimates/:id/send`  | business   | The customer page as preview, "Send €X – €Y, VAT …?", publish, then share (WhatsApp, email draft, share sheet, copy)                                             |
 | `/#/estimates/:id`       | business   | A sent estimate: status, edit and send a revised version, withdraw the link (a draft goes to `/edit`)                                                            |
 | `/#/e/:token`            | anyone     | The customer page: sender and "View estimate" first, then the scope, then the range; `noindex`; trader's branding                                                |
 | `/#/settings`            | business   | The same business form, and Sign out                                                                                                                             |
+| `/#/credits`             | business   | Available, held, free drafts left, the founding offer with "Add €10" (`checkout`), recent ledger lines, the limits; `?checkout=success                           | cancelled`, `?back=/estimates/<id>/send` |
 
 Gates (`src/session.tsx`): signed-in routes without a session go to `/#/sign-in` (to `/#/` after a deliberate sign-out); routes marked "business" go to `/#/setup` while the trader has no `businesses` row. Unknown routes go to `/#/`.
 
@@ -100,6 +101,14 @@ Gates (`src/session.tsx`): signed-in routes without a session go to `/#/sign-in`
 - **Customer page**: `public-estimate` on load (sender only), `public-estimate-view` only on the "View estimate" tap. One "not available" message for invalid, expired and withdrawn; rate limited and offline have Try again. `noindex, nofollow` and `no-referrer` metas while on the route; the title stays "Q3 Estimates"; nothing stored.
 - **History**: newest 100 estimates with the current version's range (a draft shows its live range) and the latest link; unknown states read "Updated". A sent estimate opens its status page: revised version (edit then send) or withdraw (`revoke`, confirmed).
 - **Tests**: unit tests in `src/lib/estimating-logic.test.ts` and `src/pages/public-estimate-page.test.tsx`; e2e `e2e/estimating.spec.ts` against `e2e/fake-estimates.ts` (tables, the five functions, publish checked by the real `canPublish`); `src/pages/new-estimate-page.test.tsx` proves the notes box is never written to while focused.
+
+## Credits decisions (round 3, 2026-11-30)
+
+- **Server figures only**: every amount is micro-euro from `credit_summary` (`useCreditSummary`, `src/api/credits.ts`) or `credit_ledger`, shown with `formatMicros`; the app never adds credit, works out a balance, or states how many estimates €10 buys. Wording in `src/lib/credits.ts` (`ledgerText`, `sendCost`, `usageLine`; an unknown ledger kind reads "Account change").
+- **Top-up**: "Add €10" calls `checkout` and opens Stripe's page. `payments_not_configured` (the live state) replaces the button with "Top-ups open soon. Nothing has been charged." for the session (sessionStorage `q3.estimates.salesOff`). The contract gives no way to know sales are off before a tap, so the button shows until the first tap; if `credit_summary` gains `salesEnabled` the screen reads it and hides the button up front. Back from Stripe, `?checkout=success` says "Payment received. Your balance updates in a moment." and polls the summary every 2 s for 20 s; `?checkout=cancelled` says nothing was charged.
+- **Send**: the cost line comes from the summary's entry for the estimate ("No usage", "one of your free drafts", or "Usage for this estimate: €0.01. Available: €X. You are only charged when your customer opens the estimate."). Not enough available, or a `402 insufficient_balance`, swaps the confirm for "Add credit" to `/#/credits?back=/estimates/<id>/send` (only that path shape is accepted as `back`); the draft is already saved server-side.
+- **Review**: one quiet usage line under "Saved" (`usageLine`), nothing when the estimate was never read by the AI.
+- **Limits** are disclosed in one paragraph on Credits, from the contract's table.
 
 ## Brand
 
