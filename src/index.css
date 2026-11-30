@@ -1,0 +1,199 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+/* Roboto 400/500/700, latin subset, self-hosted, font-display: swap (Q3 brand guide 3). */
+@import '@fontsource/roboto/latin-400.css';
+@import '@fontsource/roboto/latin-500.css';
+@import '@fontsource/roboto/latin-700.css';
+
+/*
+ * Light only. `dark:` utilities in the shadcn components only apply under a `.dark` ancestor,
+ * which the app never sets, so a phone in dark mode still gets the light brand surfaces.
+ */
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Q3 Interiors brand tokens (Website brand guide v2.0: black and white wordmark), mapped onto the
+ * shadcn/Tailwind tokens so every screen picks them up. One styling system: q3-web.css from the
+ * brand pack is not imported. Tokens are named by role, not colour. One deliberate departure from
+ * the guide: errors stay red (#943B30) with a written instruction, rather than black.
+ */
+@theme inline {
+  --font-heading: var(--font-sans);
+  --font-sans: 'Roboto', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* Brand roles as utilities: bg-action, bg-soft, bg-panel, text-on-panel, text-ink, border-rule... */
+  --color-action: var(--q3-action);
+  --color-action-hover: var(--q3-action-hover);
+  --color-soft: var(--q3-soft);
+  --color-panel: var(--q3-panel);
+  --color-on-panel: var(--q3-on-panel);
+  --color-on-panel-hover: var(--q3-on-panel-hover);
+  --color-ink: var(--q3-ink);
+  --color-edge: var(--q3-edge);
+  --color-rule: var(--q3-rule);
+
+  /* Type scale (guide 3): mobile -> desktop with clamp, sizes in rem. */
+  --text-display: clamp(2.25rem, 1.5rem + 3vw, 4rem);
+  --text-display--line-height: 1.08;
+  --text-section: clamp(1.75rem, 1.4rem + 1.5vw, 2.5rem);
+  --text-section--line-height: 1.15;
+  --text-title: clamp(1.375rem, 1.25rem + 0.6vw, 1.625rem);
+  --text-title--line-height: 1.25;
+  --text-body: clamp(1rem, 0.95rem + 0.25vw, 1.125rem);
+  --text-body--line-height: 1.55;
+
+  /* Widths (guide 3): page 1200px, form column 640px, prose 64ch. */
+  --container-page: 75rem;
+  --container-form: 40rem;
+  --container-prose: 64ch;
+
+  /* Spacing: 48px controls. */
+  --spacing-control: 3rem;
+
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  /* 4px on controls (guide 3); the larger steps stay small and square-ish. */
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.5);
+  --radius-2xl: calc(var(--radius) * 2);
+  --radius-3xl: calc(var(--radius) * 2);
+  --radius-4xl: calc(var(--radius) * 2);
+}
+
+:root {
+  color-scheme: light;
+
+  /* Website roles (guide 2). */
+  /* Primary actions, links and focus on light surfaces (21:1 on white). */
+  --q3-action: #000000;
+  --q3-action-hover: #2b2b2b;
+  /* Main reading text and headings (17.9:1). */
+  --q3-ink: #171717;
+  /* Hints, metadata and captions (7.5:1). */
+  --q3-muted: #555555;
+  /* Occasional section background. */
+  --q3-soft: #f5f5f5;
+  /* Field and option boundaries (4.5:1 on white). */
+  --q3-edge: #767676;
+  /* Decorative rules between sections. */
+  --q3-rule: #d4d4d4;
+  /* Black panels (footer) carry white artwork, text and buttons. */
+  --q3-panel: #000000;
+  --q3-on-panel: #ffffff;
+  --q3-on-panel-hover: #e6e6e6;
+  /* Errors stay red with a written instruction (a deliberate departure from the guide). */
+  --q3-error: #943b30;
+
+  --background: #ffffff;
+  --foreground: var(--q3-ink);
+  --card: #ffffff;
+  --card-foreground: var(--q3-ink);
+  --popover: #ffffff;
+  --popover-foreground: var(--q3-ink);
+  --primary: var(--q3-action);
+  --primary-foreground: #ffffff;
+  --secondary: var(--q3-soft);
+  --secondary-foreground: var(--q3-ink);
+  --muted: var(--q3-soft);
+  --muted-foreground: var(--q3-muted);
+  --accent: var(--q3-soft);
+  --accent-foreground: var(--q3-ink);
+  --destructive: var(--q3-error);
+  /* Decorative rules between sections. */
+  --border: var(--q3-rule);
+  /* Boundaries of editable fields and selectable options (3:1 or more on white and soft). */
+  --input: var(--q3-edge);
+  --ring: var(--q3-action);
+  --chart-1: var(--q3-action);
+  --chart-2: var(--q3-muted);
+  --chart-3: var(--q3-edge);
+  --chart-4: var(--q3-rule);
+  --chart-5: var(--q3-soft);
+  --radius: 0.25rem;
+  --sidebar: #ffffff;
+  --sidebar-foreground: var(--q3-ink);
+  --sidebar-primary: var(--q3-action);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: var(--q3-soft);
+  --sidebar-accent-foreground: var(--q3-ink);
+  --sidebar-border: var(--q3-rule);
+  --sidebar-ring: var(--q3-action);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+  a {
+    text-underline-offset: 0.18em;
+  }
+  /* Native radios and checkboxes in the brand control colour, not the browser's blue. */
+  input[type='radio'],
+  input[type='checkbox'] {
+    accent-color: var(--q3-action);
+  }
+  /* At 200% text on a 320px screen a long word must wrap rather than widen the page. */
+  h1,
+  h2,
+  h3,
+  p,
+  li,
+  dd {
+    overflow-wrap: break-word;
+  }
+}
+
+/*
+ * Focus (guide 6): 3px black outline with a 3px offset on light surfaces, white on black panels.
+ * Unlayered on purpose, so it wins over the components' own focus utilities everywhere.
+ */
+:focus-visible {
+  outline: 3px solid var(--q3-action);
+  outline-offset: 3px;
+  box-shadow: none;
+}
+.on-panel :focus-visible {
+  outline-color: var(--q3-on-panel);
+}
+/* Headings receive focus by script when a step changes; they are not controls, so no ring. */
+[tabindex='-1']:focus-visible {
+  outline: none;
+}
