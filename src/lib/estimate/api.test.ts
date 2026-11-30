@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  CheckoutRequestSchema,
+  CheckoutResponseSchema,
+  CreditSummarySchema,
   ErrorBodySchema,
   ProcessRequestSchema,
   ProcessResponseSchema,
@@ -75,6 +78,43 @@ describe('function contracts', () => {
     expect(PublicEstimateResponseSchema.parse({ status: 'not_available' })).toEqual({
       status: 'not_available',
     })
+  })
+
+  it('the credit summary reads, tolerating new fields and a bad row', () => {
+    const s = CreditSummarySchema.parse({
+      balanceMicros: 20_000_000,
+      reservedMicros: 44_600,
+      availableMicros: 19_955_400,
+      freeDraftLimit: 3,
+      freeDraftsRemaining: 0,
+      freeAllowanceApplies: false,
+      tariffVersion: 'v0-placeholder',
+      tariffApproved: false,
+      futureField: 1,
+      estimates: [
+        {
+          estimateId: uuid,
+          free: false,
+          usageMicros: 44_600,
+          unbilledMicros: 0,
+          reservedMicros: 44_600,
+          settledMicros: 0,
+          operations: 1,
+          newThing: 'x',
+        },
+        { estimateId: 7 },
+      ],
+    })
+    expect(s.estimates).toHaveLength(1)
+    expect(s.estimates[0]?.reservedMicros).toBe(44_600)
+  })
+
+  it('checkout answers include payments_not_configured', () => {
+    expect(CheckoutResponseSchema.parse({ status: 'payments_not_configured' })).toEqual({
+      status: 'payments_not_configured',
+    })
+    expect(CheckoutRequestSchema.parse({})).toEqual({ product: 'founding_pack' })
+    expect(CheckoutRequestSchema.safeParse({ product: 'gold' }).success).toBe(false)
   })
 
   it('an error code from a newer release is still readable', () => {
