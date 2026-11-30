@@ -25,12 +25,13 @@ import {
   editorToPatch,
   type EditorState,
 } from '@/lib/editor-state'
-import { businessIdentity, missingText, priceErrorText } from '@/lib/estimate-row'
+import { missingText, priceErrorText } from '@/lib/estimate-row'
 import { forgetFigures, readSavedNotes } from '@/lib/notes-store'
 import type { Reading } from '@/lib/new-estimate'
 import { RANGE_PRESETS, calculatePrice, formatEuro, formatEuroRange, taxLabel } from '@/lib/pricing'
 import { useUnsavedChanges } from '@/pwa'
-import { useBusinessRow } from '@/session'
+import { senderIdentity } from '@/lib/sender'
+import { useSender } from '@/session'
 
 const READING_TEXT: Record<Reading, string> = {
   processed:
@@ -101,7 +102,8 @@ export function EstimateEditorPage() {
 }
 
 function Editor({ initial, id }: { initial: EditorState; id: string }) {
-  const business = useBusinessRow()
+  const sender = useSender()
+  const house = sender.kind === 'house'
   const navigate = useNavigate()
   const location = useLocation()
   const queryClient = useQueryClient()
@@ -139,7 +141,7 @@ function Editor({ initial, id }: { initial: EditorState; id: string }) {
   const setPricing = (change: (p: PricingState) => PricingState) =>
     update((s) => ({ ...s, pricing: change(s.pricing) }))
 
-  const identity = businessIdentity(business)
+  const identity = senderIdentity(sender)
   const check = checkEditor(state, identity)
   const price = calculatePrice(activePriceInput(state.pricing))
   const tax = effectiveTax(editorForPublish(state), identity)
@@ -226,7 +228,7 @@ function Editor({ initial, id }: { initial: EditorState; id: string }) {
         <output aria-live="polite" className="text-muted-foreground block text-sm">
           {SAVE_TEXT[autosave.status]}
         </output>
-        <UsageLine estimateId={id} />
+        {!house && <UsageLine estimateId={id} />}
       </div>
 
       {reading && (
@@ -449,7 +451,7 @@ function Editor({ initial, id }: { initial: EditorState; id: string }) {
                               ? {
                                   kind: 'days',
                                   days: null,
-                                  dailyRateCents: business.daily_rate_cents,
+                                  dailyRateCents: sender.business?.daily_rate_cents ?? null,
                                 }
                               : { kind: 'total', totalCents: null },
                         },
@@ -602,11 +604,18 @@ function Editor({ initial, id }: { initial: EditorState; id: string }) {
           )}
         </fieldset>
 
-        <TaxChoice
-          mode={tax.mode}
-          ratePct={tax.ratePct}
-          onChange={(taxMode, taxRatePct) => update((s) => ({ ...s, taxMode, taxRatePct }))}
-        />
+        {house ? (
+          <div className="flex flex-col gap-1">
+            <p className="text-base font-medium">VAT line</p>
+            <p>VAT included. Q3 Interiors estimates always include VAT.</p>
+          </div>
+        ) : (
+          <TaxChoice
+            mode={tax.mode}
+            ratePct={tax.ratePct}
+            onChange={(taxMode, taxRatePct) => update((s) => ({ ...s, taxMode, taxRatePct }))}
+          />
+        )}
 
         <section aria-label="Price result" className="bg-soft flex flex-col gap-1 rounded-md p-4">
           {price.ok ? (
@@ -722,7 +731,7 @@ function Editor({ initial, id }: { initial: EditorState; id: string }) {
             ))}
           </ul>
         )}
-        {!check.ok && check.missing.some((m) => m.code.startsWith('business_')) && (
+        {!house && !check.ok && check.missing.some((m) => m.code.startsWith('business_')) && (
           <Link to="/settings" className="inline-flex min-h-12 items-center underline">
             Open Settings
           </Link>

@@ -10,7 +10,7 @@ import { LandingPage } from '@/pages/landing-page'
 import { PrivacyPage, TermsPage } from '@/pages/legal-pages'
 import { SettingsPage, SetupPage } from '@/pages/setup-pages'
 import { SignInPage } from '@/pages/sign-in-page'
-import { RequireBusiness, RequireSignedIn, SessionProvider, SignedOutOnly } from '@/session'
+import { RequireSender, RequireSignedIn, SessionProvider, SignedOutOnly } from '@/session'
 
 /** A new query (back from Stripe) starts the Credits screen afresh, so its polling starts. */
 function CreditsRoute() {
@@ -43,7 +43,7 @@ export default function App() {
         <Route path="/e/:token" element={<PublicEstimatePage />} />
         <Route element={<RequireSignedIn />}>
           <Route path="/setup" element={<SetupPage />} />
-          <Route element={<RequireBusiness />}>
+          <Route element={<RequireSender />}>
             <Route path="/home" element={<HomePage />} />
             <Route path="/new" element={<NewEstimatePage />} />
             {/* Earlier links to the two ways in now open the one notes box. */}

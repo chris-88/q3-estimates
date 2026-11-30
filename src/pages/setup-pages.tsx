@@ -6,13 +6,18 @@ import { BusinessForm } from '@/components/business-form'
 import { AppLayout } from '@/components/layout'
 import { ErrorBlock, LoadingBlock } from '@/components/states'
 import { Button } from '@/components/ui/button'
-import { businessErrorText, useBusinessRow, useUser } from '@/session'
+import { useHouseStatus } from '@/api/house'
+import { businessErrorText, useSender, useUser } from '@/session'
 
 /** First run: no business yet. Once there is one, this screen hands over to home. */
 export function SetupPage() {
   const user = useUser()
   const navigate = useNavigate()
   const business = useBusiness(user.id)
+  const house = useHouseStatus(user.id)
+
+  // Q3 Interiors staff send as the house: no setup.
+  if (house.data?.status === 'house') return <Navigate to="/home" replace />
 
   let body
   if (business.isPending) body = <LoadingBlock label="Loading your business" />
@@ -51,7 +56,7 @@ export function SetupPage() {
 /** Settings: the same business form, and signing out. */
 export function SettingsPage() {
   const user = useUser()
-  const business = useBusinessRow()
+  const sender = useSender()
   const signOut = useSignOut()
   const [saved, setSaved] = useState(false)
 
@@ -68,15 +73,34 @@ export function SettingsPage() {
           Saved. New estimates use these details.
         </output>
       )}
-      <BusinessForm
-        userId={user.id}
-        business={business}
-        submitLabel="Save"
-        onSaved={() => {
-          setSaved(true)
-          window.scrollTo({ top: 0 })
-        }}
-      />
+      {sender.kind === 'house' ? (
+        <section aria-labelledby="house-heading" className="flex flex-col gap-3">
+          <h2 id="house-heading" className="text-title font-medium">
+            Sending as {sender.house.name}
+          </h2>
+          <dl className="bg-soft grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-md p-4">
+            <dt className="text-muted-foreground">Name</dt>
+            <dd>{sender.house.name}</dd>
+            <dt className="text-muted-foreground">Phone</dt>
+            <dd>{sender.house.phone ?? 'Not set'}</dd>
+            <dt className="text-muted-foreground">Email</dt>
+            <dd className="break-all">{sender.house.email ?? 'Not set'}</dd>
+            <dt className="text-muted-foreground">VAT</dt>
+            <dd>VAT included</dd>
+          </dl>
+          <p className="text-muted-foreground text-sm">Managed in the Q3 staff console.</p>
+        </section>
+      ) : (
+        <BusinessForm
+          userId={user.id}
+          business={sender.business}
+          submitLabel="Save"
+          onSaved={() => {
+            setSaved(true)
+            window.scrollTo({ top: 0 })
+          }}
+        />
+      )}
       <section
         aria-labelledby="account-heading"
         className="border-rule flex flex-col gap-3 border-t pt-6"

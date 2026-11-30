@@ -141,7 +141,12 @@ export function PublicEstimatePage() {
   return (
     <Shell>
       <div className="flex flex-col gap-6 pt-4">
-        <SenderMark name={business.name} logoUrl={business.logoUrl} initials={business.initials} />
+        <SenderMark
+          name={business.name}
+          logoUrl={business.logoUrl}
+          initials={business.initials}
+          house={landing.data.house === true}
+        />
         <div className="flex flex-col gap-2">
           <h1 className="text-section font-medium">{business.name} has sent you an estimate</h1>
           <p className="text-muted-foreground">

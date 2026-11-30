@@ -164,11 +164,41 @@ export function useDelivery(estimate: EstimateRow | null | undefined) {
   })
 }
 
-/** A new estimate with the business's defaults. */
-export async function createEstimate(business: BusinessRow): Promise<string> {
+export type NewEstimateExtras = {
+  /** House members only, at creation only: the staff console enquiry this estimate is for. */
+  enquiryRef?: string | null
+  customerName?: string | null
+  jobAddress?: string | null
+  customerPhone?: string | null
+  customerEmail?: string | null
+}
+
+/** The send-to channel an enquiry's contact details suggest. */
+function channelFor(extras: NewEstimateExtras): 'whatsapp' | 'email' | null {
+  if (extras.customerPhone) return 'whatsapp'
+  if (extras.customerEmail) return 'email'
+  return null
+}
+
+/** A new estimate with the business's defaults (none for a house member without one). */
+export async function createEstimate(
+  business: BusinessRow | null,
+  extras: NewEstimateExtras = {},
+): Promise<string> {
+  const scope = { ...emptyScope(), jobAddress: extras.jobAddress?.trim().slice(0, 300) || null }
+  const channel = channelFor(extras)
   const { data, error } = await supabase
     .from('estimates')
-    .insert(newEstimateInsert(business, emptyScope()))
+    .insert({
+      ...newEstimateInsert(business, scope),
+      ...(extras.enquiryRef ? { enquiry_ref: extras.enquiryRef } : {}),
+      ...(extras.customerName ? { customer_name: extras.customerName.trim().slice(0, 120) } : {}),
+      ...(extras.customerPhone ? { customer_phone: extras.customerPhone.trim().slice(0, 40) } : {}),
+      ...(extras.customerEmail
+        ? { customer_email: extras.customerEmail.trim().slice(0, 254) }
+        : {}),
+      ...(channel ? { channel } : {}),
+    })
     .select('id')
     .single()
   if (error) throw toApiError(error)
@@ -237,6 +267,7 @@ export async function markShared(estimateId: string) {
 const serverNotesSchema = z.object({
   notes: z.string().nullable().optional(),
   suggested_figures: z.unknown().optional(),
+  enquiry_ref: z.string().nullable().optional(),
 })
 
 /**
@@ -251,14 +282,19 @@ export function useServerNotes(id: string) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('estimates')
-        .select('notes, suggested_figures')
+        .select('notes, suggested_figures, enquiry_ref')
         .eq('id', id)
         .maybeSingle()
-      if (error || !data) return { notes: null, figures: null }
+      const none = { notes: null, figures: null, enquiryRef: null }
+      if (error || !data) return none
       const row = serverNotesSchema.safeParse(data)
-      if (!row.success) return { notes: null, figures: null }
+      if (!row.success) return none
       const figures = SuggestedFiguresSchema.safeParse(row.data.suggested_figures)
-      return { notes: row.data.notes ?? null, figures: figures.success ? figures.data : null }
+      return {
+        notes: row.data.notes ?? null,
+        figures: figures.success ? figures.data : null,
+        enquiryRef: row.data.enquiry_ref ?? null,
+      }
     },
   })
 }

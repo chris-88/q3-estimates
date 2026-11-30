@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, Navigate, useSearchParams } from 'react-router'
+import { useSender } from '@/session'
 import { FunctionError } from '@/api/functions'
 import { useCheckout, useCreditSummary, useLedger } from '@/api/credits'
 import { AppLayout } from '@/components/layout'
@@ -36,6 +37,12 @@ export function safeBack(value: string | null): string | null {
 const POLL_FOR_MS = 20_000
 
 export function CreditsPage() {
+  const sender = useSender()
+  if (sender.kind === 'house') return <Navigate to="/home" replace />
+  return <Credits />
+}
+
+function Credits() {
   const [params] = useSearchParams()
   const checkoutResult = params.get('checkout')
   const back = safeBack(params.get('back'))

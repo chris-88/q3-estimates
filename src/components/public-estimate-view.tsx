@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import { Mail, Phone } from 'lucide-react'
-import type { PublicSnapshot } from '@/lib/estimate'
+import { buttonVariants } from '@/components/ui/button'
+import { isNextStepUrl, type PublicSnapshot } from '@/lib/estimate'
+import { cn } from '@/lib/utils'
 import { formatEuroRange } from '@/lib/pricing'
 
 /*
@@ -21,11 +23,21 @@ export function SenderMark({
   name,
   logoUrl,
   initials,
+  house = false,
 }: {
   name: string
   logoUrl: string | null
   initials: string | null
+  /** Sent by Q3 Interiors staff: the bundled wordmark stands for the sender. */
+  house?: boolean
 }) {
+  if (house) {
+    return (
+      <div className="flex flex-col gap-2">
+        <img src="/brand/q3-full-black.svg" alt={name} className="h-auto w-40" />
+      </div>
+    )
+  }
   return (
     <div className="flex items-center gap-3">
       {logoUrl ? (
@@ -79,7 +91,12 @@ export function PublicEstimateView({
   const { business } = estimate
   return (
     <article className="flex flex-col gap-6">
-      <SenderMark name={business.name} logoUrl={business.logoUrl} initials={business.initials} />
+      <SenderMark
+        name={business.name}
+        logoUrl={business.logoUrl}
+        initials={business.initials}
+        house={estimate.house === true}
+      />
       <div className="flex flex-col gap-1">
         <p className="text-muted-foreground text-sm">
           Estimate · {formatDay(estimate.estimateDate)}
@@ -116,6 +133,16 @@ export function PublicEstimateView({
         <p className="font-medium">{estimate.taxLabel}</p>
         <p className="text-muted-foreground mt-2 text-sm">{estimate.notice}</p>
       </section>
+
+      {estimate.nextStep && isNextStepUrl(estimate.nextStep.url) && (
+        <a
+          href={estimate.nextStep.url}
+          rel="noopener noreferrer"
+          className={cn(buttonVariants(), 'h-12 w-full text-base')}
+        >
+          {estimate.nextStep.label}
+        </a>
+      )}
 
       {(business.phone || business.email) && (
         <Section title={`Contact ${business.name}`}>

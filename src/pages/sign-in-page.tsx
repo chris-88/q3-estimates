@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { afterSignInPath } from '@/lib/sender'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
@@ -114,7 +115,7 @@ function CodeStep({
       {
         onSuccess: () => {
           clearPendingSignIn()
-          void navigate('/home', { replace: true })
+          void navigate(afterSignInPath(), { replace: true })
         },
         onError: (error) => {
           setProblem(classifyAuthError(error))
