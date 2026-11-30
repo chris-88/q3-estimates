@@ -6,11 +6,13 @@ import { error, fail, ok, serveJson } from '../_shared/http.ts'
 import { sweepAudio } from '../_shared/process.ts'
 import { cronAuthorised } from '../_shared/cron.ts'
 import { deliverOutbox } from '../_shared/house.ts'
-import { bridge, db, storage } from '../_shared/runtime.ts'
+import { reportSales } from '../_shared/commerce.ts'
+import { bridge, commerceConfig, db, storage } from '../_shared/runtime.ts'
 
 const serve = serveJson('cleanup', 1_000, async (_body, req) => {
   const d = db()
   if (!(await cronAuthorised(req, () => d.cronSecret()))) return fail('not_found', 404)
+  await reportSales(d, commerceConfig())
   // Events back to the staff console (retries with back-off), then audio that is due.
   const outbox = await deliverOutbox(d, bridge(), { limit: 100 })
   const s = storage()

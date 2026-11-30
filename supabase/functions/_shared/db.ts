@@ -205,6 +205,9 @@ export function createDb(): Db {
           ${e.paymentStatus}, ${e.amountTotal}, ${e.currency}, ${e.livemode}) ->> 'outcome' as o`
       return String(r?.o)
     },
+    async setSalesFlag(open) {
+      await q`select private.set_flag('sales_enabled', ${open})`
+    },
     async cronSecret() {
       const [r] = await q`select private.cron_secret() as s`
       return (r?.s as string | null) ?? null

@@ -35,16 +35,21 @@ async function signed(body: string, t = NOW, secret = SECRET) {
 
 const deps = (db: FakeDb, config: CommerceConfig = on) => ({ db, config, nowSeconds: () => NOW })
 
-Deno.test('checkout is off until sales are enabled and keys exist', async () => {
+Deno.test('checkout is off until sales are enabled and both keys exist, and says so', async () => {
   for (const config of [
     { ...on, salesEnabled: false },
     { ...on, secretKey: null },
+    { ...on, webhookSecret: null },
   ]) {
     const db = new FakeDb()
     const res = await handleCheckout(OWNER, {}, { ...deps(db, config) })
     assertEquals(res, { status: 200, body: { status: 'payments_not_configured' } })
     assertEquals(db.orders.length, 0)
+    assertEquals(db.salesFlag, false)
   }
+  const db = new FakeDb()
+  await handleStripeWebhook('{}', null, deps(db))
+  assertEquals(db.salesFlag, true)
 })
 
 Deno.test('checkout opens a session at the server price, never the client amount', async () => {
@@ -111,6 +116,11 @@ Deno.test('the Stripe request is fixed and idempotent per order', async () => {
   assertEquals(h.get('idempotency-key'), 'checkout-o1')
   const form = new URLSearchParams(String(init?.body))
   assertEquals(form.get('mode'), 'payment')
+  assertEquals(form.getAll('allowed_payment_method_types[0]'), ['card'])
+  assertEquals(
+    [...form.keys()].filter((k) => k.includes('payment_method_types')),
+    ['allowed_payment_method_types[0]'],
+  )
   assertEquals(form.get('line_items[0][price_data][unit_amount]'), '1000')
   assertEquals(form.get('line_items[0][price_data][currency]'), 'eur')
   assertEquals(form.get('client_reference_id'), 'o1')

@@ -12,6 +12,14 @@ export type CommerceConfig = {
   webhookSecret: string | null
 }
 
+/** Top-ups are open only with both Stripe secrets and the switch on. */
+export const salesOpen = (c: CommerceConfig): boolean =>
+  c.salesEnabled && !!c.secretKey && !!c.webhookSecret
+
+/** Tell the database (for credit_summary.salesEnabled); never fails the caller. */
+export const reportSales = (db: Db, c: CommerceConfig): Promise<void> =>
+  db.setSalesFlag(salesOpen(c)).catch(() => undefined)
+
 export type CheckoutDeps = {
   db: Db
   config: CommerceConfig
@@ -27,7 +35,9 @@ export async function handleCheckout(
   const parsed = CheckoutRequestSchema.safeParse(body ?? {})
   if (!parsed.success) return fail('bad_request', 400)
   const { config } = deps
-  if (!config.salesEnabled || !config.secretKey) return ok({ status: 'payments_not_configured' })
+  await reportSales(deps.db, config)
+  // Without the webhook secret a payment could never be credited, so sales stay closed.
+  if (!salesOpen(config) || !config.secretKey) return ok({ status: 'payments_not_configured' })
 
   const order = await deps.db.createOrder(owner)
   if (order.outcome === 'rate_limited') return fail('rate_limited', 429)
@@ -83,6 +93,7 @@ export async function handleStripeWebhook(
   signature: string | null,
   deps: { db: Db; config: CommerceConfig; nowSeconds: () => number },
 ): Promise<HandlerResult> {
+  await reportSales(deps.db, deps.config)
   const secret = deps.config.webhookSecret
   if (!secret) return fail('payments_not_configured', 400)
   if (!(await verifyStripeSignature(rawBody, signature, secret, deps.nowSeconds()))) {

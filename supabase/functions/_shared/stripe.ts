@@ -67,6 +67,10 @@ export async function createCheckoutSession(opts: {
 }): Promise<CheckoutSession> {
   const form = new URLSearchParams({
     mode: 'payment',
+    // Cards only (Apple Pay and Google Pay are card wallets and stay offered): no Klarna, Revolut
+    // Pay, MB WAY or bank methods on a EUR 10 top-up. `allowed_payment_method_types` is the
+    // current parameter (a filter on what the account has enabled).
+    'allowed_payment_method_types[0]': 'card',
     'line_items[0][quantity]': '1',
     'line_items[0][price_data][currency]': 'eur',
     'line_items[0][price_data][unit_amount]': String(opts.priceCents),
