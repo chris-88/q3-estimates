@@ -109,6 +109,7 @@ Gates (`src/session.tsx`): signed-in routes without a session go to `/#/sign-in`
 - **Send**: the cost line comes from the summary's entry for the estimate ("No usage", "one of your free drafts", or "Usage for this estimate: €0.01. Available: €X. You are only charged when your customer opens the estimate."). Not enough available, or a `402 insufficient_balance`, swaps the confirm for "Add credit" to `/#/credits?back=/estimates/<id>/send` (only that path shape is accepted as `back`); the draft is already saved server-side.
 - **Review**: one quiet usage line under "Saved" (`usageLine`), nothing when the estimate was never read by the AI.
 - **Limits** are disclosed in one paragraph on Credits, from the contract's table.
+- **Freshness**: the summary (Credits and Home's balance chip) and the ledger are fetched again whenever the app regains focus or becomes visible, and every 20 s while anything is held (`summaryPollMs`), so a customer's view shows without a reload; polling stops when nothing is held and pauses while the tab is hidden.
 
 ## House mode decisions (round 3, 2026-11-30)
 

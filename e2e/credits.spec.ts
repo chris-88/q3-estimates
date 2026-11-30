@@ -124,6 +124,28 @@ test('not enough credit: to Credits and back without losing the estimate', async
   await expect(page.getByRole('heading', { name: 'Your link is ready' })).toBeVisible()
 })
 
+test('Credits catches up by itself while something is held, then stops asking', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  ew.credits.availableMicros = 29_990_000
+  ew.credits.reservedMicros = 10_000
+  await signIn(page)
+  await page.getByRole('link', { name: /€29\.99/ }).click()
+  const held = page.getByText('€0.01 held for estimates sent but not opened yet.')
+  await expect(held).toBeVisible()
+  // The customer opens the estimate and the server settles; nothing is tapped here.
+  ew.credits.reservedMicros = 0
+  // One 20-second tick, with room for a busy test machine.
+  await expect(held).toHaveCount(0, { timeout: 45_000 })
+  const calls: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('credit_summary')) calls.push(request.url())
+  })
+  await page.waitForTimeout(22_000)
+  expect(calls).toHaveLength(0)
+})
+
 test('a 402 from the server leads to Credits too', async ({ page }) => {
   ew.aiConfigured = true
   ew.credits.freeRemaining = 0

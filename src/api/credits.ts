@@ -17,11 +17,29 @@ export type Summary = CreditSummary & {
 
 export const creditSummaryKey = ['credit-summary'] as const
 
+/** While anything is held, the summary is asked again this often, so a customer's view shows. */
+export const HELD_POLL_MS = 20_000
+
+/** How often to ask again: an explicit poll wins; else every 20 s while something is held. */
+export function summaryPollMs(
+  summary: Pick<CreditSummary, 'reservedMicros'> | undefined,
+  pollMs: number | false | undefined,
+): number | false {
+  if (pollMs) return pollMs
+  return summary && summary.reservedMicros > 0 ? HELD_POLL_MS : false
+}
+
+/**
+ * The trader's credit. Fetched again when the app regains focus or becomes visible, and every
+ * 20 s while anything is held; React Query pauses the interval while the tab is hidden.
+ */
 export function useCreditSummary(options: { enabled?: boolean; pollMs?: number | false } = {}) {
   return useQuery({
     queryKey: creditSummaryKey,
     enabled: options.enabled ?? true,
-    refetchInterval: options.pollMs ?? false,
+    refetchOnWindowFocus: 'always',
+    refetchInterval: (query) => summaryPollMs(query.state.data, options.pollMs),
+    refetchIntervalInBackground: false,
     queryFn: async (): Promise<Summary> => {
       const { data, error } = await supabase.rpc('credit_summary')
       if (error) throw toApiError(error)
@@ -55,10 +73,13 @@ export type LedgerLine = {
 }
 
 /** The latest ledger lines, with the estimate each one is about. */
-export function useLedger(enabled = true) {
+export function useLedger(options: { enabled?: boolean; pollMs?: number | false } = {}) {
   return useQuery({
     queryKey: ['credit-ledger'],
-    enabled,
+    enabled: options.enabled ?? true,
+    refetchOnWindowFocus: 'always',
+    refetchInterval: options.pollMs ?? false,
+    refetchIntervalInBackground: false,
     queryFn: async (): Promise<LedgerLine[]> => {
       const { data, error } = await supabase
         .from('credit_ledger')
