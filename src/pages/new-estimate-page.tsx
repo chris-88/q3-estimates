@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   createEstimate,
@@ -23,7 +23,9 @@ import { readUnsentNotes, saveNotes, saveUnsentNotes } from '@/lib/notes-store'
 import { supabase } from '@/lib/supabase'
 import { parseOne } from '@/lib/tolerant'
 import { useUnsavedChanges } from '@/pwa'
-import { useBusinessRow } from '@/session'
+import { useEnquiryPrefill, type PrefillResult } from '@/api/house'
+import { clearPendingEnquiry, readEnquiryId } from '@/lib/sender'
+import { useSender } from '@/session'
 
 const STAY_TEXT: Record<StayProblem, string> = {
   offline: 'Could not reach Q3 Estimates. Check your signal and try again. Your notes are kept.',
@@ -40,8 +42,52 @@ const NEAR_LIMIT = MAX_NOTES_CHARS - 2_000
  * dictation and the caret are never disturbed. What is in it is saved on this phone after every
  * pause, when it loses focus, and when the app goes to the background.
  */
+/**
+ * The enquiry link from the staff console (`?enquiry=<id>`) is for Q3 Interiors staff only; for
+ * anyone else, or a malformed id, it is removed from the address and ignored.
+ */
 export function NewEstimatePage() {
-  const business = useBusinessRow()
+  const sender = useSender()
+  const [params] = useSearchParams()
+  const raw = params.get('enquiry')
+  const enquiryId = sender.kind === 'house' ? readEnquiryId(raw) : null
+  useEffect(() => clearPendingEnquiry(), [])
+  if (raw !== null && enquiryId === null) return <Navigate to="/new" replace />
+  return <NewEstimate key={enquiryId ?? 'none'} enquiryId={enquiryId} />
+}
+
+function EnquiryCard({ prefill }: { prefill: PrefillResult | undefined }) {
+  if (!prefill) {
+    return <output className="bg-soft block rounded-md p-3 text-sm">Loading the enquiry…</output>
+  }
+  if (prefill.kind !== 'prefill') {
+    return (
+      <output className="border-primary block rounded-md border p-3 text-sm">
+        Could not load the enquiry&apos;s details. Carry on: you can fill them in on the next
+        screen.
+      </output>
+    )
+  }
+  const e = prefill.enquiry
+  const line = [e.customerName, e.area, e.projectType].filter(Boolean).join(', ')
+  return (
+    <section aria-label="The enquiry" className="bg-soft flex flex-col gap-1 rounded-md p-3">
+      <p className="font-medium">For: {line || 'this enquiry'}</p>
+      {e.description && (
+        <details>
+          <summary className="flex min-h-12 cursor-pointer items-center text-sm underline">
+            What they wrote
+          </summary>
+          <p className="pb-2 text-sm whitespace-pre-wrap">{e.description}</p>
+        </details>
+      )}
+    </section>
+  )
+}
+
+function NewEstimate({ enquiryId }: { enquiryId: string | null }) {
+  const sender = useSender()
+  const prefill = useEnquiryPrefill(enquiryId)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const box = useRef<HTMLTextAreaElement>(null)
@@ -93,7 +139,17 @@ export function NewEstimatePage() {
     setBusy(true)
     setProblem(null)
     const deps: Deps = {
-      createEstimate: () => createEstimate(business),
+      createEstimate: () => {
+        const found = prefill.data?.kind === 'prefill' ? prefill.data.enquiry : null
+        return createEstimate(sender.business, {
+          // Linked unless the enquiry turned out not to exist.
+          enquiryRef: enquiryId && prefill.data?.kind !== 'unknown' ? enquiryId : null,
+          customerName: found?.customerName ?? null,
+          jobAddress: found?.area ?? null,
+          customerPhone: found?.phone ?? null,
+          customerEmail: found?.email ?? null,
+        })
+      },
       process: processNotes,
       loadEstimate: async (id) => {
         const { data, error } = await supabase
@@ -132,6 +188,7 @@ export function NewEstimatePage() {
   return (
     <AppLayout>
       <h1 className="text-section pt-2 font-medium">New estimate</h1>
+      {enquiryId && <EnquiryCard prefill={prefill.data} />}
       <form
         className="flex flex-col gap-4"
         noValidate
@@ -193,7 +250,11 @@ export function NewEstimatePage() {
             )}
           </div>
         )}
-        <Button type="submit" className="h-12 w-full text-base" disabled={busy}>
+        <Button
+          type="submit"
+          className="h-12 w-full text-base"
+          disabled={busy || (enquiryId !== null && prefill.isPending)}
+        >
           {busy ? 'Reading your notes…' : problem ? 'Try again' : 'Read my notes'}
         </Button>
       </form>

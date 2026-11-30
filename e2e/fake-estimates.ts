@@ -2,6 +2,7 @@ import type { Page, Route } from '@playwright/test'
 import {
   buildPublicSnapshot,
   canPublish,
+  houseIdentity,
   readScope,
   type PricingState,
 } from '../src/lib/estimate/index.ts'
@@ -20,11 +21,18 @@ export type EstimatesWorld = {
   links: (Record<string, unknown> & { token: string })[]
   /** Whether `process` reads notes (false: answers ai_not_configured, the live state today). */
   aiConfigured: boolean
+  /** Set for a Q3 Interiors staff member (house-status answers 'house'). */
+  house: { name: string; phone: string | null; email: string | null } | null
+  /** What enquiry-prefill answers: the enquiry, or an error status. */
+  prefill: Record<string, unknown> | 'unavailable' | 'not_found'
+  prefillCalls: string[]
   credits: {
     availableMicros: number
     reservedMicros: number
     freeRemaining: number
     salesConfigured: boolean
+    /** Publish answers 402 whatever the summary says (balance spent elsewhere meanwhile). */
+    refusePublish: boolean
     usage: Map<string, { free: boolean; micros: number }>
     ledger: {
       id: number
@@ -45,11 +53,15 @@ export function newEstimatesWorld(): EstimatesWorld {
     versions: [],
     links: [],
     aiConfigured: false,
+    house: null,
+    prefill: 'not_found',
+    prefillCalls: [],
     credits: {
       availableMicros: 0,
       reservedMicros: 0,
       freeRemaining: 3,
       salesConfigured: false,
+      refusePublish: false,
       usage: new Map(),
       ledger: [],
     },
@@ -94,6 +106,7 @@ function pricingOf(e: FakeEstimate): PricingState {
 
 export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld) {
   const businessIdentity = () => {
+    if (ew.house) return { ...houseIdentity(ew.house), initials: null }
     const b = world.business ?? {}
     return {
       name: (b.name as string) ?? null,
@@ -214,6 +227,29 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
           new Date(String(l.expires_at)).getTime() > Date.now(),
       )
 
+    if (name === 'house-status') {
+      return json(
+        route,
+        200,
+        ew.house
+          ? {
+              status: 'house',
+              house: ew.house,
+              confirmedAt: new Date().toISOString(),
+              stale: false,
+            }
+          : { status: 'not_house' },
+      )
+    }
+
+    if (name === 'enquiry-prefill') {
+      ew.prefillCalls.push(String(body.enquiryId))
+      if (!ew.house) return json(route, 403, { error: 'not_house_member' })
+      if (ew.prefill === 'unavailable') return json(route, 503, { error: 'bridge_unavailable' })
+      if (ew.prefill === 'not_found') return json(route, 404, { error: 'not_found' })
+      return json(route, 200, { status: 'prefill', enquiry: ew.prefill })
+    }
+
     if (name === 'checkout') {
       if (!ew.credits.salesConfigured)
         return json(route, 200, { status: 'payments_not_configured' })
@@ -261,12 +297,15 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       const result = check(e)
       if (!result.ok) return json(route, 422, { error: 'not_publishable', missing: result.missing })
       const usage = ew.credits.usage.get(e.id)
-      if (usage && !usage.free && usage.micros > ew.credits.availableMicros) {
+      if (
+        ew.credits.refusePublish ||
+        (usage && !usage.free && usage.micros > ew.credits.availableMicros)
+      ) {
         return json(route, 402, {
           error: 'insufficient_balance',
-          requiredMicros: usage.micros,
+          requiredMicros: usage?.micros ?? 10_000,
           availableMicros: ew.credits.availableMicros,
-          shortfallMicros: usage.micros - ew.credits.availableMicros,
+          shortfallMicros: Math.max(0, (usage?.micros ?? 10_000) - ew.credits.availableMicros),
         })
       }
       if (
@@ -295,6 +334,7 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
           range: result.quote,
           taxLabel: result.taxLabel,
           publishedAt: new Date(),
+          house: ew.house !== null,
         }),
       }
       ew.versions.push(version)
@@ -345,6 +385,7 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       return json(route, 200, {
         status: 'available',
         business: { name: b.name, logoUrl: null, initials: b.initials },
+        ...(ew.house ? { house: true } : {}),
       })
     }
 
@@ -356,7 +397,17 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       l.first_viewed_at ??= new Date().toISOString()
       l.view_count = Number(l.view_count) + 1
       if (e && ['published', 'reserved', 'shared'].includes(String(e.state))) e.state = 'evidenced'
-      return json(route, 200, { status: 'viewed', estimate: version?.snapshot })
+      const nextStep =
+        e?.enquiry_ref && ew.house
+          ? {
+              label: 'Get my quote',
+              url: `https://book.q3interiors.ie/#/quote/${String(e.enquiry_ref)}`,
+            }
+          : undefined
+      return json(route, 200, {
+        status: 'viewed',
+        estimate: { ...(version?.snapshot as object), ...(nextStep ? { nextStep } : {}) },
+      })
     }
 
     return json(route, 404, { error: 'not_found' })

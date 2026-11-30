@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
+import { useContext, type ReactNode } from 'react'
 import { Link } from 'react-router'
+import { HouseContext } from '@/house-context'
 import { useUpdateWaiting } from '@/pwa'
 
 function Wordmark({ to }: { to: string }) {
@@ -17,6 +18,17 @@ function UpdateNote() {
     <output className="bg-soft block px-4 py-3 text-sm">
       A new version of Q3 Estimates is ready. It will load as soon as you save.
     </output>
+  )
+}
+
+/** A quiet mark that this person sends as Q3 Interiors (staff). */
+function HouseBadge() {
+  const house = useContext(HouseContext)
+  if (!house) return null
+  return (
+    <span className="border-rule text-muted-foreground mr-2 ml-auto rounded-sm border px-2 py-0.5 text-xs font-medium">
+      Q3 Interiors
+    </span>
   )
 }
 
@@ -56,6 +68,7 @@ export function AppLayout({
       <UpdateNote />
       <header className="max-w-form mx-auto flex w-full items-center justify-between px-4 py-3">
         <Wordmark to="/home" />
+        <HouseBadge />
         {settings && (
           <Link
             to="/settings"

@@ -89,18 +89,18 @@ export function businessIdentity(business: BusinessRow): BusinessIdentity {
 }
 
 /** The columns a new estimate starts with: empty scope, the business's saved defaults. */
-export function newEstimateInsert(business: BusinessRow, scope: ScopeDraft) {
+export function newEstimateInsert(business: BusinessRow | null, scope: ScopeDraft) {
   return {
     draft: scope,
     price_mode: 'detailed',
     detailed_inputs: {
       ...emptyDetailed(),
-      labour: { kind: 'days', days: null, dailyRateCents: business.daily_rate_cents },
-      companyCostPct: business.company_cost_pct,
-      profitPct: business.profit_pct,
+      labour: { kind: 'days', days: null, dailyRateCents: business?.daily_rate_cents ?? null },
+      companyCostPct: business?.company_cost_pct ?? null,
+      profitPct: business?.profit_pct ?? null,
     } satisfies DetailedInput,
     single_inputs: { centralCents: null } satisfies SingleInput,
-    range_pct: business.range_pct,
+    range_pct: business?.range_pct ?? null,
   }
 }
 

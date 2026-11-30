@@ -197,7 +197,9 @@ describe('signed in', () => {
     await user.click(screen.getByRole('button', { name: '10%' }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByRole('heading', { name: 'Murphy Plastering' })).toBeInTheDocument()
-    expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({
+    expect(
+      calls.find((c) => c.method === 'POST' && c.path.startsWith('/rest/v1/businesses'))?.body,
+    ).toMatchObject({
       name: 'Murphy Plastering',
       tax_mode: 'plus',
       tax_rate_pct: 13.5,

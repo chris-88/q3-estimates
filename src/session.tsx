@@ -1,11 +1,14 @@
 import { createContext, useContext, type ReactNode } from 'react'
-import { Navigate, Outlet, useOutletContext } from 'react-router'
+import { Navigate, Outlet, useLocation, useOutletContext } from 'react-router'
 import type { User } from '@supabase/supabase-js'
 import { signedOutOnPurpose, useSession, type SessionState } from '@/api/auth'
 import { useBusiness } from '@/api/business'
+import { useHouseStatus } from '@/api/house'
+import { HouseContext } from '@/house-context'
+import type { Sender } from '@/lib/sender'
+import { afterSignInPath, readEnquiryId, rememberPendingEnquiry } from '@/lib/sender'
 import { AppLayout } from '@/components/layout'
 import { ErrorBlock, LoadingBlock } from '@/components/states'
-import type { BusinessRow } from '@/lib/business'
 import { DataShapeError } from '@/lib/tolerant'
 
 const SessionContext = createContext<SessionState>({ status: 'loading' })
@@ -27,6 +30,20 @@ export function useUser(): User {
   return state.session.user
 }
 
+/** Signed out on a signed-in screen: keep an enquiry link for after sign-in, then go. */
+function SignedOutRedirect() {
+  const location = useLocation()
+  const enquiry =
+    location.pathname === '/new'
+      ? readEnquiryId(new URLSearchParams(location.search).get('enquiry'))
+      : null
+  if (enquiry) {
+    rememberPendingEnquiry(enquiry)
+    return <Navigate to="/sign-in" replace />
+  }
+  return <Navigate to={signedOutOnPurpose() ? '/' : '/sign-in'} replace />
+}
+
 /** Signed-in screens. Signed out, the trader goes to the sign-in screen. */
 export function RequireSignedIn() {
   const state = useSessionState()
@@ -37,9 +54,7 @@ export function RequireSignedIn() {
       </AppLayout>
     )
   }
-  if (!state.session) {
-    return <Navigate to={signedOutOnPurpose() ? '/' : '/sign-in'} replace />
-  }
+  if (!state.session) return <SignedOutRedirect />
   return <Outlet />
 }
 
@@ -49,7 +64,7 @@ export function SignedOutOnly({ children }: { children: ReactNode }) {
   // The stored session is read in a moment; waiting avoids flashing the landing page at a
   // signed-in trader opening the installed app.
   if (state.status === 'loading') return null
-  if (state.session) return <Navigate to="/home" replace />
+  if (state.session) return <Navigate to={afterSignInPath()} replace />
   return <>{children}</>
 }
 
@@ -59,18 +74,36 @@ export function businessErrorText(error: unknown): string {
     : 'Could not load your business details. Check your signal and try again.'
 }
 
+function Waiting({ label }: { label: string }) {
+  return (
+    <AppLayout settings={false}>
+      <LoadingBlock label={label} />
+    </AppLayout>
+  )
+}
+
 /**
- * Screens that need the business set up. Before first setup the trader goes to /setup; the
- * business row is handed down as outlet context.
+ * Screens that need a sender. House members (Q3 Interiors staff, per `house-status`) need no
+ * business setup; everyone else goes to /setup until they have a business row. The sender is
+ * handed down as outlet context. If `house-status` cannot be reached, a trader with a business
+ * carries on as that business (the server decides house branding on publish anyway); without
+ * one, the screen says so with Try again rather than sending staff to setup.
  */
-export function RequireBusiness() {
+export function RequireSender() {
   const user = useUser()
+  const house = useHouseStatus(user.id)
   const business = useBusiness(user.id)
-  if (business.isPending) {
+  if (house.isPending || business.isPending) return <Waiting label="Loading your account" />
+  if (house.data?.status === 'house') {
+    const sender: Sender = {
+      kind: 'house',
+      house: house.data.house,
+      business: business.data ?? null,
+    }
     return (
-      <AppLayout settings={false}>
-        <LoadingBlock label="Loading your business" />
-      </AppLayout>
+      <HouseContext.Provider value={true}>
+        <Outlet context={sender} />
+      </HouseContext.Provider>
     )
   }
   if (business.isError) {
@@ -83,10 +116,23 @@ export function RequireBusiness() {
       </AppLayout>
     )
   }
-  if (business.data === null) return <Navigate to="/setup" replace />
-  return <Outlet context={business.data satisfies BusinessRow} />
+  if (business.data === null) {
+    if (house.isError) {
+      return (
+        <AppLayout settings={false}>
+          <ErrorBlock
+            message="Could not check your account. Check your signal and try again."
+            onRetry={() => void house.refetch()}
+          />
+        </AppLayout>
+      )
+    }
+    return <Navigate to="/setup" replace />
+  }
+  const sender: Sender = { kind: 'business', business: business.data }
+  return <Outlet context={sender} />
 }
 
-export function useBusinessRow(): BusinessRow {
-  return useOutletContext<BusinessRow>()
+export function useSender(): Sender {
+  return useOutletContext<Sender>()
 }

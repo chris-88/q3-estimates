@@ -141,7 +141,7 @@ test('a 402 from the server leads to Credits too', async ({ page }) => {
   await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Check and send' }).click()
   await expect(page.getByRole('button', { name: 'Yes, create the link' })).toBeVisible()
-  ew.credits.availableMicros = 0 // spent elsewhere meanwhile
+  ew.credits.refusePublish = true // spent elsewhere meanwhile
   await page.getByRole('button', { name: 'Yes, create the link' }).click()
   await expect(page.getByText(/does not cover this estimate/)).toBeVisible()
   await expect(page.getByRole('link', { name: 'Add credit' })).toBeVisible()

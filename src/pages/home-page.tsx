@@ -7,10 +7,10 @@ import { useCreditSummary } from '@/api/credits'
 import { useEstimateHistory } from '@/api/estimates'
 import { formatMicros } from '@/lib/pricing'
 import { ErrorBlock, LoadingBlock } from '@/components/states'
-import { businessIdentity } from '@/lib/estimate-row'
 import { historyLine } from '@/lib/history'
 import { cn } from '@/lib/utils'
-import { useBusinessRow, useUser } from '@/session'
+import { senderIdentity, senderName } from '@/lib/sender'
+import { useSender, useUser } from '@/session'
 
 /** The credit balance, quiet, linking to Credits. Nothing while it loads or if it fails. */
 function BalanceSlot() {
@@ -44,7 +44,7 @@ function EmptyHistory() {
 
 function History() {
   const user = useUser()
-  const business = useBusinessRow()
+  const sender = useSender()
   const history = useEstimateHistory(user.id)
   let body
   if (history.isPending) body = <LoadingBlock label="Loading your estimates" />
@@ -57,7 +57,7 @@ function History() {
     )
   else if (history.data.length === 0) body = <EmptyHistory />
   else {
-    const identity = businessIdentity(business)
+    const identity = senderIdentity(sender)
     body = (
       <ul className="divide-rule border-rule flex flex-col divide-y rounded-md border">
         {history.data.map((entry) => {
@@ -93,15 +93,17 @@ function History() {
 }
 
 export function HomePage() {
-  const business = useBusinessRow()
+  const sender = useSender()
   return (
     <AppLayout>
       <div className="flex items-start justify-between gap-3 pt-2">
         <div>
-          <p className="text-muted-foreground text-sm">Your business</p>
-          <h1 className="text-title font-medium">{business.name}</h1>
+          <p className="text-muted-foreground text-sm">
+            {sender.kind === 'house' ? 'Sending as' : 'Your business'}
+          </p>
+          <h1 className="text-title font-medium">{senderName(sender)}</h1>
         </div>
-        <BalanceSlot />
+        {sender.kind === 'business' && <BalanceSlot />}
       </div>
 
       <InstallHint />

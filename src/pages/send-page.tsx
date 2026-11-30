@@ -17,18 +17,15 @@ import {
   type Channel,
   type PublishResponse,
 } from '@/lib/estimate'
-import {
-  businessIdentity,
-  estimateForPublish,
-  missingText,
-  type EstimateRow,
-} from '@/lib/estimate-row'
+import { estimateForPublish, missingText, type EstimateRow } from '@/lib/estimate-row'
 import { formatEuroRange, formatMicros } from '@/lib/pricing'
 import { sendCost, type SendCost } from '@/lib/credits'
 import { useCreditSummary } from '@/api/credits'
 import { emailLink, shareMessage, whatsAppLink } from '@/lib/share'
 import { cn } from '@/lib/utils'
-import { useBusinessRow } from '@/session'
+import { useServerNotes } from '@/api/estimates'
+import { enquiryConsoleUrl, senderIdentity, senderName } from '@/lib/sender'
+import { useSender } from '@/session'
 
 export function SendPage() {
   const { id = '' } = useParams()
@@ -62,22 +59,31 @@ type Problem =
   | { kind: 'other' }
 
 function Send({ row }: { row: EstimateRow }) {
-  const business = useBusinessRow()
-  const logo = useLogoUrl(business.logo_path)
+  const sender = useSender()
+  const house = sender.kind === 'house'
+  const logo = useLogoUrl(sender.kind === 'business' ? sender.business.logo_path : null)
+  const extras = useServerNotes(row.id)
   const delivery = useDelivery(row)
   const publish = usePublish()
-  const summary = useCreditSummary()
+  const summary = useCreditSummary({ enabled: !house })
   const idempotencyKey = useRef(crypto.randomUUID())
   const [problem, setProblem] = useState<Problem | null>(null)
   const [published, setPublished] = useState<PublishResponse | null>(null)
   const [now] = useState(() => new Date())
 
-  const identity = businessIdentity(business)
+  const identity = senderIdentity(sender)
   const forPublish = estimateForPublish(row)
   const check = canPublish(forPublish, identity)
 
   if (published) {
-    return <Share row={row} url={published.url} expiresAt={published.expiresAt} />
+    return (
+      <Share
+        row={row}
+        url={published.url}
+        expiresAt={published.expiresAt}
+        enquiryRef={extras.data?.enquiryRef ?? null}
+      />
+    )
   }
 
   if (!check.ok) {
@@ -108,14 +114,19 @@ function Send({ row }: { row: EstimateRow }) {
       : { lowerCents: check.quote.lowerCents, upperCents: check.quote.upperCents }
   const snapshot = buildPublicSnapshot({
     scope: forPublish.scope,
-    business: { ...identity, initials: business.initials },
+    business: {
+      ...identity,
+      initials: sender.kind === 'business' ? sender.business.initials : null,
+    },
+    house,
     range,
     taxLabel: check.taxLabel,
     publishedAt: now,
   })
   const preview = { ...snapshot, business: { ...snapshot.business, logoUrl: logo.data ?? null } }
   const replacing = row.current_version_id !== null
-  const cost: SendCost | null = summary.data ? sendCost(summary.data, row.id) : null
+  // House estimates are never charged.
+  const cost: SendCost | null = house ? null : summary.data ? sendCost(summary.data, row.id) : null
   const short = problem?.kind === 'balance' || (cost?.kind === 'charge' && !cost.enough)
 
   function confirm() {
@@ -277,15 +288,25 @@ function ProblemText({ problem, channel }: { problem: Problem; channel: string |
   }
 }
 
-function Share({ row, url, expiresAt }: { row: EstimateRow; url: string; expiresAt: string }) {
-  const business = useBusinessRow()
+function Share({
+  row,
+  url,
+  expiresAt,
+  enquiryRef,
+}: {
+  row: EstimateRow
+  url: string
+  expiresAt: string
+  enquiryRef: string | null
+}) {
+  const name = senderName(useSender())
   const [copied, setCopied] = useState(false)
   const [shareFailed, setShareFailed] = useState(false)
   const linkInput = useRef<HTMLInputElement>(null)
   const forPublish = estimateForPublish(row)
   const message = shareMessage({
     customerName: row.customer_name,
-    businessName: business.name,
+    businessName: name,
     jobTitle: forPublish.scope.title,
     url,
   })
@@ -304,7 +325,7 @@ function Share({ row, url, expiresAt }: { row: EstimateRow; url: string; expires
 
   async function shareSheet() {
     try {
-      await navigator.share({ title: `Estimate from ${business.name}`, text: message })
+      await navigator.share({ title: `Estimate from ${name}`, text: message })
       opened()
     } catch (error) {
       if (!(error instanceof DOMException && error.name === 'AbortError')) setShareFailed(true)
@@ -324,7 +345,7 @@ function Share({ row, url, expiresAt }: { row: EstimateRow; url: string; expires
       </a>
     ) : row.channel === 'email' ? (
       <a
-        href={emailLink(row.customer_email, business.name, message)}
+        href={emailLink(row.customer_email, name, message)}
         onClick={opened}
         className={cn(buttonVariants(), 'h-12 w-full text-base')}
       >
@@ -386,6 +407,14 @@ function Share({ row, url, expiresAt }: { row: EstimateRow; url: string; expires
           until {formatDay(dublinDate(new Date(expiresAt)))}.
         </p>
       </div>
+      {enquiryRef && (
+        <a
+          href={enquiryConsoleUrl(enquiryRef)}
+          className="inline-flex min-h-12 items-center underline"
+        >
+          Back to the enquiry
+        </a>
+      )}
       <Link
         to="/home"
         className={cn(buttonVariants({ variant: 'outline' }), 'h-12 w-full text-base')}

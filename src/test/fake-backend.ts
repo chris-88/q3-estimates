@@ -23,12 +23,17 @@ export function stubFetch(handler: Handler) {
     const text = typeof init?.body === 'string' ? init.body : null
     const body: unknown = text ? JSON.parse(text) : null
     calls.push({ method, path: url.pathname + url.search, body })
-    const answer = handler({
-      method,
-      path: url.pathname + url.search,
-      body,
-      headers: new Headers(init?.headers),
-    })
+    const answer =
+      handler({
+        method,
+        path: url.pathname + url.search,
+        body,
+        headers: new Headers(init?.headers),
+      }) ??
+      // An ordinary trader unless a test says otherwise.
+      (url.pathname.endsWith('/functions/v1/house-status')
+        ? { json: { status: 'not_house' } }
+        : undefined)
     if (!answer) return new Response(JSON.stringify({ message: 'not stubbed' }), { status: 500 })
     return new Response(answer.json === undefined ? null : JSON.stringify(answer.json), {
       status: answer.status ?? 200,
