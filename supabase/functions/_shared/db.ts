@@ -92,6 +92,9 @@ export function createDb(): Db {
     async outboxFailed(id, error) {
       await q`select private.outbox_failed(${id}, ${error})`
     },
+    async outboxGiveUp(id, error) {
+      await q`select private.outbox_give_up(${id}, ${error})`
+    },
     async getBusiness(owner) {
       const [r] = await q`
         select name, logo_path, initials, phone, email, tax_mode, tax_rate_pct

@@ -69,36 +69,25 @@ export async function handleEnquiryPrefill(
   }
 }
 
-/** Fetch and store the customer's next step for a version; true when there is nothing left to do. */
-export async function fetchNextStep(
-  db: Db,
-  bridge: Bridge,
-  row: { versionId: string; enquiryId: string; staffEmail: string },
-): Promise<boolean> {
-  const prefill = await bridge.enquiryPrefill(row.enquiryId, row.staffEmail)
-  const url = prefill?.quoteRequestUrl
-  if (url && isNextStepUrl(url)) {
-    await db.setNextStep(row.versionId, NEXT_STEP_LABEL, url)
-    return true
-  }
-  // No link for this enquiry (or not a booking-site link): nothing to offer, nothing to retry.
-  return true
-}
-
+/**
+ * The event an outbox row sends. A `next_step` row re-sends its version's `sent` (a no-op on the
+ * bridge, which answers a repeat with a fresh "Get my quote" link), so the link is fetched again
+ * until it is stored.
+ */
 function eventFrom(row: OutboxRow): EstimateEvent | null {
   const p = row.payload as Partial<EstimateEvent> & { kind?: string }
   if (!p.enquiryId || !p.staffEmail || !p.estimateId || typeof p.version !== 'number') return null
-  if (p.kind !== 'sent' && p.kind !== 'viewed' && p.kind !== 'withdrawn') return null
+  const kind = row.kind === 'next_step' ? 'sent' : p.kind
+  if (kind !== 'sent' && kind !== 'viewed' && kind !== 'withdrawn') return null
   return {
     enquiryId: p.enquiryId,
     staffEmail: p.staffEmail,
-    kind: p.kind,
+    kind,
     estimateId: p.estimateId,
     version: p.version,
     rangeLowCents: Number(p.rangeLowCents),
     rangeHighCents: Number(p.rangeHighCents),
     vatLabel: p.vatLabel ?? null,
-    statusUrl: String(p.statusUrl),
     at: String(p.at),
   }
 }
@@ -123,25 +112,30 @@ export async function deliverOutbox(
   }
   for (const row of rows) {
     try {
-      if (row.kind === 'next_step') {
-        const p = row.payload as { enquiryId?: string; staffEmail?: string }
-        if (p.enquiryId && p.staffEmail)
-          await fetchNextStep(db, bridge, {
-            versionId: row.versionId,
-            enquiryId: p.enquiryId,
-            staffEmail: p.staffEmail,
-          })
-      } else {
-        const event = eventFrom(row)
-        if (event) await bridge.estimateEvent(event)
+      const event = eventFrom(row)
+      if (event) {
+        const answer = await bridge.estimateEvent(event)
+        // The "Get my quote" link is minted on `sent`; store it beside the version (once).
+        if (
+          event.kind === 'sent' &&
+          answer.quoteRequestUrl &&
+          isNextStepUrl(answer.quoteRequestUrl)
+        )
+          await db.setNextStep(row.versionId, NEXT_STEP_LABEL, answer.quoteRequestUrl)
       }
       await db.outboxDelivered(row.id)
       delivered += 1
     } catch (e) {
       failed += 1
-      await db
-        .outboxFailed(row.id, e instanceof BridgeError ? e.code : 'error')
-        .catch(() => undefined)
+      const code = e instanceof BridgeError ? e.code : 'error'
+      // Refused by the bridge (not staff any more, unknown enquiry, a range it rejects): stop.
+      // Not for viewed or withdrawn: the bridge answers 404 to those until it has the `sent`,
+      // which may still be on its way, so they keep retrying (up to the 50-attempt cap).
+      const done =
+        e instanceof BridgeError && e.permanent && (row.kind === 'sent' || row.kind === 'next_step')
+      await (done ? db.outboxGiveUp(row.id, code) : db.outboxFailed(row.id, code)).catch(
+        () => undefined,
+      )
     }
   }
   return { delivered, failed }

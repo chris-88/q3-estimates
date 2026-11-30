@@ -184,6 +184,11 @@ export class FakeDb implements Db {
     if (r) r.delivered = true
     return Promise.resolve()
   }
+  outboxGiveUp(id: number, error: string) {
+    const r = this.outbox.find((x) => x.id === id)
+    if (r) Object.assign(r, { error, delivered: true, gaveUp: true })
+    return Promise.resolve()
+  }
   outboxFailed(id: number, error: string) {
     const r = this.outbox.find((x) => x.id === id)
     if (r) r.error = error
