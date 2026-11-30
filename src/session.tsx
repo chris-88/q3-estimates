@@ -1,4 +1,6 @@
-import { createContext, useContext, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, type ReactNode } from 'react'
+import { recordAttribution } from '@/api/profile'
+import { forgetAttribution, readAttribution } from '@/lib/attribution'
 import { Navigate, Outlet, useLocation, useOutletContext } from 'react-router'
 import type { User } from '@supabase/supabase-js'
 import { signedOutOnPurpose, useSession, type SessionState } from '@/api/auth'
@@ -44,6 +46,16 @@ function SignedOutRedirect() {
   return <Navigate to={signedOutOnPurpose() ? '/' : '/sign-in'} replace />
 }
 
+/** After the first sign-in in this tab, write where the sign-up came from (once; kept on failure). */
+function SendAttribution() {
+  useEffect(() => {
+    const attribution = readAttribution()
+    if (!attribution) return
+    recordAttribution(attribution).then(forgetAttribution, () => undefined)
+  }, [])
+  return null
+}
+
 /** Signed-in screens. Signed out, the trader goes to the sign-in screen. */
 export function RequireSignedIn() {
   const state = useSessionState()
@@ -55,7 +67,12 @@ export function RequireSignedIn() {
     )
   }
   if (!state.session) return <SignedOutRedirect />
-  return <Outlet />
+  return (
+    <>
+      <SendAttribution />
+      <Outlet />
+    </>
+  )
 }
 
 /** Signed-out screens (landing, sign-in). Signed in, the trader goes straight home. */
@@ -99,6 +116,7 @@ export function RequireSender() {
       kind: 'house',
       house: house.data.house,
       business: business.data ?? null,
+      admin: house.data.admin === true,
     }
     return (
       <HouseContext.Provider value={true}>

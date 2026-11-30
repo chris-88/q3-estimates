@@ -51,6 +51,34 @@ export function PrivacyPage() {
         <li>Basic technical records needed to keep the service secure and working.</li>
       </ul>
 
+      <h2>What we learn about you as a tradesman, and why</h2>
+      <ul>
+        <li>
+          Your trade and the counties you work in, asked when you set up, so we understand who uses
+          the tool.
+        </li>
+        <li>
+          The answers you choose to give on &quot;About your business&quot; (such as years trading,
+          team size, insurance and registrations). They are optional and taken as you give them; we
+          do not check them.
+        </li>
+        <li>
+          Where your sign-up came from: the campaign on the link you followed, the website that sent
+          you (its name only), and the page you landed on.
+        </li>
+        <li>
+          Activity counts: when you signed up and were last active, how many estimates you sent and
+          how many were opened, whether you have topped up, and the kinds and usual size of job,
+          worked out from your estimates.
+        </li>
+      </ul>
+      <p>
+        Q3 Interiors never looks at your costs, your pay, your margin, your prices or your
+        customers. Q3 Interiors contacts you about work only if you ticked &quot;Tell me about work
+        through Q3 Interiors.&quot;, and you can untick it any time in Settings, under About your
+        business.
+      </p>
+
       <h2>Why we use it</h2>
       <p>
         To provide the service you signed up for: signing you in, producing and showing your

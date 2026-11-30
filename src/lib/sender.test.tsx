@@ -37,6 +37,7 @@ describe('the sender', () => {
       kind: 'house' as const,
       house: { name: 'Q3 Interiors', phone: '01 555 0100', email: null },
       business: null,
+      admin: false,
     }
     expect(senderName(sender)).toBe('Q3 Interiors')
     expect(senderIdentity(sender)).toMatchObject({ name: 'Q3 Interiors', taxMode: 'included' })

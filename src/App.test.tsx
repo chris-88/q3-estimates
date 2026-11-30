@@ -183,6 +183,8 @@ describe('signed in', () => {
   it('saves setup, never prefilling a VAT rate', async () => {
     seedSession()
     const calls = stubFetch(({ method, path, body }) => {
+      if (path.startsWith('/rest/v1/trader_profiles'))
+        return method === 'GET' ? { json: [] } : { status: 201, json: body }
       if (!path.startsWith('/rest/v1/businesses')) return undefined
       if (method === 'GET') return { json: [] }
       return { status: 201, json: { ...businessRow(), ...(body as object) } }
@@ -196,10 +198,19 @@ describe('signed in', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByText('Enter the VAT rate you charge, like 13.5.')).toBeInTheDocument()
 
+    // The two quick picks are required too.
+    expect(screen.getByText('Pick at least one trade.')).toBeInTheDocument()
+    expect(screen.getByText('Pick at least one county.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Plasterer' }))
+    await user.click(screen.getByRole('button', { name: 'Dublin' }))
+
     await user.type(rate, '13.5')
     await user.click(screen.getByRole('button', { name: '10%' }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByRole('heading', { name: 'Murphy Plastering' })).toBeInTheDocument()
+    expect(
+      calls.find((c) => c.method === 'POST' && c.path.startsWith('/rest/v1/trader_profiles'))?.body,
+    ).toMatchObject({ trades: ['plasterer'], counties: ['dublin'] })
     expect(
       calls.find((c) => c.method === 'POST' && c.path.startsWith('/rest/v1/businesses'))?.body,
     ).toMatchObject({

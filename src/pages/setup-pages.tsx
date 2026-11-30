@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Navigate, useNavigate } from 'react-router'
+import { Link, Navigate, useNavigate } from 'react-router'
 import { useSignOut } from '@/api/auth'
 import { useBusiness } from '@/api/business'
 import { BusinessForm } from '@/components/business-form'
@@ -7,6 +7,14 @@ import { AppLayout } from '@/components/layout'
 import { ErrorBlock, LoadingBlock } from '@/components/states'
 import { Button } from '@/components/ui/button'
 import { useHouseStatus } from '@/api/house'
+import { savePicks } from '@/api/profile'
+import {
+  ProfilePicks,
+  checkPicks,
+  emptyPicks,
+  picksToWrite,
+  type PicksErrors,
+} from '@/components/profile-picks'
 import { businessErrorText, useSender, useUser } from '@/session'
 
 /** First run: no business yet. Once there is one, this screen hands over to home. */
@@ -15,6 +23,24 @@ export function SetupPage() {
   const navigate = useNavigate()
   const business = useBusiness(user.id)
   const house = useHouseStatus(user.id)
+  const [picks, setPicks] = useState(emptyPicks)
+  const [pickErrors, setPickErrors] = useState<PicksErrors>({})
+  const [picksFailed, setPicksFailed] = useState(false)
+
+  // The two quick picks are saved first; the business only once they are in.
+  async function savePicksFirst(): Promise<boolean> {
+    const found = checkPicks(picks)
+    setPickErrors(found)
+    if (found.trades || found.counties) return false
+    setPicksFailed(false)
+    try {
+      await savePicks(user.id, picksToWrite(picks))
+      return true
+    } catch {
+      setPicksFailed(true)
+      return false
+    }
+  }
 
   // Q3 Interiors staff send as the house: no setup.
   if (house.data?.status === 'house') return <Navigate to="/home" replace />
@@ -35,6 +61,26 @@ export function SetupPage() {
         userId={user.id}
         business={null}
         submitLabel="Save"
+        beforeSave={savePicksFirst}
+        onInvalid={() => setPickErrors(checkPicks(picks))}
+        afterName={
+          <>
+            <ProfilePicks
+              value={picks}
+              onChange={(next) => {
+                setPicks(next)
+                // Once errors are showing, they follow the answers.
+                if (pickErrors.trades || pickErrors.counties) setPickErrors(checkPicks(next))
+              }}
+              errors={pickErrors}
+            />
+            {picksFailed && (
+              <p role="alert" className="text-destructive">
+                Could not save your trade and area. Check your signal and try again.
+              </p>
+            )}
+          </>
+        }
         onSaved={() => void navigate('/home', { replace: true })}
       />
     )
@@ -44,8 +90,8 @@ export function SetupPage() {
       <div className="flex flex-col gap-2 pt-2">
         <h1 className="text-section font-medium">Set up your business</h1>
         <p className="text-muted-foreground">
-          This is what your customers see on every estimate. Only the name is needed now; you can
-          change everything later in Settings.
+          This is what your customers see on every estimate. The name, your trade and where you work
+          are needed now; you can change everything later in Settings.
         </p>
       </div>
       {body}
@@ -100,6 +146,23 @@ export function SettingsPage() {
             window.scrollTo({ top: 0 })
           }}
         />
+      )}
+      {sender.kind === 'business' && (
+        <Link
+          to="/settings/about"
+          className="border-rule flex min-h-14 items-center justify-between rounded-md border px-4 font-medium"
+        >
+          About your business
+          <span className="text-muted-foreground text-sm font-normal">Optional</span>
+        </Link>
+      )}
+      {sender.kind === 'house' && sender.admin && (
+        <Link
+          to="/admin/traders"
+          className="border-rule flex min-h-14 items-center rounded-md border px-4 font-medium"
+        >
+          Tradesmen list
+        </Link>
       )}
       <section
         aria-labelledby="account-heading"

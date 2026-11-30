@@ -26,6 +26,13 @@ export type EstimatesWorld = {
   /** What enquiry-prefill answers: the enquiry, or an error status. */
   prefill: Record<string, unknown> | 'unavailable' | 'not_found'
   prefillCalls: string[]
+  /** The house member is an admin (house-status `admin`). */
+  houseAdmin: boolean
+  /** The trader's own trader_profiles row (null: an account from before the two questions). */
+  profile: Record<string, unknown> | null
+  attributionCalls: Record<string, unknown>[]
+  /** What admin_traders returns (filtered here by trade, county, interest and paying). */
+  adminRows: Record<string, unknown>[]
   credits: {
     availableMicros: number
     reservedMicros: number
@@ -57,6 +64,17 @@ export function newEstimatesWorld(): EstimatesWorld {
     house: null,
     prefill: 'not_found',
     prefillCalls: [],
+    houseAdmin: false,
+    // An account that has answered the two questions; tests of the interstitial set null.
+    profile: {
+      trades: ['plasterer'],
+      counties: ['dublin'],
+      q3_work_interest: false,
+      product_emails: false,
+      profile_complete: true,
+    },
+    attributionCalls: [],
+    adminRows: [],
     credits: {
       availableMicros: 0,
       reservedMicros: 0,
@@ -218,6 +236,47 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
   await page.route('**/rest/v1/credit_ledger**', (route) =>
     json(route, 200, [...ew.credits.ledger].reverse()),
   )
+  await page.route('**/rest/v1/trader_profiles**', async (route) => {
+    const request = route.request()
+    if (request.method() === 'GET') return json(route, 200, ew.profile ? [ew.profile] : [])
+    const body = request.postDataJSON() as Record<string, unknown>
+    const merged: Record<string, unknown> = {
+      q3_work_interest: false,
+      product_emails: false,
+      ...(ew.profile ?? {}),
+      ...body,
+    }
+    const trades = merged.trades as unknown[] | undefined
+    const counties = merged.counties as unknown[] | undefined
+    ew.profile = {
+      ...merged,
+      profile_complete: (trades?.length ?? 0) > 0 && (counties?.length ?? 0) > 0,
+    }
+    return request.method() === 'PATCH'
+      ? route.fulfill({ status: 204 })
+      : json(route, 201, [ew.profile])
+  })
+  await page.route('**/rest/v1/rpc/record_signup_attribution', (route) => {
+    ew.attributionCalls.push(route.request().postDataJSON() as Record<string, unknown>)
+    return json(route, 200, ew.attributionCalls.length === 1)
+  })
+  await page.route('**/rest/v1/rpc/admin_traders', (route) => {
+    if (!ew.house || !ew.houseAdmin)
+      return json(route, 403, { code: '42501', message: 'not an admin' })
+    const b = route.request().postDataJSON() as Record<string, unknown>
+    let rows = ew.adminRows
+    if (b.p_trade) rows = rows.filter((r) => (r.trades as string[]).includes(String(b.p_trade)))
+    if (b.p_county) rows = rows.filter((r) => (r.counties as string[]).includes(String(b.p_county)))
+    if (b.p_interest === true) rows = rows.filter((r) => r.q3_work_interest === true)
+    if (typeof b.p_paying === 'boolean') rows = rows.filter((r) => r.paying === b.p_paying)
+    const offset = Number(b.p_offset ?? 0)
+    const limit = Number(b.p_limit ?? 50)
+    return json(
+      route,
+      200,
+      rows.slice(offset, offset + limit).map((r) => ({ ...r, total_count: rows.length })),
+    )
+  })
   await page.route('**/rest/v1/rpc/mark_estimate_shared', (route) => {
     const { p_estimate_id } = route.request().postDataJSON() as { p_estimate_id: string }
     const e = ew.estimates.find((x) => x.id === p_estimate_id)
@@ -248,6 +307,7 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
               house: ew.house,
               confirmedAt: new Date().toISOString(),
               stale: false,
+              admin: ew.houseAdmin,
             }
           : { status: 'not_house' },
       )

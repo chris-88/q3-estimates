@@ -5,6 +5,9 @@ import { AppLayout } from '@/components/layout'
 import { buttonVariants } from '@/components/ui/button'
 import { useCreditSummary } from '@/api/credits'
 import { useEstimateHistory } from '@/api/estimates'
+import { useTraderProfile } from '@/api/profile'
+import { AboutCard, TwoQuickQuestions } from '@/components/profile-prompts'
+import { profileComplete } from '@/lib/profile'
 import { freeLeftLine } from '@/lib/credits'
 import { formatMicros } from '@/lib/pricing'
 import { ErrorBlock, LoadingBlock } from '@/components/states'
@@ -98,6 +101,21 @@ function History() {
 
 export function HomePage() {
   const sender = useSender()
+  const user = useUser()
+  const profile = useTraderProfile(user.id, sender.kind === 'business')
+  const history = useEstimateHistory(user.id)
+  const needsPicks =
+    sender.kind === 'business' &&
+    profile.data !== undefined &&
+    !(profile.data?.profile_complete || profileComplete(profile.data))
+  if (needsPicks) {
+    return (
+      <AppLayout>
+        <TwoQuickQuestions userId={user.id} />
+      </AppLayout>
+    )
+  }
+  const sentOne = (history.data ?? []).some((e) => e.estimate.current_version_id !== null)
   return (
     <AppLayout>
       <div className="flex items-start justify-between gap-3 pt-2">
@@ -111,6 +129,7 @@ export function HomePage() {
       </div>
 
       <InstallHint />
+      {sender.kind === 'business' && sentOne && <AboutCard userId={user.id} />}
 
       <div className="flex flex-col gap-2">
         <Link to="/new" className={cn(buttonVariants(), 'h-16 w-full gap-3 text-lg')}>

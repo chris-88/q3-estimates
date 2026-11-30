@@ -9,7 +9,7 @@ import { businessIdentity } from './estimate-row'
  */
 export type Sender =
   | { kind: 'business'; business: BusinessRow }
-  | { kind: 'house'; house: House; business: BusinessRow | null }
+  | { kind: 'house'; house: House; business: BusinessRow | null; admin: boolean }
 
 export function senderIdentity(sender: Sender): BusinessIdentity {
   return sender.kind === 'house' ? houseIdentity(sender.house) : businessIdentity(sender.business)
