@@ -7,6 +7,7 @@ import {
   snap,
   type World,
 } from './fake-backend'
+import { fakeEstimates, newEstimatesWorld } from './fake-estimates'
 
 // A 2x2 black PNG, standing in for a trader's logo.
 const LOGO_PNG = Buffer.from(
@@ -19,6 +20,7 @@ let world: World
 test.beforeEach(async ({ page }) => {
   world = newWorld()
   await fakeBackend(page, world)
+  await fakeEstimates(page, world, newEstimatesWorld())
 })
 
 test('landing, sign-in by code, first setup, home, and the session surviving a relaunch', async ({
@@ -89,10 +91,10 @@ test('landing, sign-in by code, first setup, home, and the session surviving a r
   await snap(page, '5-home')
 
   await page.getByRole('link', { name: 'Record estimate' }).click()
-  await expect(page.getByRole('heading', { name: 'Coming next' })).toBeVisible()
-  await page.getByRole('link', { name: 'Back to home' }).click()
+  await expect(page.getByRole('heading', { name: 'Record the job' })).toBeVisible()
+  await page.goBack()
   await page.getByRole('link', { name: 'Type it instead' }).click()
-  await expect(page.getByRole('heading', { name: 'Coming next' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Type the job' })).toBeVisible()
 
   // Relaunch: the session is still there, and the install hint does not come back.
   await page.goto('/')

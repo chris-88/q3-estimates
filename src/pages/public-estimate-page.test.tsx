@@ -1,0 +1,109 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router'
+import App from '@/App'
+import { stubFetch } from '@/test/fake-backend'
+
+const TOKEN = 'a'.repeat(43)
+
+const snapshot = {
+  schemaVersion: 1,
+  business: {
+    name: 'Murphy Plastering',
+    logoUrl: null,
+    initials: 'MP',
+    phone: '087 123 4567',
+    email: null,
+  },
+  jobTitle: 'Bathroom refit',
+  inclusions: ['Strip out'],
+  exclusions: [],
+  exclusionsNoneSpecified: true,
+  assumptions: [],
+  customerSupplied: ['Tiles'],
+  range: { lowerCents: 334125, upperCents: 408375 },
+  taxLabel: 'VAT included',
+  estimateDate: '2026-11-30',
+  notice: 'This is an estimate, not a fixed-price quotation.',
+}
+
+function renderAt(path: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  document.head.querySelectorAll('meta[name=robots]').forEach((m) => m.remove())
+})
+
+describe('the customer page', () => {
+  it('shows only the sender before the tap, then the scope before the price', async () => {
+    const calls = stubFetch(({ path }) => {
+      if (path.endsWith('/functions/v1/public-estimate'))
+        return {
+          json: {
+            status: 'available',
+            business: { name: 'Murphy Plastering', logoUrl: null, initials: 'MP' },
+          },
+        }
+      if (path.endsWith('/functions/v1/public-estimate-view'))
+        return { json: { status: 'viewed', estimate: snapshot } }
+    })
+    const user = userEvent.setup()
+    renderAt(`/e/${TOKEN}`)
+    expect(
+      await screen.findByRole('heading', { name: 'Murphy Plastering has sent you an estimate' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Bathroom refit')).not.toBeInTheDocument()
+    expect(document.head.querySelector('meta[name=robots]')).toHaveAttribute(
+      'content',
+      'noindex, nofollow',
+    )
+    expect(document.title).not.toMatch(/Bathroom/)
+    expect(calls.filter((c) => c.path.endsWith('-view'))).toHaveLength(0)
+    expect(calls[0]?.body).toEqual({ token: TOKEN })
+
+    await user.click(screen.getByRole('button', { name: 'View estimate' }))
+    expect(await screen.findByRole('heading', { name: 'Bathroom refit' })).toBeInTheDocument()
+    expect(screen.getByText('None specified.')).toBeInTheDocument()
+    expect(screen.getByText('€3,341.25 – €4,083.75')).toBeInTheDocument()
+    const text = document.body.textContent ?? ''
+    expect(text.indexOf('Strip out')).toBeLessThan(text.indexOf('€3,341.25'))
+    expect(calls.filter((c) => c.path.endsWith('-view'))).toHaveLength(1)
+    expect(window.localStorage.length).toBe(0)
+  })
+
+  it('says not available for an invalid, expired or withdrawn link', async () => {
+    stubFetch(({ path }) =>
+      path.endsWith('/public-estimate') ? { json: { status: 'not_available' } } : undefined,
+    )
+    renderAt(`/e/${TOKEN}`)
+    expect(
+      await screen.findByRole('heading', { name: 'This estimate is not available' }),
+    ).toBeInTheDocument()
+  })
+
+  it('does not call the server for a token that cannot be one', async () => {
+    const calls = stubFetch(() => undefined)
+    renderAt('/e/short')
+    expect(
+      await screen.findByRole('heading', { name: 'This estimate is not available' }),
+    ).toBeInTheDocument()
+    expect(calls.filter((c) => c.path.includes('functions'))).toHaveLength(0)
+  })
+
+  it('explains a rate limit with Try again', async () => {
+    stubFetch(() => ({ status: 429, json: { error: 'rate_limited' } }))
+    renderAt(`/e/${TOKEN}`)
+    expect(await screen.findByText(/Too many tries/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+})

@@ -1,0 +1,335 @@
+import type { Page, Route } from '@playwright/test'
+import {
+  buildPublicSnapshot,
+  canPublish,
+  readScope,
+  type PricingState,
+} from '../src/lib/estimate/index.ts'
+import type { World } from './fake-backend'
+
+/**
+ * The estimating half of the fake backend: the `estimates`, `estimate_versions` and
+ * `share_links` tables, the `audio` bucket, `mark_estimate_shared`, and the five edge functions,
+ * with publish checks done by the real `canPublish` from src/lib/estimate. In memory only.
+ */
+export type FakeEstimate = Record<string, unknown> & { id: string }
+
+export type EstimatesWorld = {
+  estimates: FakeEstimate[]
+  versions: Record<string, unknown>[]
+  links: (Record<string, unknown> & { token: string })[]
+  audio: Map<string, number>
+  /** Whether `process` reads notes (false: answers ai_not_configured, the live state today). */
+  aiConfigured: boolean
+  processCalls: Record<string, unknown>[]
+  publishCalls: Record<string, unknown>[]
+  sharedCalls: number
+}
+
+export function newEstimatesWorld(): EstimatesWorld {
+  return {
+    estimates: [],
+    versions: [],
+    links: [],
+    audio: new Map(),
+    aiConfigured: false,
+    processCalls: [],
+    publishCalls: [],
+    sharedCalls: 0,
+  }
+}
+
+const json = (route: Route, status: number, body: unknown) =>
+  route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
+
+function filterRows<T extends Record<string, unknown>>(rows: T[], params: URLSearchParams): T[] {
+  let out = rows
+  for (const [key, raw] of params) {
+    if (['select', 'order', 'limit', 'offset'].includes(key)) continue
+    if (raw.startsWith('eq.')) out = out.filter((r) => String(r[key]) === raw.slice(3))
+    if (raw.startsWith('in.(')) {
+      const values = raw.slice(4, -1).split(',')
+      out = out.filter((r) => values.includes(String(r[key])))
+    }
+  }
+  const limit = params.get('limit')
+  return limit ? out.slice(0, Number(limit)) : out
+}
+
+const PORT = Number(process.env.E2E_PORT ?? 4173)
+
+function token(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32))
+  return Buffer.from(bytes).toString('base64url')
+}
+
+function pricingOf(e: FakeEstimate): PricingState {
+  return {
+    mode: e.price_mode === 'single' ? 'single' : 'detailed',
+    detailed: e.detailed_inputs as PricingState['detailed'],
+    single: e.single_inputs as PricingState['single'],
+    rangePct: (e.range_pct as number | null) ?? null,
+  }
+}
+
+export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld) {
+  const businessIdentity = () => {
+    const b = world.business ?? {}
+    return {
+      name: (b.name as string) ?? null,
+      email: (b.email as string) ?? null,
+      phone: (b.phone as string) ?? null,
+      taxMode: (b.tax_mode as string) ?? null,
+      taxRatePct: (b.tax_rate_pct as number) ?? null,
+      initials: (b.initials as string) ?? null,
+    }
+  }
+  const check = (e: FakeEstimate) =>
+    canPublish(
+      {
+        scope: readScope(e.draft),
+        pricing: pricingOf(e),
+        delivery: {
+          channel: (e.channel as string) ?? null,
+          customerEmail: (e.customer_email as string) ?? null,
+          customerPhone: (e.customer_phone as string) ?? null,
+        },
+        taxMode: (e.tax_mode as string) ?? null,
+        taxRatePct: (e.tax_rate_pct as number) ?? null,
+      },
+      businessIdentity(),
+    )
+
+  await page.route('**/rest/v1/estimates**', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const single = (request.headers()['accept'] ?? '').includes('vnd.pgrst.object')
+    if (request.method() === 'GET') {
+      const rows = filterRows(ew.estimates, url.searchParams)
+      return json(route, 200, single ? rows[0] : rows)
+    }
+    if (request.method() === 'POST') {
+      const body = request.postDataJSON() as Record<string, unknown>
+      const now = new Date().toISOString()
+      const row: FakeEstimate = {
+        id: crypto.randomUUID(),
+        state: 'draft',
+        customer_name: null,
+        customer_email: null,
+        customer_phone: null,
+        channel: null,
+        tax_mode: null,
+        tax_rate_pct: null,
+        current_version_id: null,
+        published_at: null,
+        created_at: now,
+        ...body,
+        updated_at: now,
+      }
+      ew.estimates.unshift(row)
+      return json(route, 201, single ? row : [row])
+    }
+    if (request.method() === 'PATCH') {
+      const body = request.postDataJSON() as Record<string, unknown>
+      for (const row of filterRows(ew.estimates, url.searchParams)) {
+        Object.assign(row, body, { updated_at: new Date().toISOString() })
+      }
+      return route.fulfill({ status: 204 })
+    }
+    return json(route, 405, {})
+  })
+
+  await page.route('**/rest/v1/estimate_versions**', (route) =>
+    json(route, 200, filterRows(ew.versions, new URL(route.request().url()).searchParams)),
+  )
+  await page.route('**/rest/v1/share_links**', (route) => {
+    const rows = filterRows(
+      [...ew.links].reverse().map(({ token: _t, ...rest }) => rest),
+      new URL(route.request().url()).searchParams,
+    )
+    return json(route, 200, rows)
+  })
+  await page.route('**/rest/v1/rpc/mark_estimate_shared', (route) => {
+    const { p_estimate_id } = route.request().postDataJSON() as { p_estimate_id: string }
+    const e = ew.estimates.find((x) => x.id === p_estimate_id)
+    ew.sharedCalls += 1
+    if (e && ['published', 'reserved'].includes(String(e.state))) e.state = 'shared'
+    return json(route, 200, e?.state ?? 'draft')
+  })
+
+  await page.route('**/storage/v1/object/audio/**', (route) => {
+    const path = decodeURIComponent(
+      new URL(route.request().url()).pathname.split('/object/audio/')[1] ?? '',
+    )
+    if (route.request().method() === 'POST') {
+      ew.audio.set(path, route.request().postDataBuffer()?.length ?? 0)
+      return json(route, 200, { Key: `audio/${path}` })
+    }
+    return json(route, 200, [])
+  })
+
+  await page.route('**/functions/v1/**', async (route) => {
+    const request = route.request()
+    const name = new URL(request.url()).pathname.split('/functions/v1/')[1]
+    const body = (request.postDataJSON() ?? {}) as Record<string, unknown>
+    const link = (t: unknown) =>
+      ew.links.find(
+        (l) =>
+          l.token === t &&
+          l.revoked_at === null &&
+          new Date(String(l.expires_at)).getTime() > Date.now(),
+      )
+
+    if (name === 'process') {
+      ew.processCalls.push(body)
+      if (!ew.aiConfigured) return json(route, 200, { status: 'ai_not_configured' })
+      return json(route, 200, {
+        status: 'processed',
+        operationId: body.operationId,
+        freeDraftsRemaining: 2,
+        suggestions: {
+          title: 'Bathroom refit',
+          customerName: 'Aoife Byrne',
+          jobAddress: 'Phibsboro',
+          inclusions: [
+            { id: 'i1', text: 'Strip out the old suite', confirmed: false, source: 'ai' },
+          ],
+          exclusions: [{ id: 'x1', text: 'Supply of tiles', confirmed: false, source: 'ai' }],
+          assumptions: [],
+          customerSupplied: [],
+          figures: { materialsCents: 120000, days: 5, labourCents: null, statedTotalCents: null },
+          reviewFlags: ['Nothing said about the extractor fan'],
+        },
+      })
+    }
+
+    if (name === 'publish') {
+      ew.publishCalls.push(body)
+      const e = ew.estimates.find((x) => x.id === body.estimateId)
+      if (!e) return json(route, 404, { error: 'not_found' })
+      const result = check(e)
+      if (!result.ok) return json(route, 422, { error: 'not_publishable', missing: result.missing })
+      if (
+        result.quote.lowerCents !== body.confirmedLowerCents ||
+        result.quote.upperCents !== body.confirmedUpperCents
+      ) {
+        return json(route, 409, {
+          error: 'price_changed',
+          lowerCents: result.quote.lowerCents,
+          upperCents: result.quote.upperCents,
+        })
+      }
+      for (const l of ew.links)
+        if (l.estimate_id === e.id && l.revoked_at === null) l.revoked_at = new Date().toISOString()
+      const versionNumber = ew.versions.filter((v) => v.estimate_id === e.id).length + 1
+      const version = {
+        id: crypto.randomUUID(),
+        estimate_id: e.id,
+        version_number: versionNumber,
+        lower_cents: result.quote.lowerCents,
+        upper_cents: result.quote.upperCents,
+        created_at: new Date().toISOString(),
+        snapshot: buildPublicSnapshot({
+          scope: readScope(e.draft),
+          business: businessIdentity(),
+          range: result.quote,
+          taxLabel: result.taxLabel,
+          publishedAt: new Date(),
+        }),
+      }
+      ew.versions.push(version)
+      const t = token()
+      const expiresAt = new Date(Date.now() + 30 * 86_400_000).toISOString()
+      ew.links.push({
+        id: crypto.randomUUID(),
+        token: t,
+        estimate_id: e.id,
+        version_id: version.id,
+        created_at: new Date().toISOString(),
+        expires_at: expiresAt,
+        revoked_at: null,
+        first_viewed_at: null,
+        view_count: 0,
+      })
+      Object.assign(e, {
+        state: 'published',
+        current_version_id: version.id,
+        published_at: version.created_at,
+      })
+      return json(route, 200, {
+        status: 'published',
+        versionId: version.id,
+        versionNumber,
+        url: `http://127.0.0.1:${PORT}/#/e/${t}`,
+        expiresAt,
+      })
+    }
+
+    if (name === 'revoke') {
+      const e = ew.estimates.find((x) => x.id === body.estimateId)
+      if (!e) return json(route, 404, { error: 'not_found' })
+      let revokedLinks = 0
+      for (const l of ew.links)
+        if (l.estimate_id === e.id && l.revoked_at === null) {
+          l.revoked_at = new Date().toISOString()
+          revokedLinks += 1
+        }
+      if (!['evidenced', 'settled'].includes(String(e.state))) e.state = 'revoked'
+      return json(route, 200, { status: 'revoked', revokedLinks })
+    }
+
+    if (name === 'public-estimate') {
+      const l = link(body.token)
+      if (!l) return json(route, 200, { status: 'not_available' })
+      const b = businessIdentity()
+      return json(route, 200, {
+        status: 'available',
+        business: { name: b.name, logoUrl: null, initials: b.initials },
+      })
+    }
+
+    if (name === 'public-estimate-view') {
+      const l = link(body.token)
+      if (!l) return json(route, 200, { status: 'not_available' })
+      const version = ew.versions.find((v) => v.id === l.version_id)
+      const e = ew.estimates.find((x) => x.id === l.estimate_id)
+      l.first_viewed_at ??= new Date().toISOString()
+      l.view_count = Number(l.view_count) + 1
+      if (e && ['published', 'reserved', 'shared'].includes(String(e.state))) e.state = 'evidenced'
+      return json(route, 200, { status: 'viewed', estimate: version?.snapshot })
+    }
+
+    return json(route, 404, { error: 'not_found' })
+  })
+}
+
+/** A MediaRecorder and microphone that work without hardware, or a refused microphone. */
+export async function fakeMicrophone(page: Page, mode: 'works' | 'denied') {
+  await page.addInitScript((m) => {
+    const devices = {
+      getUserMedia: async () => {
+        if (m === 'denied') throw new DOMException('Permission denied', 'NotAllowedError')
+        return new MediaStream()
+      },
+    }
+    Object.defineProperty(navigator, 'mediaDevices', { value: devices, configurable: true })
+    class FakeRecorder {
+      static isTypeSupported(type: string) {
+        return type.startsWith('audio/webm')
+      }
+      state = 'inactive'
+      mimeType = 'audio/webm'
+      ondataavailable: ((e: { data: Blob }) => void) | null = null
+      onstop: (() => void) | null = null
+      start() {
+        this.state = 'recording'
+      }
+      stop() {
+        this.state = 'inactive'
+        this.ondataavailable?.({ data: new Blob(['fake audio'], { type: 'audio/webm' }) })
+        this.onstop?.()
+      }
+    }
+    Object.defineProperty(window, 'MediaRecorder', { value: FakeRecorder, configurable: true })
+  }, mode)
+}

@@ -6,7 +6,7 @@ Guidance for the development agent working on this project. Read this fully befo
 
 Q3 Estimates is a voice-first estimating tool for sole traders in any trade, sold under the Q3 Interiors brand: record a site visit, check an editable scope and price, and send a branded estimate link. Usage is paid for with prepaid credits. It is multi-tenant: each trader sees only their own data. A mobile-first installable web app (PWA).
 
-The briefs live in the vault at `~/vault/cards/canonical/q3/` (`q3-estimates-developer-brief`, `q3-estimates-product-overview`); read them before building a feature. The sister app is `~/code/q3-interiors` (same brand, same self-hosted pattern). Phase 1 (foundation) is built: landing, sign-in by emailed code, business setup and Settings, the home shell, draft legal pages and the PWA. Recording, pricing, delivery and payments are later phases.
+The briefs live in the vault at `~/vault/cards/canonical/q3/` (`q3-estimates-developer-brief`, `q3-estimates-product-overview`); read them before building a feature. The sister app is `~/code/q3-interiors` (same brand, same self-hosted pattern). Phases 1 to 3 (client side) are built: landing, sign-in by emailed code, business setup, recording or typing a job, review and pricing, preview and send, the customer page and history. Payments (credits, top-up, settlement) are the next phase. The backend contract is `docs/backend.md`.
 
 | Concern            | Choice                                                                                                                                                                     |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -60,15 +60,20 @@ If you can't satisfy an item, say so explicitly rather than quietly skipping it.
 
 ## Routes (HashRouter)
 
-| Route                    | Who        | What                                                                                                                           |
-| ------------------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `/#/`                    | signed out | Landing: "Do the work. Not the paperwork.", record/check/send, the founding offer marked "Opening soon", "Sign in or register" |
-| `/#/sign-in`             | signed out | Email, then the six-digit code (Supabase email OTP); signed in it goes to `/#/home`                                            |
-| `/#/privacy`, `/#/terms` | anyone     | Labelled drafts with [bracketed] placeholders for the seller's legal name, address, contact and processors                     |
-| `/#/setup`               | signed in  | First run: business details and pricing defaults; once a business exists it goes to `/#/home`                                  |
-| `/#/home`                | business   | "Record estimate" (the one filled action), "Type it instead", balance slot (hidden), history (empty state), install hint once  |
-| `/#/record`, `/#/type`   | business   | Placeholder "Coming next" (Phase 2)                                                                                            |
-| `/#/settings`            | business   | The same business form, and Sign out                                                                                           |
+| Route                    | Who        | What                                                                                                                                         |
+| ------------------------ | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/#/`                    | signed out | Landing: "Do the work. Not the paperwork.", record/check/send, the founding offer marked "Opening soon", "Sign in or register"               |
+| `/#/sign-in`             | signed out | Email, then the six-digit code (Supabase email OTP); signed in it goes to `/#/home`                                                          |
+| `/#/privacy`, `/#/terms` | anyone     | Labelled drafts with [bracketed] placeholders for the seller's legal name, address, contact and processors                                   |
+| `/#/setup`               | signed in  | First run: business details and pricing defaults; once a business exists it goes to `/#/home`                                                |
+| `/#/home`                | business   | "Record estimate" (the one filled action), "Type it instead", balance slot (hidden), history of drafts and sent estimates, install hint once |
+| `/#/record`              | business   | Record (MediaRecorder): start, timer, 3-minute cap with a countdown, playback, discard, Continue; denied or unsupported leads to typing      |
+| `/#/type`                | business   | Type the job (notes kept on the phone as typed), Continue                                                                                    |
+| `/#/estimates/:id/edit`  | business   | Review and pricing: scope lists, detailed or single price, range, VAT line, how to send, what is still needed, autosave                      |
+| `/#/estimates/:id/send`  | business   | The customer page as preview, "Send €X – €Y, VAT …?", publish, then share (WhatsApp, email draft, share sheet, copy)                         |
+| `/#/estimates/:id`       | business   | A sent estimate: status, edit and send a revised version, withdraw the link (a draft goes to `/edit`)                                        |
+| `/#/e/:token`            | anyone     | The customer page: sender and "View estimate" first, then the scope, then the range; `noindex`; trader's branding                            |
+| `/#/settings`            | business   | The same business form, and Sign out                                                                                                         |
 
 Gates (`src/session.tsx`): signed-in routes without a session go to `/#/sign-in` (to `/#/` after a deliberate sign-out); routes marked "business" go to `/#/setup` while the trader has no `businesses` row. Unknown routes go to `/#/`.
 
@@ -83,6 +88,17 @@ Gates (`src/session.tsx`): signed-in routes without a session go to `/#/sign-in`
 - **Updates and forms** (`src/pwa.ts`): a new service worker still takes over at once, but the page reloads only when no form has unsaved changes (`useUnsavedChanges`); meanwhile a note says it will load after saving.
 - **Install hint**: on the first home screen after the first sign-in on a device (localStorage `q3.estimates.installHintSeen`), dismissible, hidden when running installed: Chrome's own prompt where offered, else the iPhone Share > Add to Home Screen or Android ⋮ > Add to Home screen instruction.
 - **Tests**: `npm run test` (unit, with `src/test/fake-backend.ts` stubbing fetch), `npm run test:e2e` (Playwright at 390px against `vite preview`; `e2e/fake-backend.ts` fakes Auth, `businesses` and storage; `SCREENSHOT_DIR=<dir>` saves screenshots; build first), `npm run test:db` (every `supabase/tests/*.sql` against the live database, rolled back; not in CI).
+
+## Estimating and delivery decisions (Phases 2 and 3, 2026-11-30)
+
+- **Contract**: screens import from `src/lib/estimate` and `src/lib/pricing` (never edited here) and follow `docs/backend.md`. Every price on screen comes from `calculatePrice`; every "still needed" from `canPublish`; labels from `STATE_LABELS`/`displayState`. Function calls go through `src/api/functions.ts` (`callTraderFunction` with the session; `callPublicFunction` with the anon key only, token in the body).
+- **New estimate** (`src/lib/new-estimate.ts`, `runNewEstimate`): create the row with the business defaults (daily pay, running costs, profit, range; VAT from the business until changed), upload a recording to `audio/<owner>/<estimate>/<operation>.<ext>`, call `process`, merge a reading. Ids are kept per screen, so Try again never makes a second estimate, upload or charge. `ai_not_configured`, `ai_failed` and `allowance_exhausted` go on to Review with "We could not read this automatically. Your notes are saved; fill in the scope below."; a dropped connection, `conflict` or `rate_limited` keep the trader on the screen with Try again and "Fill it in by hand instead".
+- **Notes are kept on the phone** (`src/lib/notes-store.ts`): the backend has no column for the raw notes, so typed notes live in localStorage (while typing, then per estimate) and show under "Your notes" on Review; a recording is kept in memory for playback in that session. Figures read from the notes are offered as "Use Materials €1,200" buttons and never written without a tap.
+- **Review** (`src/pages/estimate-editor-page.tsx`, state in `src/lib/editor-state.ts`): suggested lines arrive unticked in a dashed box ("Suggested from your notes: tick to keep"); editing a line's words ticks it. Exclusions or "None specified". Private review flags under "Worth checking (only you see these)". Detailed costing first; Single price keeps both sets of inputs; range 0/5/10/15/Other; VAT line per estimate. The daily-pay hint warns against a profit-loaded rate. Autosave (`src/api/use-autosave.ts`): 800 ms debounce, one write at a time, backoff retry and a write on `online`, "Saved" / "Not saved yet" shown, and anything pending is written when the screen closes; updates wait while unsaved.
+- **Send**: the preview is `PublicEstimateView` with `buildPublicSnapshot` from the saved row, the same component as the customer page. The confirm names the range and VAT line; a revised version says the old link stops working. `publish` uses one idempotency key per visit (a retry re-issues the same version's link); `price_changed` shows the server's range and asks again; `not_publishable` lists what is missing. The link lives in memory only; the screen says it is shown once and that sending again makes a new link. Opening WhatsApp (`wa.me` with `whatsAppNumber`), the email draft or the share sheet calls `mark_estimate_shared`.
+- **Customer page**: `public-estimate` on load (sender only), `public-estimate-view` only on the "View estimate" tap. One "not available" message for invalid, expired and withdrawn; rate limited and offline have Try again. `noindex, nofollow` and `no-referrer` metas while on the route; the title stays "Q3 Estimates"; nothing stored.
+- **History**: newest 100 estimates with the current version's range (a draft shows its live range) and the latest link; unknown states read "Updated". A sent estimate opens its status page: revised version (edit then send) or withdraw (`revoke`, confirmed).
+- **Tests**: unit tests in `src/lib/estimating-logic.test.ts` and `src/pages/public-estimate-page.test.tsx`; e2e `e2e/estimating.spec.ts` against `e2e/fake-estimates.ts` (tables, audio, the five functions, publish checked by the real `canPublish`) and a faked MediaRecorder (`fakeMicrophone`).
 
 ## Brand
 

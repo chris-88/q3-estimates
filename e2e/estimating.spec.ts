@@ -1,0 +1,225 @@
+import { expect, test, type Page } from '@playwright/test'
+import {
+  GOOD_CODE,
+  expectNoSidewaysScroll,
+  fakeBackend,
+  newWorld,
+  snap,
+  type World,
+} from './fake-backend'
+import {
+  fakeEstimates,
+  fakeMicrophone,
+  newEstimatesWorld,
+  type EstimatesWorld,
+} from './fake-estimates'
+
+let world: World
+let ew: EstimatesWorld
+
+const BUSINESS = {
+  owner_id: '00000000-0000-4000-8000-0000000000e1',
+  name: 'Murphy Plastering',
+  logo_path: null,
+  initials: 'MP',
+  phone: null,
+  email: 'office@example.com',
+  daily_rate_cents: 30000,
+  company_cost_pct: 10,
+  profit_pct: 20,
+  range_pct: 10,
+  tax_mode: 'included',
+  tax_rate_pct: null,
+}
+
+test.beforeEach(async ({ page, context }) => {
+  world = newWorld()
+  world.business = { ...BUSINESS }
+  ew = newEstimatesWorld()
+  await fakeBackend(page, world)
+  await fakeEstimates(page, world, ew)
+  // The share links open other apps; keep them off the network.
+  await context.route('https://wa.me/**', (route) => route.fulfill({ status: 200, body: 'ok' }))
+})
+
+async function signIn(page: Page) {
+  await page.goto('/#/sign-in')
+  await page.getByLabel('Email').fill('trader@example.com')
+  await page.getByRole('button', { name: 'Send code' }).click()
+  await page.getByLabel('Six-digit code').fill(GOOD_CODE)
+  await expect(page.getByRole('heading', { name: 'Murphy Plastering' })).toBeVisible()
+}
+
+test('typed notes with no AI configured, through to a shared link and the customer view', async ({
+  page,
+}) => {
+  await signIn(page)
+  let taps = 0
+  const tap = async (action: Promise<void>) => {
+    taps += 1
+    await action
+  }
+
+  await tap(page.getByRole('link', { name: 'Type it instead' }).click())
+  await page
+    .getByLabel('Your notes')
+    .fill('Bathroom in Phibsboro for Aoife. Strip out the old suite. About 5 days, materials 1200.')
+  await tap(page.getByRole('button', { name: 'Continue' }).click())
+
+  // Review: the reading was not available, so the notes are kept and the scope is by hand.
+  await expect(
+    page.getByText(
+      'We could not read this automatically. Your notes are saved; fill in the scope below.',
+    ),
+  ).toBeVisible()
+  expect(ew.processCalls[0]).toMatchObject({ input: { kind: 'text' } })
+  await page.getByText('Your notes', { exact: true }).click()
+  await expect(page.getByText(/Strip out the old suite\. About 5 days/)).toBeVisible()
+
+  await page.getByLabel('Job title').fill('Bathroom refit')
+  await page.getByLabel('Customer name').fill('Aoife Byrne')
+  await page.getByLabel('Add a line, like Strip out the old suite').fill('Strip out the old suite')
+  await page.getByLabel('Add a line, like Strip out the old suite').press('Enter')
+  await page.getByLabel('Add a line, like Supply of tiles').fill('Supply of tiles')
+  await page.getByLabel('Add a line, like Supply of tiles').press('Enter')
+
+  // Detailed costing first, prefilled from the business defaults.
+  await expect(page.getByLabel('Daily pay (€)')).toHaveValue('300')
+  await expect(page.getByLabel('Profit (%)')).toHaveValue('20')
+  await page.getByLabel('Materials (€)').fill('1200')
+  await page.getByLabel('Days', { exact: true }).fill('5')
+  const result = page.getByRole('region', { name: 'Price result' })
+  await expect(result).toContainText('€3,712.50')
+  await expect(result).toContainText('€3,341.25 – €4,083.75')
+  await expect(result).toContainText('VAT included')
+  await expectNoSidewaysScroll(page)
+  await snap(page, '07-review')
+  await page.getByRole('heading', { name: 'The price' }).evaluate((el) => el.scrollIntoView())
+  await snap(page, '08-pricing-detailed', false)
+
+  // Single price keeps the detailed figures.
+  await page.getByRole('button', { name: 'Single price' }).click()
+  await page.getByLabel('Your price (€)').fill('4000')
+  await expect(result).toContainText('€3,600.00 – €4,400.00')
+  await page.getByRole('heading', { name: 'The price' }).evaluate((el) => el.scrollIntoView())
+  await snap(page, '09-pricing-single', false)
+  await page.getByRole('button', { name: 'Detailed costing' }).click()
+  await expect(page.getByLabel('Materials (€)')).toHaveValue('1200')
+  await expect(result).toContainText('€3,341.25 – €4,083.75')
+
+  // Still needed until a way to send is chosen.
+  await expect(page.getByRole('region', { name: 'Still needed before you send' })).toContainText(
+    'How you will send it',
+  )
+  await page.getByRole('radio', { name: /WhatsApp/ }).check()
+  await page.getByLabel("Customer's mobile").fill('087 123 4567')
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await expectNoSidewaysScroll(page)
+
+  await tap(page.getByRole('button', { name: 'Check and send' }).click())
+  await expect(
+    page.getByRole('heading', { name: 'Send €3,341.25 – €4,083.75, VAT included?' }),
+  ).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Bathroom refit' })).toBeVisible()
+  await expectNoSidewaysScroll(page)
+  await snap(page, '10-confirm')
+  await tap(page.getByRole('button', { name: 'Yes, create the link' }).click())
+
+  await expect(page.getByRole('heading', { name: 'Your link is ready' })).toBeVisible()
+  expect(ew.publishCalls[0]).toMatchObject({
+    confirmedLowerCents: 334125,
+    confirmedUpperCents: 408375,
+    channel: 'whatsapp',
+  })
+  const whatsApp = page.getByRole('link', { name: 'Send on WhatsApp' })
+  await expect(whatsApp).toHaveAttribute('href', /^https:\/\/wa\.me\/353871234567\?text=Hi%20Aoife/)
+  const url = await page.getByLabel('The link').inputValue()
+  expect(url).toMatch(/\/#\/e\/[A-Za-z0-9_-]{43}$/)
+  await expectNoSidewaysScroll(page)
+  await snap(page, '11-share')
+  const popup = page.waitForEvent('popup')
+  await tap(whatsApp.click())
+  await (await popup).close()
+  await expect.poll(() => ew.sharedCalls).toBe(1)
+  expect(taps).toBe(5)
+
+  // The customer's page: the sender first, nothing about the job until the tap.
+  await page.goto(url)
+  await expect(
+    page.getByRole('heading', { name: 'Murphy Plastering has sent you an estimate' }),
+  ).toBeVisible()
+  await expect(page.getByText('Bathroom refit')).toHaveCount(0)
+  await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', 'noindex, nofollow')
+  await expectNoSidewaysScroll(page)
+  await snap(page, '12-public-before')
+  await page.getByRole('button', { name: 'View estimate' }).click()
+  await expect(page.getByRole('heading', { name: 'Bathroom refit' })).toBeVisible()
+  await expect(page.getByText('€3,341.25 – €4,083.75')).toBeVisible()
+  await expect(page.getByText('Supply of tiles')).toBeVisible()
+  await expectNoSidewaysScroll(page)
+  await snap(page, '13-public-after')
+
+  // History: viewed. Then withdraw the link from the estimate's page.
+  await page.goto('/#/home')
+  const item = page.getByRole('link', { name: /Bathroom refit/ })
+  await expect(item).toContainText('Viewed by customer')
+  await expect(item).toContainText('€3,341.25 – €4,083.75')
+  await snap(page, '14-history')
+  await item.click()
+  await expect(page.getByText('Sending a revised version makes a new link')).toBeVisible()
+  await page.getByRole('button', { name: 'Withdraw the link' }).click()
+  await page.getByRole('button', { name: 'Yes, withdraw it' }).click()
+  await expect(page.getByText('The link is withdrawn. It no longer opens.')).toBeVisible()
+  await page.goto(url)
+  await expect(page.getByRole('heading', { name: 'This estimate is not available' })).toBeVisible()
+})
+
+test('a link that is not available', async ({ page }) => {
+  await page.goto(`/#/e/${'b'.repeat(43)}`)
+  await expect(page.getByRole('heading', { name: 'This estimate is not available' })).toBeVisible()
+  await expectNoSidewaysScroll(page)
+})
+
+test('recording, read by the AI: suggested lines must be checked before sending', async ({
+  page,
+}) => {
+  ew.aiConfigured = true
+  await fakeMicrophone(page, 'works')
+  await signIn(page)
+  await page.getByRole('link', { name: 'Record estimate' }).click()
+  await page.getByRole('button', { name: 'Start recording' }).click()
+  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible()
+  await page.getByRole('button', { name: 'Stop' }).click()
+  await expect(page.getByText(/^Recorded 0:0\d/)).toBeVisible()
+  await expectNoSidewaysScroll(page)
+  await snap(page, '06-record')
+  await page.getByRole('button', { name: 'Continue' }).click()
+
+  await expect(
+    page.getByText('Here is what we read from your notes.', { exact: false }),
+  ).toBeVisible()
+  expect(ew.audio.size).toBe(1)
+  expect(ew.processCalls[0]).toMatchObject({ input: { kind: 'audio' } })
+  await expect(page.getByLabel('Job title')).toHaveValue('Bathroom refit')
+  await expect(page.getByText('Nothing said about the extractor fan')).toBeVisible()
+  await expect(page.getByText('Suggested lines still to check', { exact: false })).toBeVisible()
+
+  // Figures from the notes are offered, never written without a tap.
+  await expect(page.getByLabel('Materials (€)')).toHaveValue('')
+  await page.getByRole('button', { name: 'Use Materials €1,200.00' }).click()
+  await expect(page.getByLabel('Materials (€)')).toHaveValue('1200')
+
+  for (const box of await page.getByRole('checkbox', { name: /^Keep line/ }).all())
+    await box.check()
+  await expect(page.getByText('Suggested lines still to check', { exact: false })).toHaveCount(0)
+})
+
+test('a refused microphone leads to typing instead', async ({ page }) => {
+  await fakeMicrophone(page, 'denied')
+  await signIn(page)
+  await page.getByRole('link', { name: 'Record estimate' }).click()
+  await page.getByRole('button', { name: 'Start recording' }).click()
+  await expect(page.getByText(/not allowed to use the microphone/)).toBeVisible()
+  await page.getByRole('link', { name: 'Type it instead' }).click()
+  await expect(page.getByRole('heading', { name: 'Type the job' })).toBeVisible()
+})
