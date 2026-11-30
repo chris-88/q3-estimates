@@ -8,7 +8,8 @@ import { isNextStepUrl, type House } from '../_lib/estimate/index.ts'
 
 export type BridgeConfig = { url: string; secret: string; anonKey: string }
 
-export type StaffCheck = { staff: false } | { staff: true; house: House }
+/** `admin` (round 6): a Q3 admin may read the tradesmen list. Absent counts as false. */
+export type StaffCheck = { staff: false } | { staff: true; house: House; admin: boolean }
 
 export type Prefill = {
   customerName: string | null
@@ -78,6 +79,7 @@ export function readStaffCheck(body: unknown): StaffCheck {
   )
   return {
     staff: true,
+    admin: pick(b, 'admin', 'is_admin', 'isAdmin') === true,
     house: {
       name: name ?? 'Q3 Interiors',
       phone: text(pick(h, 'phone', 'housePhone', 'house_phone'), 40),

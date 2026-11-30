@@ -24,10 +24,11 @@ export async function handleHouseStatus(
     try {
       const answer = await deps.bridge.staffCheck(trader.email)
       if (answer.staff) {
-        await deps.db.recordHouseCheck(trader.id, answer.house)
+        await deps.db.recordHouseCheck(trader.id, answer.house, answer.admin)
         return ok({
           status: 'house',
           house: answer.house,
+          admin: answer.admin,
           confirmedAt: deps.now().toISOString(),
           stale: false,
         })
@@ -44,6 +45,7 @@ export async function handleHouseStatus(
   return ok({
     status: 'house',
     house: current.house,
+    admin: current.isAdmin === true,
     confirmedAt: current.confirmedAt,
     stale: !fresh,
   })

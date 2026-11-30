@@ -241,6 +241,8 @@ export const HouseStatusResponseSchema = z.discriminatedUnion('status', [
     confirmedAt: z.string(),
     /** True when the booking system could not be asked and the last answer (under 24 h) stands. */
     stale: z.boolean(),
+    /** Round 6: a Q3 admin, who may open the tradesmen list. Absent (older server) means no. */
+    admin: z.boolean().optional(),
   }),
   z.object({ status: z.literal('not_house') }),
 ])

@@ -56,13 +56,14 @@ export function createDb(): Db {
       if (!r) return null
       return {
         house: { name: r.house_name, phone: r.house_phone, email: r.house_email },
+        isAdmin: r.is_admin === true,
         checkedAt: iso(r.checked_at),
         confirmedAt: iso(r.confirmed_at),
       }
     },
-    async recordHouseCheck(owner, house) {
+    async recordHouseCheck(owner, house, isAdmin = false) {
       await q`select private.record_house_check(${owner}, ${house !== null}, ${house?.name ?? null},
-        ${house?.phone ?? null}, ${house?.email ?? null})`
+        ${house?.phone ?? null}, ${house?.email ?? null}, ${isAdmin})`
     },
     async touchHouseCheck(owner) {
       await q`select private.touch_house_check(${owner})`

@@ -494,3 +494,90 @@ key>`, and no Origin.
 A 404 or 400 from `estimate_event` (no longer staff, unknown enquiry, a range it rejects) is not
 retried; anything else is, with back-off. Answers that cannot be read count as failures, never as
 "staff".
+
+## Trader profile and admin list (round 6)
+
+What we learn about each tradesman (vault `q3-estimates-trader-profile-brief`), in three layers:
+asked at setup, asked later (optional), worked out (never asked). Lines held: Q3 never sees a
+trader's costs, daily pay, margin, prices or pricing inputs, estimate text, or his customers'
+names or contacts; self-declared answers are returned as given, never as checked; contact only
+where the trader ticked.
+
+All fixed lists live in **`src/lib/profile`** (import from `@/lib/profile`): `TRADES` (20 plus
+`other` with `trade_other` text), `COUNTIES` (the 26 of Ireland and the 6 of Northern Ireland),
+`YEARS_TRADING_BANDS`, `TEAM_SIZE_BANDS`, `BUSINESS_TYPES`, `JOB_SIZE_BANDS`, `HEARD_FROM` (plus
+`other` with `heard_from_other`), `JOB_KINDS`, each `{ key, label }`. `labelFor(list, key)` shows a
+key a newer release added as the key itself. The database checks the key shape
+(`[a-z0-9_]{1,40}`), not list membership, so a list can grow without a migration.
+
+### `trader_profiles` (the trader's own row: select, insert, update)
+
+One row per trader account (house members cannot create one). Write with
+`TraderProfileWriteSchema`; read with `TraderProfileRowSchema`.
+
+| Column                                                                   | Writable | Notes                                                                         |
+| ------------------------------------------------------------------------ | -------- | ----------------------------------------------------------------------------- |
+| `trades`, `counties`                                                     | yes      | text arrays of keys; required by the app at setup (at least one of each)      |
+| `trade_other`, `heard_from_other`                                        | yes      | up to 80 characters                                                           |
+| `years_trading_band`, `team_size_band`, `business_type`, `job_size_band` | yes      | keys from the lists                                                           |
+| `vat_registered`, `insured`                                              | yes      | self-declared yes/no                                                          |
+| `registrations`                                                          | yes      | up to 200 characters, self-declared                                           |
+| `website`                                                                | yes      | `https://` only, up to 200 characters                                         |
+| `heard_from`                                                             | yes      | key                                                                           |
+| `q3_work_interest`                                                       | yes      | "Tell me about work through Q3 Interiors." Off by default; optional page only |
+| `product_emails`                                                         | yes      | "Email me about new features." Off by default                                 |
+| `q3_work_interest_at`, `product_emails_at`                               | no       | set by the database when a tick turns on, cleared when it turns off           |
+| `profile_complete`                                                       | no       | true with at least one trade and one county (setup done)                      |
+| `completed_at`                                                           | no       | the first time `profile_complete` became true                                 |
+
+Accounts set up before round 6 simply have no row: treat that as "setup asks for trades and
+counties" (`profileComplete(row)` is false). Offer "About your business" after the first estimate
+is sent and always in Settings; it never blocks the tool.
+
+### Sign-up attribution
+
+On the landing page, call `captureAttribution(location.href, document.referrer, new Date())` and
+keep the result (for example in sessionStorage). At the first sign-in, send it once with the RPC
+`record_signup_attribution(p_utm_source, p_utm_medium, p_utm_campaign, p_utm_content,
+p_referrer_host, p_landing_path, p_first_seen)`. The first call per account is stored (returns
+`true`); every later call is ignored (`false`). Only the referrer's host is kept, never the full
+referrer; campaign tags allow `A-Z a-z 0-9 space . _ ~ + -` up to 100 characters; anything else
+is refused (`23514`) and nothing is stored, so send what `captureAttribution` produced (it drops
+unsafe values). The trader can read their own row in `signup_attribution`.
+
+### Admins
+
+`house-status` adds `admin` (boolean) for house members: true when the booking system marks the
+staff member as an admin (`house_members.is_admin`; absent means false). Only admins may open the
+list.
+
+### RPC `admin_traders(...)` (house admins only)
+
+Parameters: `p_trade` (a trade key), `p_county` (a county key), `p_interest` (true: only those who
+ticked work interest), `p_paying` (true: has topped up; false: never), `p_sort` (`last_active`,
+the default, or `estimates_sent`), `p_limit` (1 to 100, default 50), `p_offset`. Anyone but an
+active house admin gets `42501` (also anon). Read with `readAdminTraders`
+(`AdminTraderRowSchema`, loose). Every row is a non-house account with a business or a profile.
+
+Returned, exactly:
+
+| Field                                                                                                                                                                                                    | What                                                                          |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `trader_id`                                                                                                                                                                                              | opaque account id (for paging and keys)                                       |
+| `business_name`                                                                                                                                                                                          | the name on their estimates                                                   |
+| `trades`, `trade_other`, `counties`, `years_trading_band`, `team_size_band`, `business_type`, `vat_registered`, `insured`, `registrations`, `job_size_band`, `website`, `heard_from`, `heard_from_other` | the profile answers as given (self-declared)                                  |
+| `q3_work_interest`, `q3_work_interest_at`, `product_emails`, `product_emails_at`, `profile_complete`                                                                                                     | the ticks and when                                                            |
+| `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, `referrer_host`, `landing_path`                                                                                                               | where the sign-up came from                                                   |
+| `signed_up_at`, `last_active_at`                                                                                                                                                                         | account created; latest of sign-in, estimate edit, reading                    |
+| `estimates_sent`, `opened_pct`                                                                                                                                                                           | estimates sent; the share of them a customer opened (null when none sent)     |
+| `paying`, `topups`                                                                                                                                                                                       | has topped up; number of top-ups                                              |
+| `job_kinds`                                                                                                                                                                                              | up to 3 kinds from sent estimates' titles, most common first (`JOB_KINDS`)    |
+| `usual_size_band`                                                                                                                                                                                        | the median sent estimate's central price as a band (`JOB_SIZE_BANDS`)         |
+| `contact_email`                                                                                                                                                                                          | the business email from their setup, **only if** either tick is on, else null |
+| `contact_phone`                                                                                                                                                                                          | the business phone, **only if** the work-interest tick is on, else null       |
+| `total_count`                                                                                                                                                                                            | rows matching the filters, for paging                                         |
+
+Never returned: costs, daily pay, margin, pricing inputs, exact prices, estimate titles or text,
+customer names or contacts, or the sign-in email. Job kinds come from a fixed keyword map over the
+titles inside the database (bathroom, kitchen, extension, attic, roofing, windows and doors,
+electrical, plumbing, tiling, flooring, painting, garden, other); no AI call.
