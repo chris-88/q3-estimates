@@ -1,5 +1,6 @@
 import { ledgerText, salesOpen, sendCost, usageLine } from './credits'
 import { safeBack } from '@/pages/credits-page'
+import { HELD_POLL_MS, summaryPollMs } from '@/api/credits'
 
 const summary = (estimates: Record<string, unknown>[], availableMicros = 5_000_000) => ({
   balanceMicros: availableMicros,
@@ -68,5 +69,15 @@ describe('credits in plain words', () => {
     )
     expect(safeBack('https://evil.example.com')).toBeNull()
     expect(safeBack('//evil.example.com')).toBeNull()
+  })
+})
+
+describe('refreshing the credit summary', () => {
+  it('polls every 20 seconds only while something is held', () => {
+    expect(summaryPollMs({ reservedMicros: 10_000 }, false)).toBe(HELD_POLL_MS)
+    expect(HELD_POLL_MS).toBe(20_000)
+    expect(summaryPollMs({ reservedMicros: 0 }, false)).toBe(false)
+    expect(summaryPollMs(undefined, undefined)).toBe(false)
+    expect(summaryPollMs({ reservedMicros: 0 }, 2000)).toBe(2000)
   })
 })

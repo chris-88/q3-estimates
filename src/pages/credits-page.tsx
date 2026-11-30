@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, Navigate, useSearchParams } from 'react-router'
 import { useSender } from '@/session'
 import { FunctionError } from '@/api/functions'
-import { useCheckout, useCreditSummary, useLedger } from '@/api/credits'
+import { summaryPollMs, useCheckout, useCreditSummary, useLedger } from '@/api/credits'
 import { AppLayout } from '@/components/layout'
 import { formatDay } from '@/components/public-estimate-view'
 import { ErrorBlock, LoadingBlock } from '@/components/states'
@@ -55,7 +55,8 @@ function Credits() {
   }, [polling, pollUntil])
 
   const summary = useCreditSummary({ pollMs: polling ? 2000 : false })
-  const ledger = useLedger()
+  // The ledger follows the summary, so a delivered line appears with the new balance.
+  const ledger = useLedger({ pollMs: summaryPollMs(summary.data, polling ? 2000 : false) })
   const checkout = useCheckout()
   const [salesOff, setSalesOff] = useState(readSalesOff)
   const [checkoutProblem, setCheckoutProblem] = useState<string | null>(null)
