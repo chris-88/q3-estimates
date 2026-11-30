@@ -35,13 +35,16 @@ function fakeBridge(opts: { staff?: boolean; down?: boolean; quoteUrl?: string |
         description: 'New bathroom',
         phone: '087 123 4567',
         email: 'doyle@example.com',
-        quoteRequestUrl: opts.quoteUrl === undefined ? QUOTE_URL : opts.quoteUrl,
+        // The bridge mints the quote link only at `sent`, never here.
+        quoteRequestUrl: null,
       })
     },
     estimateEvent(event) {
       calls.push({ action: 'estimate_event', args: [event] })
       if (opts.down) return Promise.reject(new BridgeError('status_503'))
-      return Promise.resolve()
+      if (opts.staff === false) return Promise.reject(new BridgeError('status_404'))
+      const url = opts.quoteUrl === undefined ? QUOTE_URL : opts.quoteUrl
+      return Promise.resolve({ quoteRequestUrl: event.kind === 'sent' ? url : null })
     },
   }
   return { bridge, calls }
@@ -237,7 +240,6 @@ Deno.test(
       rangeLowCents: 360_000,
       rangeHighCents: 440_000,
       vatLabel: 'VAT included',
-      statusUrl: `https://est.q3interiors.ie/#/estimates/${ESTIMATE}`,
       at: '2026-11-30T20:00:00Z',
     })
     db.outbox.push(
@@ -271,12 +273,15 @@ Deno.test(
     const { bridge, calls } = fakeBridge()
     const up = await deliverOutbox(db, bridge)
     assertEquals(up, { delivered: 2, failed: 0 })
-    const event = calls.find((c) => c.action === 'estimate_event')?.args[0] as Record<
-      string,
-      unknown
-    >
-    assertEquals(event.kind, 'sent')
-    assertEquals(event.rangeLowCents, 360_000)
+    const events = calls
+      .filter((c) => c.action === 'estimate_event')
+      .map((c) => c.args[0] as Record<string, unknown>)
+    // The next_step row re-sends `sent` (a no-op on the bridge) so the link is fetched again.
+    assertEquals(
+      events.map((e) => e.kind),
+      ['sent', 'sent'],
+    )
+    assertEquals(events[0]?.rangeLowCents, 360_000)
     assertEquals(db.nextSteps.get('v1'), { label: 'Get my quote', url: QUOTE_URL })
     assertEquals(await deliverOutbox(db, bridge), { delivered: 0, failed: 0 })
     assertEquals(await deliverOutbox(db, null), { delivered: 0, failed: 0 })
@@ -385,3 +390,108 @@ Deno.test(
     assertEquals(code, 'status_500')
   },
 )
+
+Deno.test('outbox: a permanent refusal is not retried', async () => {
+  const db = new FakeDb()
+  db.outbox.push({
+    id: 1,
+    estimateId: ESTIMATE,
+    versionId: 'v1',
+    kind: 'sent',
+    payload: {
+      enquiryId: ENQUIRY,
+      staffEmail: 'former@example.com',
+      kind: 'sent',
+      estimateId: ESTIMATE,
+      version: 1,
+      rangeLowCents: 1,
+      rangeHighCents: 2,
+      vatLabel: null,
+      at: '2026-11-30T20:00:00Z',
+    },
+    delivered: false,
+    attempts: 0,
+  })
+  assertEquals(await deliverOutbox(db, fakeBridge({ staff: false }).bridge), {
+    delivered: 0,
+    failed: 1,
+  })
+  assertEquals(db.outbox[0]?.error, 'status_404')
+  assertEquals(db.outbox[0]?.delivered, true)
+})
+
+Deno.test('the bridge requests and answers use the documented snake_case fields', async () => {
+  let body: Record<string, unknown> = {}
+  const bridge = createBridge({ url: 'https://bridge.example/fn', secret: 's', anonKey: 'a' }, ((
+    _u: string,
+    i?: RequestInit,
+  ) => {
+    body = JSON.parse(String(i?.body))
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          accepted: true,
+          duplicate: false,
+          stale: false,
+          quote_request_url: QUOTE_URL,
+        }),
+      ),
+    )
+  }) as typeof fetch)
+  const answer = await bridge.estimateEvent({
+    enquiryId: ENQUIRY,
+    staffEmail: 'staff@example.com',
+    kind: 'sent',
+    estimateId: ESTIMATE,
+    version: 2,
+    rangeLowCents: 950_000,
+    rangeHighCents: 1_050_000,
+    vatLabel: 'VAT included',
+    at: '2026-11-30T10:00:00Z',
+  })
+  assertEquals(answer, { quoteRequestUrl: QUOTE_URL })
+  assertEquals(body, {
+    action: 'estimate_event',
+    enquiry_id: ENQUIRY,
+    staff_email: 'staff@example.com',
+    kind: 'sent',
+    estimate_id: ESTIMATE,
+    version: 2,
+    low_cents: 950_000,
+    high_cents: 1_050_000,
+    vat_label: 'VAT included',
+    at: '2026-11-30T10:00:00Z',
+  })
+  await bridge.estimateEvent({
+    enquiryId: ENQUIRY,
+    staffEmail: 'staff@example.com',
+    kind: 'viewed',
+    estimateId: ESTIMATE,
+    version: 2,
+    rangeLowCents: 950_000,
+    rangeHighCents: 1_050_000,
+    vatLabel: null,
+    at: '2026-11-30T10:00:00Z',
+  })
+  assert(!('low_cents' in body))
+  assertEquals(
+    readPrefill({
+      customer_name: 'Sample Person',
+      where: '1 Test Street, Dublin 8',
+      project_type: 'Kitchen',
+      summary: 'Kitchen layout: Changing it',
+      phone: '087 000 0000',
+      email: 'customer@example.com',
+      quote_request_url: null,
+    }),
+    {
+      customerName: 'Sample Person',
+      area: '1 Test Street, Dublin 8',
+      projectType: 'Kitchen',
+      description: 'Kitchen layout: Changing it',
+      phone: '087 000 0000',
+      email: 'customer@example.com',
+      quoteRequestUrl: null,
+    },
+  )
+})

@@ -123,6 +123,8 @@ export interface Db {
   outboxClaim(limit: number, estimateId: string | null): Promise<OutboxRow[]>
   outboxDelivered(id: number): Promise<void>
   outboxFailed(id: number, error: string): Promise<void>
+  /** A permanent refusal: keep the error, never retry. */
+  outboxGiveUp(id: number, error: string): Promise<void>
   /** The pg_cron secret from Vault (private.cron_secret), or null. */
   cronSecret(): Promise<string | null>
   createOrder(

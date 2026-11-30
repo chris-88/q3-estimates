@@ -162,6 +162,13 @@ select pg_temp.expect((select delivered_at is not null from private.bridge_outbo
 select pg_temp.expect((private.next_step_for_link((select id from public.share_links where token_hash = encode(sha256('house-2'), 'hex'))) ->> 'url')
   = 'https://book.q3interiors.ie/#/enquiry/abc?step=quote', 'served with the link');
 
+-- A permanent refusal is never claimed again.
+select private.outbox_give_up(id, 'status_404') from private.bridge_outbox
+  where estimate_id = pg_temp.e('a1') and kind = 'sent' order by id limit 1;
+update private.bridge_outbox set next_attempt_at = now() - interval '1 second' where estimate_id = pg_temp.e('a1');
+select pg_temp.expect(not exists (select 1 from private.outbox_claim(100, pg_temp.e('a1')) c
+  where c.last_error like 'gave up%'), 'a given-up row is not claimed');
+
 -- Nobody outside the functions reaches the outbox or next steps.
 set local role authenticated;
 select pg_temp.expect_error('select * from private.bridge_outbox', '42501');

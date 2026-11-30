@@ -1,6 +1,7 @@
-// The booking system's estimates-bridge (q3-interiors), server to server. Every call is a POST
-// of { action, ... } with the shared secret in `x-q3-bridge-secret` and the booking stack's anon
-// key as `apikey` and `Authorization: Bearer` (its router requires a JWT). No Origin is sent.
+// The booking system's estimates-bridge (q3-interiors), server to server, as documented in
+// q3-interiors docs/estimates-bridge.md. Every call is a POST of { action, ... } (snake_case
+// fields) with the shared secret in `x-q3-bridge-secret` and the booking stack's anon key as
+// `apikey` and `Authorization: Bearer` (its router requires a JWT). No Origin is sent.
 // Answers are read defensively: camelCase or snake_case, extra fields ignored, anything
 // unreadable treated as a failure (never as "staff").
 import { isNextStepUrl, type House } from '../_lib/estimate/index.ts'
@@ -29,7 +30,6 @@ export type EstimateEvent = {
   rangeLowCents: number
   rangeHighCents: number
   vatLabel: string | null
-  statusUrl: string
   at: string
 }
 
@@ -37,13 +37,19 @@ export class BridgeError extends Error {
   constructor(readonly code: string) {
     super(code)
   }
+  /** The bridge refused the request itself (404 not found, 400 bad request or range): a retry
+   *  cannot succeed. */
+  get permanent(): boolean {
+    return this.code === 'status_404' || this.code === 'status_400'
+  }
 }
 
 export interface Bridge {
   staffCheck(email: string): Promise<StaffCheck>
   /** null when the enquiry does not exist (or is not visible to this staff member). */
   enquiryPrefill(enquiryId: string, staffEmail: string): Promise<Prefill | null>
-  estimateEvent(event: EstimateEvent): Promise<void>
+  /** Returns the "Get my quote" link the bridge mints on `sent` (null otherwise). */
+  estimateEvent(event: EstimateEvent): Promise<{ quoteRequestUrl: string | null }>
 }
 
 type Json = Record<string, unknown>
@@ -94,9 +100,9 @@ export function readPrefill(body: unknown): Prefill {
   )
   return {
     customerName: text(pick(e, 'customerName', 'customer_name', 'name'), 120),
-    area: text(pick(e, 'area', 'location'), 300),
-    projectType: text(pick(e, 'projectType', 'project_type'), 120),
-    description: text(pick(e, 'description', 'whatTheyWrote', 'what_they_wrote', 'details'), 5000),
+    area: text(pick(e, 'where', 'area', 'location'), 300),
+    projectType: text(pick(e, 'project_type', 'projectType'), 120),
+    description: text(pick(e, 'summary', 'description'), 5000),
     phone: text(pick(e, 'phone'), 40),
     email: text(pick(e, 'email'), 254),
     quoteRequestUrl: isNextStepUrl(url) ? url : null,
@@ -137,7 +143,7 @@ export function createBridge(config: BridgeConfig, fetcher: typeof fetch = fetch
       return readStaffCheck(r.body)
     },
     async enquiryPrefill(enquiryId, staffEmail) {
-      const r = await call('enquiry_prefill', { enquiryId, staffEmail })
+      const r = await call('enquiry_prefill', { enquiry_id: enquiryId, staff_email: staffEmail })
       if (r.status === 404) return null
       if (r.status !== 200) throw new BridgeError(`status_${r.status}`)
       const b = obj(r.body)
@@ -145,9 +151,22 @@ export function createBridge(config: BridgeConfig, fetcher: typeof fetch = fetch
       return readPrefill(r.body)
     },
     async estimateEvent(event) {
-      const r = await call('estimate_event', { ...event })
-      // A repeat of the same version and kind is a no-op on the bridge's side; any 2xx is done.
+      const r = await call('estimate_event', {
+        enquiry_id: event.enquiryId,
+        staff_email: event.staffEmail,
+        kind: event.kind,
+        estimate_id: event.estimateId,
+        version: event.version,
+        ...(event.kind === 'sent'
+          ? { low_cents: event.rangeLowCents, high_cents: event.rangeHighCents }
+          : {}),
+        ...(event.vatLabel ? { vat_label: event.vatLabel.slice(0, 60) } : {}),
+        at: event.at,
+      })
+      // A repeat of the same estimate, version and kind is a no-op there (duplicate: true).
       if (r.status < 200 || r.status >= 300) throw new BridgeError(`status_${r.status}`)
+      const url = pick(obj(r.body), 'quote_request_url', 'quoteRequestUrl')
+      return { quoteRequestUrl: isNextStepUrl(url) ? url : null }
     },
   }
 }

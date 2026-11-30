@@ -446,10 +446,11 @@ back-off; a repeat changes nothing.
 
 The customer page of an enquiry-linked house estimate ends with
 `estimate.nextStep: { label: 'Get my quote', url }` from `public-estimate-view` (show it as the
-last action). It is **stored beside the version, not inside the immutable snapshot**: the link
-comes from the booking system, which may be unreachable at publish time, so it is fetched then
-and retried until it arrives; until it does, `nextStep` is absent. Only
-`https://book.q3interiors.ie/...` links are ever stored or served.
+last action). It is **stored beside the version, not inside the immutable snapshot**: the
+booking system mints the link when it receives `sent` (its contract), which happens after the
+version is written, and possibly later if it is unreachable. The `sent` delivery stores it, and a
+`next_step` outbox row re-sends `sent` (a no-op there) until it is stored; until then `nextStep`
+is absent. Only `https://book.q3interiors.ie/...` links are ever stored or served.
 
 ### Contract additions (round 3)
 
@@ -466,14 +467,16 @@ The anon-reachable list is unchanged: the two new functions need a signed-in use
 
 `Q3E_BRIDGE_URL`, `Q3E_BRIDGE_SECRET`, `Q3E_BRIDGE_ANON_KEY`: the booking system's
 `estimates-bridge`. Without them `house-status` answers `not_house` and `enquiry-prefill` 503.
-The bridge request is `POST { action, ... }` with `x-q3-bridge-secret`, `apikey` and
-`Authorization: Bearer <anon key>`, no Origin:
+The bridge is called as documented in q3-interiors `docs/estimates-bridge.md`: `POST { action,
+... }` with snake_case fields, `x-q3-bridge-secret`, `apikey` and `Authorization: Bearer <anon
+key>`, and no Origin.
 
-| action            | sent                                                                                                                         | read back                                                                                                                               |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `staff_check`     | `email`                                                                                                                      | `staff` (boolean) and `house { name, phone, email }`                                                                                    |
-| `enquiry_prefill` | `enquiryId`, `staffEmail`                                                                                                    | `enquiry { customerName, area, projectType, description, phone, email, quoteRequestUrl }`; 404 or `{ error: 'not_found' }` when unknown |
-| `estimate_event`  | `enquiryId`, `staffEmail`, `kind`, `estimateId`, `version`, `rangeLowCents`, `rangeHighCents`, `vatLabel`, `statusUrl`, `at` | any 2xx                                                                                                                                 |
+| action            | sent                                                                                                                        | read back                                                                                                                                                         |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `staff_check`     | `email`                                                                                                                     | `staff`, and `house { name, phone, email }` for staff                                                                                                             |
+| `enquiry_prefill` | `enquiry_id`, `staff_email`                                                                                                 | `customer_name`, `where`, `project_type`, `summary`, `phone`, `email` (mapped to `EnquiryPrefillSchema`: `area` and `description`); 404 when unknown or not staff |
+| `estimate_event`  | `enquiry_id`, `staff_email`, `kind`, `estimate_id`, `version`, `low_cents` and `high_cents` (for `sent`), `vat_label`, `at` | 2xx; `quote_request_url` on `sent` (stored as the next step)                                                                                                      |
 
-Answers are read in camelCase or snake_case; anything unreadable counts as a failure, never as
+A 404 or 400 from `estimate_event` (no longer staff, unknown enquiry, a range it rejects) is not
+retried; anything else is, with back-off. Answers that cannot be read count as failures, never as
 "staff".
