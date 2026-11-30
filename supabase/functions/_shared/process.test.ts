@@ -99,7 +99,7 @@ Deno.test('text notes become unconfirmed suggestions; invented figures are dropp
   assert(body.suggestions.inclusions.every((i) => !i.confirmed && i.source === 'ai'))
   assertEquals(body.suggestions.figures.statedTotalCents, 400_000)
   assertEquals(body.suggestions.figures.materialsCents, null)
-  assert(body.suggestions.reviewFlags.some((f) => f.includes('not in your notes')))
+  assert(body.suggestions.reviewFlags.some((f) => f.includes('Not clearly stated in your notes')))
   assert(!JSON.stringify(body).includes('price_per_m2'))
   assertEquals(body.freeDraftsRemaining, 2)
   // Usage is recorded per operation; the transcript is not stored with it.
