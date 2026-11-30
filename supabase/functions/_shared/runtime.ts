@@ -20,7 +20,9 @@ export function storage(): Storage | null {
 }
 
 export const extractor = () => createExtractor(env)
-export const transcriber = () => createTranscriber(env)
+/** Audio processing is off unless Q3E_AUDIO_ENABLED=true (off for the first release). */
+export const audioEnabled = () => env('Q3E_AUDIO_ENABLED') === 'true'
+export const transcriber = () => (audioEnabled() ? createTranscriber(env) : null)
 
 /**
  * The secret that keys the address hash for the public rate limits. Q3E_ADDRESS_SECRET when set;

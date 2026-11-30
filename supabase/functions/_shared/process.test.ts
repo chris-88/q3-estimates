@@ -75,7 +75,7 @@ Deno.test('without keys the trader is told to finish by hand and nothing is reco
       operationId: OP,
       input: { kind: 'audio', path: `${OWNER}/${ESTIMATE}/a.webm`, durationSeconds: 30 },
     },
-    { db, storage, extractor: fakeExtractor(MODEL_OUTPUT), transcriber: null },
+    { db, storage, extractor: fakeExtractor(MODEL_OUTPUT), transcriber: null, audioEnabled: true },
   )
   assertEquals(audio.body, { status: 'ai_not_configured' })
   assertEquals(db.ops.size, 0)
@@ -158,7 +158,7 @@ Deno.test('audio is transcribed, extracted, then deleted', async () => {
   const res = await handleProcess(
     OWNER,
     { estimateId: ESTIMATE, operationId: OP, input: { kind: 'audio', path, durationSeconds: 61 } },
-    { db, storage, extractor, transcriber: fakeTranscriber(NOTES, 58.2) },
+    { db, storage, extractor, transcriber: fakeTranscriber(NOTES, 58.2), audioEnabled: true },
   )
   assertEquals(res.status, 200)
   assertEquals(extractor.calls, [NOTES])
@@ -180,6 +180,7 @@ Deno.test('failed audio is kept for the retry window, not deleted', async () => 
       storage,
       extractor: fakeExtractor(MODEL_OUTPUT, true),
       transcriber: fakeTranscriber(NOTES),
+      audioEnabled: true,
     },
   )
   assertEquals(res.status, 502)
@@ -202,7 +203,7 @@ Deno.test('recordings over the cap or silent are refused', async () => {
         operationId: OP,
         input: { kind: 'audio', path, durationSeconds: 60 },
       },
-      { db, storage, extractor: fakeExtractor(MODEL_OUTPUT), transcriber },
+      { db, storage, extractor: fakeExtractor(MODEL_OUTPUT), transcriber, audioEnabled: true },
     )
     assertEquals((res.body as { reason: string }).reason, reason)
   }
@@ -214,7 +215,13 @@ Deno.test('recordings over the cap or silent are refused', async () => {
       operationId: OP,
       input: { kind: 'audio', path: `${OWNER}/${ESTIMATE}/gone.webm`, durationSeconds: 60 },
     },
-    { db, storage, extractor: fakeExtractor(MODEL_OUTPUT), transcriber: fakeTranscriber(NOTES) },
+    {
+      db,
+      storage,
+      extractor: fakeExtractor(MODEL_OUTPUT),
+      transcriber: fakeTranscriber(NOTES),
+      audioEnabled: true,
+    },
   )
   assertEquals((res.body as { reason: string }).reason, 'audio_missing')
 })
@@ -234,6 +241,7 @@ Deno.test('claim outcomes map to typed errors', async () => {
       storage,
       extractor: fakeExtractor(MODEL_OUTPUT),
       transcriber: null,
+      audioEnabled: true,
     })
     assertEquals(res, { status, body: { error: code } })
   }
@@ -253,7 +261,13 @@ Deno.test('a daily limit says so', async () => {
 
 Deno.test("another trader's estimate is not found, and bad input is refused", async () => {
   const { db, storage } = setup()
-  const deps = { db, storage, extractor: fakeExtractor(MODEL_OUTPUT), transcriber: null }
+  const deps = {
+    db,
+    storage,
+    extractor: fakeExtractor(MODEL_OUTPUT),
+    transcriber: null,
+    audioEnabled: true,
+  }
   assertEquals((await handleProcess(OTHER, text(), deps)).status, 404)
   assertEquals((await handleProcess(OWNER, { ...text(), operationId: 'x' }, deps)).status, 400)
   assertEquals((await handleProcess(OWNER, null, deps)).status, 400)
@@ -270,6 +284,7 @@ Deno.test('an over-long recording is refused by size before any provider is call
     {
       db,
       storage,
+      audioEnabled: true,
       extractor: fakeExtractor(MODEL_OUTPUT),
       transcriber: {
         provider: 'x',
@@ -292,4 +307,32 @@ Deno.test('the sweep deletes due audio and records it', async () => {
   await sweepAudio(db, storage)
   assertEquals(storage.removed, ['a/b/c.webm'])
   assertEquals(db.deleted, ['a/b/c.webm'])
+})
+
+Deno.test('with audio switched off, audio is refused before anything is recorded', async () => {
+  const { db, storage } = setup()
+  const path = `${OWNER}/${ESTIMATE}/rec.webm`
+  storage.audio.set(path, { bytes: new Uint8Array(10), contentType: 'audio/webm' })
+  const res = await handleProcess(
+    OWNER,
+    { estimateId: ESTIMATE, operationId: OP, input: { kind: 'audio', path, durationSeconds: 30 } },
+    {
+      db,
+      storage,
+      extractor: fakeExtractor(MODEL_OUTPUT),
+      transcriber: fakeTranscriber(NOTES),
+      audioEnabled: false,
+    },
+  )
+  assertEquals(res, { status: 400, body: { error: 'audio_not_available' } })
+  assertEquals(db.ops.size, 0)
+  // Text still works with audio off.
+  const typed = await handleProcess(OWNER, text(), {
+    db,
+    storage,
+    extractor: fakeExtractor(MODEL_OUTPUT),
+    transcriber: null,
+    audioEnabled: false,
+  })
+  assertEquals((typed.body as { status: string }).status, 'processed')
 })

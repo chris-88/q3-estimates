@@ -38,6 +38,7 @@ export const ERROR_CODES = [
   // Round 2 (additive)
   'insufficient_balance',
   'payments_not_configured',
+  'audio_not_available',
 ] as const
 export type ErrorCode = (typeof ERROR_CODES)[number]
 
