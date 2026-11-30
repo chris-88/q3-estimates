@@ -2,6 +2,7 @@
 // environment (docker-compose.q3-estimates.yml in the infra repo), the trader check, and the
 // concrete ports. Secrets are read here and never logged.
 import { createExtractor, createTranscriber } from './ai.ts'
+import { createBridge, type Bridge } from './bridge.ts'
 import { createDb } from './db.ts'
 import { createStorage } from './storage.ts'
 import type { Storage } from './types.ts'
@@ -36,6 +37,49 @@ export const commerceConfig = () => ({
   secretKey: env('Q3E_STRIPE_SECRET_KEY'),
   webhookSecret: env('Q3E_STRIPE_WEBHOOK_SECRET'),
 })
+
+/** The booking system's estimates-bridge, or null when it is not configured. */
+export function bridge(): Bridge | null {
+  const url = env('Q3E_BRIDGE_URL')
+  const secret = env('Q3E_BRIDGE_SECRET')
+  const anonKey = env('Q3E_BRIDGE_ANON_KEY')
+  return url && secret && anonKey ? createBridge({ url, secret, anonKey }) : null
+}
+
+/**
+ * Run work after the response when the runtime allows it (Supabase Edge Runtime's
+ * EdgeRuntime.waitUntil); otherwise start it and let it finish on its own. Never throws.
+ */
+export function afterResponse(work: () => Promise<unknown>): void {
+  const p = work().catch(() => undefined)
+  const runtime = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } })
+    .EdgeRuntime
+  runtime?.waitUntil?.(p)
+}
+
+/** The signed-in trader with their verified email (GoTrue), or null. */
+export async function trader(req: Request): Promise<{ id: string; email: string | null } | null> {
+  const auth = req.headers.get('authorization')
+  if (!auth?.startsWith('Bearer ') || !anonKey) return null
+  const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
+    headers: { Authorization: auth, apikey: anonKey },
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (!res.ok) {
+    await res.body?.cancel()
+    return null
+  }
+  const user = (await res.json()) as {
+    id?: string
+    role?: string
+    email?: string
+    email_confirmed_at?: string | null
+  }
+  if (!user.id || user.role !== 'authenticated') return null
+  // Only an email the sign-in code proved counts.
+  const email = user.email && user.email_confirmed_at ? user.email.toLowerCase() : null
+  return { id: user.id, email }
+}
 
 /** The signed-in trader behind the request's bearer token, checked with GoTrue, or null. */
 export async function traderId(req: Request): Promise<string | null> {

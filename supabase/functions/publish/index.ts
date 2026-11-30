@@ -2,7 +2,8 @@
 // See _shared/publish.ts.
 import { error, fail, serveJson } from '../_shared/http.ts'
 import { handlePublish } from '../_shared/publish.ts'
-import { db, traderId } from '../_shared/runtime.ts'
+import { deliverOutbox } from '../_shared/house.ts'
+import { afterResponse, bridge, db, traderId } from '../_shared/runtime.ts'
 
 const serve = serveJson('publish', 16_000, async (body, req) => {
   const owner = await traderId(req)
@@ -10,6 +11,9 @@ const serve = serveJson('publish', 16_000, async (body, req) => {
   return handlePublish(owner, body, {
     db: db(),
     now: () => new Date(),
+    // The console hears about it now if the bridge is up, else on the next 5-minute tick.
+    afterEnquiryPublish: (estimateId) =>
+      afterResponse(() => deliverOutbox(db(), bridge(), { estimateId, limit: 10 })),
   })
 })
 

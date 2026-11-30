@@ -39,6 +39,9 @@ export const ERROR_CODES = [
   'insufficient_balance',
   'payments_not_configured',
   'audio_not_available',
+  // Round 3 (additive)
+  'not_house_member',
+  'bridge_unavailable',
 ] as const
 export type ErrorCode = (typeof ERROR_CODES)[number]
 
@@ -210,6 +213,45 @@ export const CreditSummarySchema = z.looseObject({
 export type CreditSummary = z.infer<typeof CreditSummarySchema>
 
 // ---------------------------------------------------------------------------------------------
+// house-status and enquiry-prefill (round 3: house mode)
+// ---------------------------------------------------------------------------------------------
+
+export const HouseStatusResponseSchema = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('house'),
+    house: z.object({
+      name: z.string(),
+      phone: z.string().nullable(),
+      email: z.string().nullable(),
+    }),
+    /** When the booking system last confirmed it (ISO). */
+    confirmedAt: z.string(),
+    /** True when the booking system could not be asked and the last answer (under 24 h) stands. */
+    stale: z.boolean(),
+  }),
+  z.object({ status: z.literal('not_house') }),
+])
+export type HouseStatusResponse = z.infer<typeof HouseStatusResponseSchema>
+
+export const EnquiryPrefillRequestSchema = z.object({ enquiryId: z.uuid() })
+
+/** What the booking system knows about the enquiry; every field may be null. Nothing is stored. */
+export const EnquiryPrefillSchema = z.looseObject({
+  customerName: z.string().nullable(),
+  area: z.string().nullable(),
+  projectType: z.string().nullable(),
+  description: z.string().nullable(),
+  phone: z.string().nullable(),
+  email: z.string().nullable(),
+})
+export type EnquiryPrefill = z.infer<typeof EnquiryPrefillSchema>
+
+export const EnquiryPrefillResponseSchema = z.object({
+  status: z.literal('prefill'),
+  enquiry: EnquiryPrefillSchema,
+})
+
+// ---------------------------------------------------------------------------------------------
 // revoke (trader)
 // ---------------------------------------------------------------------------------------------
 
@@ -236,6 +278,8 @@ export const PublicLandingSchema = z.object({
     logoUrl: z.string().nullable(),
     initials: z.string().nullable(),
   }),
+  /** Round 3: sent by Q3 Interiors staff; show the bundled wordmark. */
+  house: z.literal(true).optional(),
 })
 
 export const PublicEstimateResponseSchema = z.discriminatedUnion('status', [

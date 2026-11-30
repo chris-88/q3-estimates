@@ -3,7 +3,8 @@
 What the app may read and write, what each edge function takes and returns, the states an
 estimate moves through, the credits model, and what is public. Round 1 covered estimating and
 delivery; round 2 added the credit ledger, the tariff, reservation and settlement, and checkout
-(see "Credits"). Additions in round 2 are marked "(round 2)"; no existing shape changed.
+(see "Credits"); round 3 added house mode (see "House mode") and the notes column. Additions
+are marked "(round 2)" or "(round 3)"; no existing shape changed.
 
 Types are not repeated here: import them. Everything below named in `code` is exported from
 `src/lib/estimate` (Zod schemas and types) or `src/lib/pricing` (the price engine), and the
@@ -60,21 +61,24 @@ client; everything not listed as writable changes only through functions.
 
 ### `estimates` (read, insert, update the editable columns, delete unpublished drafts)
 
-| Column                                                            | Writable | Shape                                                                        |
-| ----------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------- |
-| `id`                                                              | no       | uuid (default)                                                               |
-| `owner_id`                                                        | no       | the signed-in user (default `auth.uid()`)                                    |
-| `state`                                                           | no       | see States                                                                   |
-| `customer_name`, `customer_email`, `customer_phone`               | yes      | text, up to 120 / 254 / 40                                                   |
-| `channel`                                                         | yes      | `whatsapp`, `email` or `share`                                               |
-| `draft`                                                           | yes      | `ScopeDraftSchema` (write with it; read with `readScope`, which never fails) |
-| `price_mode`                                                      | yes      | `detailed` or `single`                                                       |
-| `detailed_inputs`                                                 | yes      | `DetailedInputSchema`                                                        |
-| `single_inputs`                                                   | yes      | `SingleInputSchema`                                                          |
-| `range_pct`                                                       | yes      | numeric(5,2), 0 to 100                                                       |
-| `tax_mode`, `tax_rate_pct`                                        | yes      | the estimate's own choice; null uses the business default (`effectiveTax`)   |
-| `current_version_id`, `published_at`, `shared_at`, `evidenced_at` | no       | set by functions                                                             |
-| `created_at`, `updated_at`                                        | no       | timestamps                                                                   |
+| Column                                                            | Writable                        | Shape                                                                                          |
+| ----------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `id`                                                              | no                              | uuid (default)                                                                                 |
+| `owner_id`                                                        | no                              | the signed-in user (default `auth.uid()`)                                                      |
+| `state`                                                           | no                              | see States                                                                                     |
+| `customer_name`, `customer_email`, `customer_phone`               | yes                             | text, up to 120 / 254 / 40                                                                     |
+| `channel`                                                         | yes                             | `whatsapp`, `email` or `share`                                                                 |
+| `draft`                                                           | yes                             | `ScopeDraftSchema` (write with it; read with `readScope`, which never fails)                   |
+| `price_mode`                                                      | yes                             | `detailed` or `single`                                                                         |
+| `detailed_inputs`                                                 | yes                             | `DetailedInputSchema`                                                                          |
+| `single_inputs`                                                   | yes                             | `SingleInputSchema`                                                                            |
+| `range_pct`                                                       | yes                             | numeric(5,2), 0 to 100                                                                         |
+| `tax_mode`, `tax_rate_pct`                                        | yes                             | the estimate's own choice; null uses the business default (`effectiveTax`)                     |
+| `current_version_id`, `published_at`, `shared_at`, `evidenced_at` | no                              | set by functions                                                                               |
+| `notes` (round 3)                                                 | yes                             | the trader's raw dictated or typed notes, up to 20,000 characters; owner-only, never published |
+| `suggested_figures` (round 3)                                     | yes                             | `SuggestedFigures` from the last AI pass (written by `process`); clear it once used            |
+| `enquiry_ref` (round 3)                                           | insert only, house members only | the staff console enquiry id; see "House mode"                                                 |
+| `created_at`, `updated_at`                                        | no                              | timestamps                                                                                     |
 
 Keep both modes' inputs: switching mode changes `price_mode` only (`switchMode`). Save drafts
 with a debounce; the draft stays editable after publishing (publishing again makes a new
@@ -384,3 +388,92 @@ Not for the app. Register `https://api.chrisquinn.ie/q3-estimates/functions/v1/s
 Stripe as a snapshot endpoint for `checkout.session.completed`,
 `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` and
 `checkout.session.expired`.
+
+## House mode (round 3)
+
+Q3 Interiors staff (today, one person) send estimates as Q3 Interiors, optionally tied to an
+enquiry in the staff console. Who is staff is the booking system's answer, never a setting here.
+
+### Knowing the user is a house member
+
+Call `house-status` (POST, signed in, empty body) after sign-in and then at most every few hours.
+Parse with `HouseStatusResponseSchema`:
+
+- `{ status: 'house', house: { name, phone, email }, confirmedAt, stale }`: a house member. `stale`
+  is true when the booking system could not be asked and the last answer (under 24 hours old)
+  stands. The server asks the booking system at most hourly, with the email the sign-in code
+  proved (never anything from the request).
+- `{ status: 'not_house' }`: an ordinary trader (also: the booking system has not confirmed them
+  for 24 hours, or it is not configured).
+
+`is_house_member()` (RPC, boolean) and a select on `house_members` (the member's own row) give the
+same answer from the database.
+
+### What changes for a house member
+
+- **No business setup.** They need no `businesses` row; skip `/#/setup`. Build the sender with
+  `houseIdentity(house)` (the house name and contact, `taxMode: 'included'`) and pass it to
+  `canPublish`; set the estimate's tax line to "VAT included" (the server forces it). They cannot
+  edit the house details anywhere.
+- **Branding.** The snapshot carries `house: true` and the house name and contact; `logoUrl` is
+  null. Show the bundled Q3 Interiors wordmark (`public/brand/`) when `house` is true, on the
+  preview, the landing (`public-estimate` also returns `house: true`) and the customer page.
+- **No charge.** No free-allowance counting, no reservation, no settlement, no ledger rows.
+  `ai_usage` rows are `free` with `free_reason: 'house'` (cost still recorded). `publish` returns
+  `reservedMicros: 0`. Daily operation caps still apply. Hide the balance and top-up.
+
+### Starting from an enquiry
+
+The console's "Write the estimate" opens `est.q3interiors.ie/#/new?enquiry=<id>`.
+
+1. Call `enquiry-prefill` (POST, house members only) with `EnquiryPrefillRequestSchema`
+   `{ enquiryId }`. Answers: `200 { status: 'prefill', enquiry }` (`EnquiryPrefillSchema`:
+   `customerName`, `area`, `projectType`, `description`, `phone`, `email`, each may be null);
+   `403 not_house_member`; `404 not_found` (no such enquiry); `503 bridge_unavailable` (the booking
+   system cannot be reached: let them carry on without the prefill). Nothing is stored server-side.
+2. Create the estimate with `enquiry_ref` set to the id (only a house member may, and only at
+   creation; a trader's insert with it is refused), and prefill what the trader keeps: customer
+   name and contact, the notes box, the title.
+3. A staff estimate without an enquiry is allowed (a walk-in or a phone call).
+
+### Back to the console, and the customer's next step
+
+For an estimate with `enquiry_ref`, the backend tells the console, never blocking the trader or
+the customer: `sent` on each published version (version, range, VAT label, status link), `viewed`
+on the customer's first view, `withdrawn` on revoke. These are written in the same transaction as
+the action and delivered at once if the booking system is up, else retried every 5 minutes with
+back-off; a repeat changes nothing.
+
+The customer page of an enquiry-linked house estimate ends with
+`estimate.nextStep: { label: 'Get my quote', url }` from `public-estimate-view` (show it as the
+last action). It is **stored beside the version, not inside the immutable snapshot**: the link
+comes from the booking system, which may be unreachable at publish time, so it is fetched then
+and retried until it arrives; until it does, `nextStep` is absent. Only
+`https://book.q3interiors.ie/...` links are ever stored or served.
+
+### Contract additions (round 3)
+
+- Functions `house-status`, `enquiry-prefill`; RPC `is_house_member()`; table `house_members`.
+- Error codes `not_house_member` (403), `bridge_unavailable` (503).
+- `PublicSnapshot.house`, `PublicSnapshot.nextStep` (served, not stored), `PublicLanding.house`.
+- `estimates.notes`, `suggested_figures`, `enquiry_ref`; `ai_usage.free_reason`.
+- Exports: `HouseStatusResponseSchema`, `EnquiryPrefillRequestSchema`, `EnquiryPrefillSchema`,
+  `EnquiryPrefillResponseSchema`, `houseIdentity`, `HOUSE_TAX_MODE`, `isNextStepUrl`, `House`.
+
+The anon-reachable list is unchanged: the two new functions need a signed-in user.
+
+### Server configuration (round 3)
+
+`Q3E_BRIDGE_URL`, `Q3E_BRIDGE_SECRET`, `Q3E_BRIDGE_ANON_KEY`: the booking system's
+`estimates-bridge`. Without them `house-status` answers `not_house` and `enquiry-prefill` 503.
+The bridge request is `POST { action, ... }` with `x-q3-bridge-secret`, `apikey` and
+`Authorization: Bearer <anon key>`, no Origin:
+
+| action            | sent                                                                                                                         | read back                                                                                                                               |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `staff_check`     | `email`                                                                                                                      | `staff` (boolean) and `house { name, phone, email }`                                                                                    |
+| `enquiry_prefill` | `enquiryId`, `staffEmail`                                                                                                    | `enquiry { customerName, area, projectType, description, phone, email, quoteRequestUrl }`; 404 or `{ error: 'not_found' }` when unknown |
+| `estimate_event`  | `enquiryId`, `staffEmail`, `kind`, `estimateId`, `version`, `rangeLowCents`, `rangeHighCents`, `vatLabel`, `statusUrl`, `at` | any 2xx                                                                                                                                 |
+
+Answers are read in camelCase or snake_case; anything unreadable counts as a failure, never as
+"staff".

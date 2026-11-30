@@ -13,6 +13,22 @@ export type EstimateRow = {
   rangePct: number | null
   taxMode: string | null
   taxRatePct: number | null
+  /** Round 3: the staff console enquiry this house estimate belongs to. */
+  enquiryRef?: string | null
+}
+
+export type HouseMembership = {
+  house: { name: string; phone: string | null; email: string | null }
+  checkedAt: string
+  confirmedAt: string
+}
+
+export type OutboxRow = {
+  id: number
+  estimateId: string
+  versionId: string
+  kind: string
+  payload: unknown
 }
 
 export type BusinessRow = {
@@ -74,7 +90,7 @@ export type PublishOutcome =
     }
   | { outcome: 'not_found' }
 
-export type ResolvedLink = { snapshot: unknown; logoPath: string | null }
+export type ResolvedLink = { snapshot: unknown; logoPath: string | null; linkId?: string }
 
 export interface Db {
   getEstimate(owner: string, id: string): Promise<EstimateRow | null>
@@ -96,6 +112,17 @@ export interface Db {
   resolveLink(tokenHash: string): Promise<ResolvedLink | null>
   recordView(tokenHash: string): Promise<ResolvedLink | null>
   rateLimitTake(bucket: string, addrHash: string, limit: number): Promise<boolean>
+  /** The active (confirmed within 24 hours) house membership, or null. */
+  houseMember(owner: string): Promise<HouseMembership | null>
+  /** The bridge's answer: the house details for staff, null for not staff. */
+  recordHouseCheck(owner: string, house: HouseMembership['house'] | null): Promise<void>
+  /** The bridge could not answer: keep the last confirmed answer. */
+  touchHouseCheck(owner: string): Promise<void>
+  setNextStep(versionId: string, label: string, url: string): Promise<void>
+  nextStepForLink(linkId: string): Promise<{ label: string; url: string } | null>
+  outboxClaim(limit: number, estimateId: string | null): Promise<OutboxRow[]>
+  outboxDelivered(id: number): Promise<void>
+  outboxFailed(id: number, error: string): Promise<void>
   /** The pg_cron secret from Vault (private.cron_secret), or null. */
   cronSecret(): Promise<string | null>
   createOrder(

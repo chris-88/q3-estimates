@@ -6,6 +6,8 @@ import {
   canPublish,
   DetailedInputSchema,
   emptyDetailed,
+  HOUSE_TAX_MODE,
+  houseIdentity,
   PriceModeSchema,
   PublishRequestSchema,
   readScope,
@@ -19,6 +21,8 @@ import type { BusinessRow, Db, EstimateRow } from './types.ts'
 export type PublishDeps = {
   db: Db
   now: () => Date
+  /** Round 3: after an enquiry-linked publish, deliver its bridge events (never awaited). */
+  afterEnquiryPublish?: (estimateId: string) => void
 }
 
 export const shareUrl = (token: string) => `${APP_ORIGIN}/#/e/${token}`
@@ -59,13 +63,22 @@ export async function handlePublish(
   if (!parsed.success) return fail('bad_request', 400)
   const req = parsed.data
 
-  const [row, business] = await Promise.all([
+  const [row, business, membership] = await Promise.all([
     deps.db.getEstimate(owner, req.estimateId),
     deps.db.getBusiness(owner),
+    deps.db.houseMember(owner),
   ])
   if (!row) return fail('not_found', 404)
 
-  const check = canPublish(toPublishable(row, req.channel), identity(business))
+  // A house member sends as Q3 Interiors: house details, VAT included, no businesses row needed.
+  const house = membership?.house ?? null
+  const publishable = toPublishable(row, req.channel)
+  if (house) {
+    publishable.taxMode = HOUSE_TAX_MODE
+    publishable.taxRatePct = null
+  }
+  const sender = house ? houseIdentity(house) : identity(business)
+  const check = canPublish(publishable, sender)
   if (!check.ok) return fail('not_publishable', 422, { missing: check.missing })
 
   const { quote } = check
@@ -82,10 +95,11 @@ export async function handlePublish(
   const scope = readScope(row.draft)
   const snapshot = buildPublicSnapshot({
     scope,
-    business: { ...identity(business), initials: business?.initials ?? null },
+    business: { ...sender, initials: house ? 'Q3' : (business?.initials ?? null) },
     range: { lowerCents: quote.lowerCents, upperCents: quote.upperCents },
     taxLabel: check.taxLabel,
     publishedAt: deps.now(),
+    house: house !== null,
   })
 
   const token = randomToken()
@@ -101,7 +115,7 @@ export async function handlePublish(
     centralCents: quote.centralCents,
     upperCents: quote.upperCents,
     snapshot,
-    logoPath: business?.logoPath ?? null,
+    logoPath: house ? null : (business?.logoPath ?? null),
     channel: req.channel,
   })
   if (result.outcome === 'not_found') return fail('not_found', 404)
@@ -112,6 +126,8 @@ export async function handlePublish(
       availableMicros: result.availableMicros,
       shortfallMicros: result.shortfallMicros,
     })
+
+  if (row.enquiryRef) deps.afterEnquiryPublish?.(req.estimateId)
 
   return ok({
     status: 'published',

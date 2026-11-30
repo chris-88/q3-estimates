@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  houseIdentity,
+  isNextStepUrl,
   buildPublicSnapshot,
   dublinDate,
   emptyScope,
@@ -110,5 +112,46 @@ describe('public snapshot', () => {
 
   it('throws rather than publish an incomplete snapshot', () => {
     expect(() => build({ scope: { ...scope, title: null } })).toThrow()
+  })
+})
+
+describe('house estimates (round 3)', () => {
+  it('carry the house marker; the stored snapshot never holds a next step', () => {
+    const s = build({ house: true })
+    expect(s.house).toBe(true)
+    expect(s).not.toHaveProperty('nextStep')
+    expect(build()).not.toHaveProperty('house')
+  })
+
+  it('a next step must be on book.q3interiors.ie over https', () => {
+    expect(isNextStepUrl('https://book.q3interiors.ie/#/enquiry/x')).toBe(true)
+    for (const bad of [
+      'https://evil.example/',
+      'http://book.q3interiors.ie/',
+      'https://book.q3interiors.ie.evil.example/',
+      'https://book.q3interiors.ie:444/',
+      'not a url',
+      null,
+    ])
+      expect(isNextStepUrl(bad)).toBe(false)
+    const s = build()
+    expect(
+      PublicSnapshotSchema.safeParse({
+        ...s,
+        nextStep: { label: 'Get my quote', url: 'https://evil.example/' },
+      }).success,
+    ).toBe(false)
+  })
+
+  it('the house identity always says VAT included', () => {
+    expect(
+      houseIdentity({ name: 'Q3 Interiors', phone: null, email: 'office@example.com' }),
+    ).toEqual({
+      name: 'Q3 Interiors',
+      email: 'office@example.com',
+      phone: null,
+      taxMode: 'included',
+      taxRatePct: null,
+    })
   })
 })
