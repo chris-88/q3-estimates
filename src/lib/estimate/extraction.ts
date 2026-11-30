@@ -44,15 +44,14 @@ export const ExtractionResultSchema = z.object({
 })
 export type ExtractionResult = z.infer<typeof ExtractionResultSchema>
 
-const nullableString = (maxLength: number) => ({
-  anyOf: [{ type: 'string', maxLength }, { type: 'null' }],
-})
-const stringList = { type: 'array', items: { type: 'string', maxLength: MAX_ITEM_CHARS } }
+const nullableString = { anyOf: [{ type: 'string' }, { type: 'null' }] }
+const stringList = { type: 'array', items: { type: 'string' } }
 const nullableNumber = { anyOf: [{ type: 'number' }, { type: 'null' }] }
 
 /**
- * The same schema as JSON Schema for the model's structured output. Bounds that structured
- * output cannot express (minimum, maxItems) are enforced by `ExtractionResultSchema` afterwards.
+ * The same schema as JSON Schema for the model's structured output. It carries no length or
+ * number bounds (structured output does not enforce them); `ExtractionResultSchema` checks those
+ * on the result.
  */
 export const EXTRACTION_JSON_SCHEMA = {
   type: 'object',
@@ -72,9 +71,9 @@ export const EXTRACTION_JSON_SCHEMA = {
     'review_flags',
   ],
   properties: {
-    title: nullableString(120),
-    customer_name: nullableString(120),
-    job_address: nullableString(300),
+    title: nullableString,
+    customer_name: nullableString,
+    job_address: nullableString,
     inclusions: stringList,
     exclusions: stringList,
     assumptions: stringList,
@@ -114,6 +113,36 @@ export type DraftSuggestions = {
 
 const items = (texts: string[]): ScopeItem[] =>
   texts.map((t) => ({ id: newItemId(), text: t, confirmed: false, source: 'ai' as const }))
+
+/**
+ * Was this euro figure said in the notes? Digits are compared with thousands separators removed;
+ * "4k" counts as 4000. Spoken numbers in words are not matched, so such a figure is dropped and
+ * the trader types it: the conservative side, since the model must never invent a price.
+ */
+export function statedInNotes(value: number, notes: string): boolean {
+  const text = notes.replace(/(\d),(?=\d{3}\b)/g, '$1').toLowerCase()
+  const numbers = [...text.matchAll(/(\d+(?:\.\d+)?)(\s*k\b)?/g)].map(
+    (m) => Number(m[1]) * (m[2] ? 1000 : 1),
+  )
+  return numbers.some((n) => Math.abs(n - value) < 0.005)
+}
+
+/** Keep only figures that appear in the notes; the rest become a private review flag. */
+export function keepStatedFigures(result: ExtractionResult, notes: string): ExtractionResult {
+  const fields = ['materials_cost', 'days', 'labour_pay', 'stated_total'] as const
+  const kept = { ...result, review_flags: [...result.review_flags] }
+  for (const field of fields) {
+    const value = kept[field]
+    if (value !== null && !statedInNotes(value, notes)) {
+      kept[field] = null
+      if (kept.review_flags.length < 20)
+        kept.review_flags.push(
+          'A figure was suggested that is not in your notes; enter it yourself.',
+        )
+    }
+  }
+  return kept
+}
 
 /** Turn a validated extraction into unconfirmed suggestions for the review screen. */
 export function toSuggestions(result: ExtractionResult): DraftSuggestions {

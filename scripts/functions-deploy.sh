@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 STACK_DIR="${STACK_DIR:-$HOME/code/infra/stacks/q3-estimates}"
 DEST="$STACK_DIR/volumes/functions"
 # Add each function's directory name here as it is built (supabase/functions/<name>/index.ts).
-FUNCTIONS=()
+FUNCTIONS=(process publish revoke public-estimate public-estimate-view)
 
 [[ -d "$DEST/main" ]] || { echo "no functions volume at $DEST"; exit 1; }
 
@@ -19,10 +19,14 @@ if ((${#FUNCTIONS[@]})); then
   (cd supabase/functions && deno check --config deno.jsonc "${FUNCTIONS[@]/%//index.ts}")
 fi
 
-for dir in "${FUNCTIONS[@]}"; do
+# _shared is the functions' own code; _lib holds symlinks to src/lib/pricing and
+# src/lib/estimate (the same files the app imports), copied here as real files (-L).
+for dir in _shared _lib "${FUNCTIONS[@]}"; do
   rm -rf "${DEST:?}/$dir"
-  command cp -r "supabase/functions/$dir" "$DEST/$dir"
+  command cp -rL "supabase/functions/$dir" "$DEST/$dir"
 done
+rm -rf "$DEST/_shared/testing"
+find "$DEST/_shared" "$DEST/_lib" -name '*.test.ts' -delete
 command cp -f supabase/functions/deno.jsonc "$DEST/deno.jsonc"
 
 sudo docker restart q3-estimates-edge-functions >/dev/null

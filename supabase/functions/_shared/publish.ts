@@ -1,0 +1,123 @@
+// POST /publish: check the estimate with canPublish, price it here with the shared engine (the
+// client's figures are only compared, never trusted), write the immutable version and snapshot,
+// and return the share link once. Only the token's SHA-256 is stored.
+import {
+  buildPublicSnapshot,
+  canPublish,
+  DetailedInputSchema,
+  emptyDetailed,
+  PriceModeSchema,
+  PublishRequestSchema,
+  readScope,
+  SingleInputSchema,
+  type EstimateForPublish,
+} from '../_lib/estimate/index.ts'
+import { randomToken, sha256Hex } from './crypto.ts'
+import { APP_ORIGIN, fail, ok, type HandlerResult } from './http.ts'
+import type { BusinessRow, Db, EstimateRow } from './types.ts'
+
+export type PublishDeps = {
+  db: Db
+  now: () => Date
+  /**
+   * Round 2 (payments): reserve the estimate's accumulated usage against the balance. Returns
+   * false when the balance is short, which becomes a 402. Round 1 always allows.
+   */
+  reserveCredits: (owner: string, estimateId: string) => Promise<boolean>
+}
+
+export const shareUrl = (token: string) => `${APP_ORIGIN}/#/e/${token}`
+
+/** The stored row in the shape canPublish takes. Unreadable inputs read as empty. */
+export function toPublishable(row: EstimateRow, channel: string): EstimateForPublish {
+  const detailed = DetailedInputSchema.safeParse(row.detailedInputs)
+  const single = SingleInputSchema.safeParse(row.singleInputs)
+  const mode = PriceModeSchema.safeParse(row.priceMode)
+  return {
+    scope: readScope(row.draft),
+    pricing: {
+      mode: mode.success ? mode.data : 'detailed',
+      detailed: detailed.success ? detailed.data : emptyDetailed(),
+      single: single.success ? single.data : { centralCents: null },
+      rangePct: row.rangePct,
+    },
+    delivery: { channel, customerEmail: row.customerEmail, customerPhone: row.customerPhone },
+    taxMode: row.taxMode,
+    taxRatePct: row.taxRatePct,
+  }
+}
+
+const identity = (b: BusinessRow | null) => ({
+  name: b?.name ?? null,
+  email: b?.email ?? null,
+  phone: b?.phone ?? null,
+  taxMode: b?.taxMode ?? null,
+  taxRatePct: b?.taxRatePct ?? null,
+})
+
+export async function handlePublish(
+  owner: string,
+  body: unknown,
+  deps: PublishDeps,
+): Promise<HandlerResult> {
+  const parsed = PublishRequestSchema.safeParse(body)
+  if (!parsed.success) return fail('bad_request', 400)
+  const req = parsed.data
+
+  const [row, business] = await Promise.all([
+    deps.db.getEstimate(owner, req.estimateId),
+    deps.db.getBusiness(owner),
+  ])
+  if (!row) return fail('not_found', 404)
+
+  const check = canPublish(toPublishable(row, req.channel), identity(business))
+  if (!check.ok) return fail('not_publishable', 422, { missing: check.missing })
+
+  const { quote } = check
+  if (
+    quote.lowerCents !== req.confirmedLowerCents ||
+    quote.upperCents !== req.confirmedUpperCents
+  ) {
+    return fail('price_changed', 409, {
+      lowerCents: quote.lowerCents,
+      upperCents: quote.upperCents,
+    })
+  }
+
+  if (!(await deps.reserveCredits(owner, req.estimateId))) return fail('allowance_exhausted', 402)
+
+  const scope = readScope(row.draft)
+  const snapshot = buildPublicSnapshot({
+    scope,
+    business: { ...identity(business), initials: business?.initials ?? null },
+    range: { lowerCents: quote.lowerCents, upperCents: quote.upperCents },
+    taxLabel: check.taxLabel,
+    publishedAt: deps.now(),
+  })
+
+  const token = randomToken()
+  const result = await deps.db.publish({
+    owner,
+    estimateId: req.estimateId,
+    publishKey: req.idempotencyKey,
+    tokenHash: await sha256Hex(token),
+    formulaVersion: quote.formulaVersion,
+    priceInput: quote.input,
+    quote,
+    lowerCents: quote.lowerCents,
+    centralCents: quote.centralCents,
+    upperCents: quote.upperCents,
+    snapshot,
+    logoPath: business?.logoPath ?? null,
+    channel: req.channel,
+  })
+  if (result.outcome === 'not_found') return fail('not_found', 404)
+
+  return ok({
+    status: 'published',
+    versionId: result.versionId,
+    versionNumber: result.versionNumber,
+    url: shareUrl(token),
+    expiresAt: result.expiresAt,
+  })
+}

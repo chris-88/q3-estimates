@@ -16,6 +16,8 @@
     "test:coverage": "vitest run --coverage",
     "db:migrate": "scripts/db-migrate.sh",
     "test:db": "scripts/db-test.sh",
+    "functions:check": "cd supabase/functions && deno check --config deno.jsonc process/index.ts publish/index.ts revoke/index.ts public-estimate/index.ts public-estimate-view/index.ts",
+    "functions:test": "cd supabase/functions && deno test --config deno.jsonc --allow-net=none --allow-env _shared/",
     "functions:deploy": "scripts/functions-deploy.sh",
     "brand:images": "node scripts/brand-images.cjs"
   },
