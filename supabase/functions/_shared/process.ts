@@ -25,6 +25,8 @@ export type ProcessDeps = {
   storage: Storage | null
   extractor: Extractor | null
   transcriber: Transcriber | null
+  /** Q3E_AUDIO_ENABLED. Off unless true: traders dictate into the text box in this release. */
+  audioEnabled?: boolean
 }
 
 /** A recording may run a little over the cap before it is refused (container rounding). */
@@ -47,6 +49,9 @@ export async function handleProcess(
   const parsed = ProcessRequestSchema.safeParse(body)
   if (!parsed.success) return fail('bad_request', 400)
   const { estimateId, operationId, input } = parsed.data
+
+  // Audio is switched off for this release; refused before anything is claimed or recorded.
+  if (input.kind === 'audio' && !deps.audioEnabled) return fail('audio_not_available', 400)
 
   // Without keys the trader finishes the estimate by hand; nothing is recorded or billed.
   if (!deps.extractor || (input.kind === 'audio' && (!deps.transcriber || !deps.storage))) {

@@ -28,11 +28,16 @@ grant execute on function pg_temp.expect(boolean, text), pg_temp.expect_error(te
 -- The active tariff is the placeholder, not approved.
 select pg_temp.expect((select version from private.active_tariff()) = 'v0-placeholder', 'placeholder is active');
 select pg_temp.expect(not (select approved from private.active_tariff()), 'placeholder is not approved');
+select pg_temp.expect((select audio_micros_per_second = 0 from private.active_tariff()), 'audio is not priced');
+
+-- The audio bucket takes no uploads while audio is off.
+select pg_temp.expect(not exists (select 1 from pg_policies where schemaname = 'storage'
+  and tablename = 'objects' and policyname = 'owner uploads their audio'), 'no audio upload policy');
 
 -- The charge rule.
 select pg_temp.expect(private.operation_charge(private.active_tariff(),
-  '{"audio_seconds": 120, "input_tokens": 1500, "output_tokens": 1000}') = 44600,
-  '2 minutes of audio and 2,500 tokens cost 44,600 micro-euro');
+  '{"audio_seconds": 120, "input_tokens": 10000, "output_tokens": 5000}') = 14000,
+  '15,000 tokens cost 14,000 micro-euro; audio seconds are not priced (audio is off)');
 select pg_temp.expect(private.operation_charge(private.active_tariff(),
   '{"input_tokens": 1000, "output_tokens": 300}') = 10000, 'a short text pass costs the minimum');
 insert into public.tariffs (version, audio_micros_per_second, input_micros_per_million_tokens,
@@ -95,14 +100,14 @@ select private.ledger_append('e0000000-0000-4000-8000-00000000000a', 'purchase',
   'e1000000-0000-4000-8000-000000000001');
 select pg_temp.expect(not (pg_temp.claim(4, 4) ->> 'free')::boolean, 'a paid operation with balance');
 select private.complete_ai_operation((select id from ops where n = 4),
-  '{"audio_seconds": 120, "input_tokens": 1500, "output_tokens": 1000}', '{"title": "t"}');
-select pg_temp.expect((select row(charge_state, billable_micros)::text from pg_temp.usage(4)) = '(unbilled,44600)',
+  '{"input_tokens": 10000, "output_tokens": 5000}', '{"title": "t"}');
+select pg_temp.expect((select row(charge_state, billable_micros)::text from pg_temp.usage(4)) = '(unbilled,14000)',
   'a paid operation accrues as unbilled');
 -- A retry of the finished operation replays; nothing is charged again.
 select pg_temp.expect((pg_temp.claim(4, 4) ->> 'outcome') = 'replay', 'replay');
 select private.complete_ai_operation((select id from ops where n = 4), '{"audio_seconds": 999}', '{}');
-select pg_temp.expect((pg_temp.usage(4)).billable_micros = 44600, 'a completed operation is not re-priced');
-select pg_temp.expect(private.unbilled_micros('e0000000-0000-4000-8000-00000000000a') = 44600, 'unbilled total');
+select pg_temp.expect((pg_temp.usage(4)).billable_micros = 14000, 'a completed operation is not re-priced');
+select pg_temp.expect(private.unbilled_micros('e0000000-0000-4000-8000-00000000000a') = 14000, 'unbilled total');
 -- An estimate keeps its footing: more work on a free estimate stays free.
 select pg_temp.expect((pg_temp.claim(1, 5) ->> 'free')::boolean, 'a free estimate stays free');
 
@@ -117,7 +122,7 @@ delete from public.ai_usage where error_code = 'test-fill';
 insert into public.ai_usage (operation_id, owner_id, estimate_id, input_kind, status, free,
   billable_micros, charge_state, completed_at, created_at)
 values (gen_random_uuid(), 'e0000000-0000-4000-8000-00000000000a', null, 'audio', 'succeeded', false,
-  1960000, 'settled', now() - interval '3 hours', now() - interval '3 hours');
+  1990000, 'settled', now() - interval '3 hours', now() - interval '3 hours');
 select pg_temp.expect((pg_temp.claim(5, 7) ->> 'reason') = 'daily', 'two euro a day');
 
 -- Who may read tariffs.
