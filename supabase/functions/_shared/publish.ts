@@ -119,6 +119,8 @@ export async function handlePublish(
     channel: req.channel,
   })
   if (result.outcome === 'not_found') return fail('not_found', 404)
+  // 50 new estimates a day per account (revisions do not count).
+  if (result.outcome === 'rate_limited') return fail('rate_limited', 429, { reason: result.reason })
   // The hold is taken in the same transaction as the version: nothing was published.
   if (result.outcome === 'insufficient_balance')
     return fail('insufficient_balance', 402, {

@@ -191,6 +191,13 @@ export const EstimateUsageSchema = z.looseObject({
   reservedMicros: micros,
   settledMicros: micros,
   operations: z.number().int(),
+  /** Round 5: the estimate's footing once sent: 'free', 'house' or 'paid' (open set). */
+  billing: z.string().nullable().optional(),
+  /**
+   * Round 5: 'not_sent', 'free', 'house', 'held' (€1 held, charged when the customer opens it),
+   * 'charged', or 'not_held' (sent, hold released by revoke or expiry). Open set.
+   */
+  charge: z.string().optional(),
 })
 
 export const CreditSummarySchema = z.looseObject({
@@ -202,6 +209,10 @@ export const CreditSummarySchema = z.looseObject({
   freeAllowanceApplies: z.boolean(),
   tariffVersion: z.string().nullable(),
   tariffApproved: z.boolean().nullable(),
+  /** Round 5: the price of one delivered estimate (1,000,000 = €1). */
+  pricePerEstimateMicros: micros.optional(),
+  /** Round 5: whole estimates the available balance covers (null when the price is 0). */
+  estimatesCovered: z.number().int().nullable().optional(),
   // `salesEnabled` (boolean, round 4) passes through this loose schema untyped: the app already
   // reads it as boolean | null (absent on an older server), so it is not declared here.
   /** One entry per estimate with processed usage, newest first. A malformed entry is dropped. */

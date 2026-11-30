@@ -266,7 +266,8 @@ select pg_temp.expect(
   'the estimate shows as expired');
 
 -- -------------------------------------------------------------------------------------------
--- AI operations: idempotency, the free allowance of 3 processed drafts, rate limits.
+-- AI operations: idempotency and rate limits. Since the flat price (20261130270000) readings
+-- need no balance and use no allowance; the allowance counts estimates sent (reserve.sql).
 -- -------------------------------------------------------------------------------------------
 create temp table b_estimates as
   select gen_random_uuid() as id, n from generate_series(1, 5) n;
@@ -278,8 +279,8 @@ create function pg_temp.claim(p_n integer, p_op uuid) returns jsonb language sql
 $$;
 
 insert into ids values ('op1', gen_random_uuid());
-select pg_temp.expect((pg_temp.claim(1, (select id from ids where name = 'op1')) ->> 'free_drafts_remaining') = '2',
-  'the first draft leaves 2 free');
+select pg_temp.expect((pg_temp.claim(1, (select id from ids where name = 'op1')) ->> 'outcome') = 'claimed',
+  'a reading is claimed');
 select pg_temp.expect((pg_temp.claim(1, (select id from ids where name = 'op1')) ->> 'outcome') = 'in_progress',
   'a concurrent retry of a pending operation waits');
 select private.complete_ai_operation((select id from ids where name = 'op1'),
@@ -289,22 +290,21 @@ select pg_temp.expect((pg_temp.claim(1, (select id from ids where name = 'op1'))
 select pg_temp.expect((select count(*) from public.ai_usage where operation_id = (select id from ids where name = 'op1')) = 1,
   'one usage row per operation');
 
--- A second operation on the same estimate does not use another free draft.
-select pg_temp.expect((pg_temp.claim(1, gen_random_uuid()) ->> 'free_drafts_remaining') = '2',
-  'reprocessing a draft is not another free draft');
+-- Readings use none of the free allowance (it counts estimates sent).
+select pg_temp.expect((pg_temp.claim(1, gen_random_uuid()) ->> 'free_drafts_remaining') = '3',
+  'reading does not touch the allowance');
 
 -- A failed operation does not count, and its retry reuses the row.
 insert into ids values ('op_fail', gen_random_uuid());
 select pg_temp.claim(2, (select id from ids where name = 'op_fail'));
 select private.fail_ai_operation((select id from ids where name = 'op_fail'), 'ai_failed', '{}');
-select pg_temp.expect((pg_temp.claim(3, gen_random_uuid()) ->> 'free_drafts_remaining') = '1',
-  'a failed draft gives its allowance back');
+select pg_temp.claim(3, gen_random_uuid());
 select pg_temp.expect((pg_temp.claim(2, (select id from ids where name = 'op_fail')) ->> 'outcome') = 'claimed',
   'a failed operation can be retried');
 select pg_temp.expect((select count(*) from public.ai_usage where operation_id = (select id from ids where name = 'op_fail')) = 1,
   'the retry reuses the usage row');
-select pg_temp.expect((pg_temp.claim(4, gen_random_uuid()) ->> 'outcome') = 'allowance_exhausted',
-  'a fourth processed draft needs a top-up');
+select pg_temp.expect((pg_temp.claim(4, gen_random_uuid()) ->> 'outcome') = 'claimed',
+  'a fourth estimate is read without any balance');
 
 -- Per-estimate cap: 3 live operations.
 select pg_temp.claim(1, gen_random_uuid());
