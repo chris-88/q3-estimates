@@ -16,6 +16,8 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
+    // The client needs a URL and key to start; tests stub every call it makes.
+    env: { VITE_SUPABASE_URL: 'http://127.0.0.1:54321', VITE_SUPABASE_ANON_KEY: 'test-anon-key' },
     include: ['src/**/*.test.{ts,tsx}'],
     coverage: {
       provider: 'v8',
