@@ -98,7 +98,7 @@ select pg_temp.expect((private.claim_ai_operation('d4000000-0000-4000-8000-00000
 select private.complete_ai_operation('d6000000-0000-4000-8000-000000000001', '{"input_tokens": 50000, "output_tokens": 20000}', '{}');
 select pg_temp.expect((select row(free, free_reason, charge_state)::text from public.ai_usage
   where operation_id = 'd6000000-0000-4000-8000-000000000001') = '(t,house,free)', 'recorded, free, reason house');
-select pg_temp.expect((select billable_micros > 0 from public.ai_usage where operation_id = 'd6000000-0000-4000-8000-000000000001'),
+select pg_temp.expect((select actual_cost_micros > 0 from public.ai_usage where operation_id = 'd6000000-0000-4000-8000-000000000001'),
   'its cost is still visible');
 select pg_temp.expect(private.free_drafts_remaining('d4000000-0000-4000-8000-0000000000aa') = 3, 'no free-allowance counting');
 

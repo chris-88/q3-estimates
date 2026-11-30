@@ -47,18 +47,15 @@ check() {
   if [[ "$2" == "$3" ]]; then echo "ok    $1"; else echo "FAIL  $1: got '$2', want '$3'"; fail=1; fi
 }
 
-# Fixture: €10 of credit, two estimates each with €6 of unbilled usage.
+# Fixture: €1.50 of credit, no free allowance left, two estimates (€1 each when sent).
 "${PSQL[@]}" >/dev/null <<SQL
 insert into auth.users (id, email, aud, role)
 values ('$OWNER', 'race-$OWNER@example.com', 'authenticated', 'authenticated');
 insert into public.orders (id, owner_id, product, price_cents, credit_micros)
 values ('$OWNER', '$OWNER', 'founding_pack', 1000, 10000000);
-select private.ledger_append('$OWNER', 'purchase', 10000000, 'purchase:race:$OWNER', '$OWNER');
+select private.ledger_append('$OWNER', 'purchase', 1500000, 'purchase:race:$OWNER', '$OWNER');
+insert into public.usage_accounts (owner_id, free_draft_limit) values ('$OWNER', 0);
 insert into public.estimates (id, owner_id) values ('$A', '$OWNER'), ('$B', '$OWNER');
-insert into public.ai_usage (operation_id, owner_id, estimate_id, input_kind, status, free,
-  billable_micros, charge_state, completed_at)
-values (gen_random_uuid(), '$OWNER', '$A', 'text', 'succeeded', false, 6000000, 'unbilled', now() - interval '2 days'),
-       (gen_random_uuid(), '$OWNER', '$B', 'text', 'succeeded', false, 6000000, 'unbilled', now() - interval '2 days');
 SQL
 
 publish() {
@@ -76,7 +73,7 @@ outcomes="$(sort "$out/a" "$out/b" | tr '\n' ' ')"
 rm -rf "$out"
 check "two publishes, one balance" "$outcomes" "insufficient_balance published "
 check "available stays non-negative" \
-  "$("${PSQL[@]}" -c "select available_micros >= 0 and reserved_micros = 6000000 from private.account_balance('$OWNER')")" "t"
+  "$("${PSQL[@]}" -c "select available_micros >= 0 and reserved_micros = 1000000 from private.account_balance('$OWNER')")" "t"
 
 # 2. Views race on the published estimate's link.
 WINNER="$("${PSQL[@]}" -c "select estimate_id from public.reservations where owner_id = '$OWNER' and status = 'reserved'")"
@@ -93,7 +90,7 @@ check "three concurrent views settle once" \
 check "the view count saw all three" \
   "$("${PSQL[@]}" -c "select view_count from public.share_links where estimate_id = '$WINNER'")" "3"
 check "balance after settlement" \
-  "$("${PSQL[@]}" -c "select row(balance_micros, reserved_micros)::text from private.account_balance('$OWNER')")" "(4000000,0)"
+  "$("${PSQL[@]}" -c "select row(balance_micros, reserved_micros)::text from private.account_balance('$OWNER')")" "(500000,0)"
 
 # 3. One paid checkout session credited by two sessions at once (a webhook retry racing).
 if "${PSQL[@]}" -c "select to_regprocedure('private.credit_checkout(text,text,text,text,bigint,text,boolean)') is not null" | grep -q t; then

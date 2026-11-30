@@ -106,6 +106,14 @@ describe('function contracts', () => {
       ],
     })
     expect(s.estimates).toHaveLength(1)
+    const flat = CreditSummarySchema.parse({
+      ...s,
+      pricePerEstimateMicros: 1_000_000,
+      estimatesCovered: 19,
+      estimates: [{ ...s.estimates[0], billing: 'paid', charge: 'some_future_state' }],
+    })
+    expect(flat.estimatesCovered).toBe(19)
+    expect(flat.estimates[0]?.charge).toBe('some_future_state')
     // salesEnabled passes through untouched for the app to read.
     expect(CreditSummarySchema.parse({ ...s, salesEnabled: true })).toHaveProperty(
       'salesEnabled',

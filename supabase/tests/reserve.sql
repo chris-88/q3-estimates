@@ -1,6 +1,8 @@
--- Reserve at publish, settle once on the first view, release on revoke, expiry or a revision.
--- Single-session behaviour; concurrency is in race.sh. Rolled back; the test trader is
--- @example.com.
+-- €1 per delivered estimate: the first 3 estimates sent are free; after that each estimate holds
+-- €1 at publish, settles once on the first view, releases on revoke or expiry unviewed, and is
+-- never charged twice (revisions after the charge are free; a revision before any view carries
+-- one hold forward). Readings cost nothing. Single-session behaviour; concurrency is in race.sh.
+-- Rolled back; the test traders are @example.com.
 begin;
 
 create function pg_temp.expect(p_ok boolean, p_what text) returns void
@@ -12,46 +14,37 @@ begin
 end;
 $$;
 
--- The owner, three free drafts already used, €10 bought and €10 bonus.
 insert into auth.users (id, email, aud, role)
-values ('f0000000-0000-4000-8000-00000000000a', 'reserve@example.com', 'authenticated', 'authenticated');
+values ('f0000000-0000-4000-8000-00000000000a', 'flat@example.com', 'authenticated', 'authenticated'),
+       ('f0000000-0000-4000-8000-00000000000b', 'flat-house@example.com', 'authenticated', 'authenticated');
 insert into public.orders (id, owner_id, product, price_cents, credit_micros)
 values ('f1000000-0000-4000-8000-000000000001', 'f0000000-0000-4000-8000-00000000000a', 'founding_pack', 1000, 10000000);
-select private.ledger_append('f0000000-0000-4000-8000-00000000000a', 'purchase', 10000000, 'purchase:r',
-  'f1000000-0000-4000-8000-000000000001');
-select private.ledger_append('f0000000-0000-4000-8000-00000000000a', 'bonus', 10000000, 'bonus:r');
 
 create temp table est (name text primary key, id uuid default gen_random_uuid());
-insert into est (name) values ('free'), ('paid'), ('big'), ('revoked'), ('expired'), ('revised');
+insert into est (name) values ('f1'), ('f2'), ('f3'), ('read'), ('hand'), ('poor'), ('revoked'), ('expired'), ('revised');
 insert into public.estimates (id, owner_id) select id, 'f0000000-0000-4000-8000-00000000000a' from est;
 create function pg_temp.e(p text) returns uuid language sql as $$ select id from est where name = p $$;
 
--- Usage: a free operation on 'free', paid ones elsewhere (as complete_ai_operation leaves them).
-create function pg_temp.usage(p_est text, p_micros bigint, p_free boolean) returns void language sql as $$
-  insert into public.ai_usage (operation_id, owner_id, estimate_id, input_kind, status, free,
-    billable_micros, charge_state, tariff_version, completed_at)
-  values (gen_random_uuid(), 'f0000000-0000-4000-8000-00000000000a', pg_temp.e(p_est), 'text',
-    'succeeded', p_free, p_micros, case when p_free then 'free' else 'unbilled' end,
-    'v0-placeholder', now() - interval '2 days')
-$$;
-select pg_temp.usage('free', 10000, true);
-select pg_temp.usage('paid', 44600, false);
-select pg_temp.usage('big', 25000000, false);
-select pg_temp.usage('revoked', 20000, false);
-select pg_temp.usage('expired', 30000, false);
-select pg_temp.usage('revised', 15000, false);
-
-create function pg_temp.publish(p_est text, p_token text, p_key uuid default gen_random_uuid())
+create function pg_temp.publish(p_est text, p_token text, p_key uuid default gen_random_uuid(),
+  p_owner uuid default 'f0000000-0000-4000-8000-00000000000a')
 returns jsonb language sql as $$
-  select private.publish_estimate('f0000000-0000-4000-8000-00000000000a', pg_temp.e(p_est), p_key,
+  select private.publish_estimate(p_owner, pg_temp.e(p_est), p_key,
     encode(sha256(p_token::bytea), 'hex'), 'margin-v1', '{}', '{}', 1, 1, 1, '{}', null, 'share')
+$$;
+create function pg_temp.held(p_est text, p_token text) returns bigint language sql as $$
+  select (pg_temp.publish(p_est, p_token) ->> 'reserved_micros')::bigint
+$$;
+create function pg_temp.view(p_token text) returns void language plpgsql as $$
+begin
+  perform private.record_view(encode(sha256(p_token::bytea), 'hex'));
+end;
 $$;
 create function pg_temp.bal() returns text language sql as $$
   select row(balance_micros, reserved_micros, available_micros)::text
   from private.account_balance('f0000000-0000-4000-8000-00000000000a')
 $$;
-create function pg_temp.state(p_est text) returns text language sql as $$
-  select state from public.estimates where id = pg_temp.e(p_est)
+create function pg_temp.billing(p_est text) returns text language sql as $$
+  select billing from public.estimates where id = pg_temp.e(p_est)
 $$;
 create function pg_temp.consistent() returns boolean language sql as $$
   select (select reserved_micros from private.account_balance('f0000000-0000-4000-8000-00000000000a'))
@@ -59,80 +52,103 @@ create function pg_temp.consistent() returns boolean language sql as $$
        where owner_id = 'f0000000-0000-4000-8000-00000000000a' and status = 'reserved')
 $$;
 
--- Free usage is never held or charged.
-select pg_temp.expect((pg_temp.publish('free', 't-free') ->> 'reserved_micros')::bigint = 0, 'free: nothing held');
-select pg_temp.expect(pg_temp.state('free') = 'published', 'free: published, not reserved');
-select private.record_view(encode(sha256('t-free'::bytea), 'hex'));
-select pg_temp.expect(pg_temp.bal() = '(20000000,0,20000000)', 'free: the view charges nothing');
-select pg_temp.expect(pg_temp.state('free') = 'evidenced', 'free: evidenced');
+-- No balance yet: the first three estimates sent are free and need none.
+select pg_temp.expect(pg_temp.held('f1', 't-f1') = 0 and pg_temp.held('f2', 't-f2') = 0 and pg_temp.held('f3', 't-f3') = 0, 'three free sends');
+select pg_temp.expect(pg_temp.billing('f1') = 'free' and pg_temp.billing('f3') = 'free', 'marked free');
+select pg_temp.expect(private.free_drafts_remaining('f0000000-0000-4000-8000-00000000000a') = 0, 'allowance used by sends');
+select pg_temp.view('t-f1');
+select pg_temp.expect(pg_temp.bal() = '(0,0,0)', 'a free estimate is never charged');
 
--- Paid usage is held at publish (not debited), and a retry keeps one hold.
+-- The fourth: €1 needed, none available. Nothing is written.
+create temp table before as select (select count(*) from public.estimate_versions) as versions,
+  (select count(*) from public.credit_ledger) as ledger;
+create temp table poor as select pg_temp.publish('poor', 't-poor') as r;
+select pg_temp.expect((select r ->> 'outcome' from poor) = 'insufficient_balance', 'insufficient');
+select pg_temp.expect((select row(r ->> 'required_micros', r ->> 'shortfall_micros')::text from poor) = '(1000000,1000000)', 'shortfall €1');
+select pg_temp.expect((select count(*) from public.estimate_versions) = (select versions from before)
+  and (select count(*) from public.credit_ledger) = (select ledger from before), 'nothing written');
+select pg_temp.expect(pg_temp.billing('poor') is null, 'footing not decided until it sends');
+
+-- €10 bought.
+select private.ledger_append('f0000000-0000-4000-8000-00000000000a', 'purchase', 10000000, 'purchase:flat',
+  'f1000000-0000-4000-8000-000000000001');
+
+-- A read estimate: readings are not charged; the send holds exactly €1.
+select private.claim_ai_operation('f0000000-0000-4000-8000-00000000000a', pg_temp.e('read'),
+  'f2000000-0000-4000-8000-000000000001', 'text', null);
+select private.complete_ai_operation('f2000000-0000-4000-8000-000000000001',
+  '{"input_tokens": 50000, "output_tokens": 20000}', '{}');
+select pg_temp.expect((select row(billable_micros, charge_state, tariff_version)::text from public.ai_usage
+  where operation_id = 'f2000000-0000-4000-8000-000000000001') = '(0,none,v1-flat-eur1)', 'a reading costs the trader nothing');
+select pg_temp.expect((select actual_cost_micros > 0 from public.ai_usage
+  where operation_id = 'f2000000-0000-4000-8000-000000000001'), 'our cost is still recorded');
+select pg_temp.expect(pg_temp.held('read', 't-read') = 1000000, 'the fourth sent estimate holds exactly 1,000,000');
+select pg_temp.expect(pg_temp.billing('read') = 'paid', 'marked paid');
+select pg_temp.expect(pg_temp.bal() = '(10000000,1000000,9000000)', 'held, not debited');
+
+-- A hand-written estimate with no reading is charged the same.
+select pg_temp.expect(pg_temp.held('hand', 't-hand') = 1000000, 'hand-written: €1 too');
+
+-- Settle once: two views, one settlement.
+select pg_temp.view('t-read');
+select pg_temp.view('t-read');
+select pg_temp.expect((select count(*) from public.credit_ledger where owner_id = 'f0000000-0000-4000-8000-00000000000a'
+  and event_type = 'settle') = 1, 'settled once');
+select pg_temp.expect(pg_temp.bal() = '(9000000,1000000,8000000)', 'charged €1; the hand-written one still held');
+
+-- A revision after the charge is free; so is a re-send.
+select pg_temp.expect(pg_temp.held('read', 't-read-v2') = 0, 'revision after the charge: no hold');
+select pg_temp.view('t-read-v2');
+select pg_temp.expect((select count(*) from public.credit_ledger where owner_id = 'f0000000-0000-4000-8000-00000000000a'
+  and event_type = 'settle') = 1, 'and no second charge on its view');
+
+-- A revision before any view carries one hold forward.
+select pg_temp.held('revised', 't-rev1');
+select pg_temp.expect(pg_temp.held('revised', 't-rev2') = 1000000, 'the revision holds');
+select pg_temp.expect((select count(*) from public.reservations where estimate_id = pg_temp.e('revised') and status = 'reserved') = 1, 'one live hold');
+select pg_temp.view('t-rev2');
+select pg_temp.expect((select sum(amount_micros) from public.reservations where estimate_id = pg_temp.e('revised') and status = 'settled') = 1000000, '€1 for the estimate, once');
+
+-- Retry with the same key keeps one hold.
 create temp table k as select gen_random_uuid() as key;
-select pg_temp.expect((pg_temp.publish('paid', 't-paid', (select key from k)) ->> 'reserved_micros')::bigint = 44600, 'paid: held');
-select pg_temp.expect((pg_temp.publish('paid', 't-paid-2', (select key from k)) ->> 'reserved_micros')::bigint = 44600, 'retry keeps the hold');
-select pg_temp.expect((select count(*) from public.reservations where estimate_id = pg_temp.e('paid')) = 1, 'one hold');
-select pg_temp.expect(pg_temp.bal() = '(20000000,44600,19955400)', 'held, not debited');
-select pg_temp.expect(pg_temp.state('paid') = 'reserved', 'paid: reserved');
-select pg_temp.expect(pg_temp.consistent(), 'holds match the ledger');
-
--- Insufficient balance: typed, with the shortfall, and nothing changes.
-create temp table before as select (select count(*) from public.credit_ledger) as ledger,
-  (select count(*) from public.estimate_versions) as versions;
-create temp table big as select pg_temp.publish('big', 't-big') as r;
-select pg_temp.expect((select r ->> 'outcome' from big) = 'insufficient_balance', 'big: refused');
-select pg_temp.expect((select (r ->> 'shortfall_micros')::bigint from big) = 25000000 - 19955400, 'big: shortfall');
-select pg_temp.expect((select count(*) from public.credit_ledger) = (select ledger from before)
-  and (select count(*) from public.estimate_versions) = (select versions from before), 'big: nothing written');
-select pg_temp.expect(pg_temp.state('big') = 'draft', 'big: still a draft');
-
--- Settle once: the first view settles; the replayed link and a second view do not.
-select private.record_view(encode(sha256('t-paid-2'::bytea), 'hex'));
-select private.record_view(encode(sha256('t-paid-2'::bytea), 'hex'));
-select private.record_view(encode(sha256('t-paid'::bytea), 'hex'));
-select pg_temp.expect((select count(*) from public.credit_ledger where event_type = 'settle'
-  and owner_id = 'f0000000-0000-4000-8000-00000000000a') = 1, 'settled once');
-select pg_temp.expect(pg_temp.bal() = '(19955400,0,19955400)', 'the view debits the held amount');
-select pg_temp.expect(pg_temp.state('paid') = 'settled', 'paid: settled');
-select pg_temp.expect((select bool_and(charge_state = 'settled') from public.ai_usage where estimate_id = pg_temp.e('paid')), 'usage settled');
-
--- A revision of a settled estimate does not charge the same usage again; new usage only.
-select pg_temp.expect((pg_temp.publish('paid', 't-paid-v2') ->> 'reserved_micros')::bigint = 0, 'revision: nothing new');
-select pg_temp.usage('paid', 10000, false);
-select pg_temp.expect((pg_temp.publish('paid', 't-paid-v3') ->> 'reserved_micros')::bigint = 10000, 'revision: new usage only');
-select private.record_view(encode(sha256('t-paid-v3'::bytea), 'hex'));
-select pg_temp.expect(pg_temp.bal() = '(19945400,0,19945400)', 'paid twice in total, once per usage');
-
--- Revoke an unviewed link: released, and a re-share holds again.
-select pg_temp.publish('revoked', 't-rev');
+select pg_temp.publish('revoked', 't-rk', (select key from k));
+select pg_temp.publish('revoked', 't-rk2', (select key from k));
+select pg_temp.expect((select count(*) from public.reservations where estimate_id = pg_temp.e('revoked')) = 1, 'retry: one hold');
+-- Revoke unviewed: released; re-share holds again.
 select private.revoke_estimate('f0000000-0000-4000-8000-00000000000a', pg_temp.e('revoked'));
-select pg_temp.expect(pg_temp.bal() = '(19945400,0,19945400)', 'revoke releases');
-select pg_temp.expect(pg_temp.state('revoked') = 'revoked', 'revoked');
-select pg_temp.expect((select bool_and(charge_state = 'unbilled') from public.ai_usage where estimate_id = pg_temp.e('revoked')), 'usage unbilled again');
-select pg_temp.expect((pg_temp.publish('revoked', 't-rev-2') ->> 'reserved_micros')::bigint = 20000, 're-share holds again');
+select pg_temp.expect((select status from public.reservations where estimate_id = pg_temp.e('revoked')) = 'released', 'revoke releases');
+select pg_temp.expect(pg_temp.held('revoked', 't-rk3') = 1000000, 're-share holds again');
 
--- Expiry of an unviewed link releases; re-sharing after expiry is a new hold.
-select pg_temp.publish('expired', 't-exp');
+-- Expiry unviewed: released; re-share after expiry holds again.
+select pg_temp.held('expired', 't-exp');
 update public.share_links set expires_at = now() - interval '1 minute' where estimate_id = pg_temp.e('expired');
 select private.run_maintenance();
-select pg_temp.expect(pg_temp.state('expired') = 'expired', 'expired');
 select pg_temp.expect((select status from public.reservations where estimate_id = pg_temp.e('expired')) = 'released', 'expiry releases');
-select pg_temp.expect(private.record_view(encode(sha256('t-exp'::bytea), 'hex')) is null, 'an expired link settles nothing');
-select pg_temp.expect((pg_temp.publish('expired', 't-exp-2') ->> 'reserved_micros')::bigint = 30000, 're-share after expiry holds anew');
+select pg_temp.expect(pg_temp.held('expired', 't-exp2') = 1000000, 're-share after expiry holds again');
 
--- A revision before any view releases the earlier hold: the usage is held once.
-select pg_temp.publish('revised', 't-v1');
-select pg_temp.publish('revised', 't-v2');
-select pg_temp.expect((select count(*) from public.reservations where estimate_id = pg_temp.e('revised') and status = 'reserved') = 1, 'one live hold');
-select pg_temp.expect((select release_reason from public.reservations where estimate_id = pg_temp.e('revised') and status = 'released') = 'superseded', 'superseded');
-select pg_temp.expect(private.record_view(encode(sha256('t-v1'::bytea), 'hex')) is null, 'the old link is withdrawn');
+select pg_temp.expect(pg_temp.consistent(), 'holds match the ledger');
+-- Charged: read 1, revised 1. Held: hand, revoked, expired.
+select pg_temp.expect(pg_temp.bal() = '(8000000,3000000,5000000)', 'final balance');
 
--- Revoke after a view keeps the charge.
-select private.revoke_estimate('f0000000-0000-4000-8000-00000000000a', pg_temp.e('paid'));
-select pg_temp.expect((select count(*) from public.credit_ledger where event_type = 'release'
-  and reservation_id in (select id from public.reservations where estimate_id = pg_temp.e('paid'))) = 0,
-  'a settled hold is never released');
+-- House members: no footing in the allowance, never held.
+select private.record_house_check('f0000000-0000-4000-8000-00000000000b', true, 'Q3 Interiors', null, null);
+insert into est (name) values ('house');
+insert into public.estimates (id, owner_id) values (pg_temp.e('house'), 'f0000000-0000-4000-8000-00000000000b');
+select pg_temp.expect((pg_temp.publish('house', 't-house', gen_random_uuid(), 'f0000000-0000-4000-8000-00000000000b') ->> 'reserved_micros')::bigint = 0, 'house: no hold');
+select pg_temp.expect(pg_temp.billing('house') = 'house', 'house footing');
+select pg_temp.expect(private.free_drafts_remaining('f0000000-0000-4000-8000-00000000000b') = 3, 'house sends use no allowance');
 
-select pg_temp.expect(pg_temp.consistent(), 'holds match the ledger at the end');
-select pg_temp.expect(pg_temp.bal() = '(19945400,65000,19880400)', 'final balance: revoked 20,000 + expired 30,000 + revised 15,000 held');
+-- The daily send cap: 50 new estimates in 24 hours.
+insert into public.estimates (id, owner_id, billing)
+select gen_random_uuid(), 'f0000000-0000-4000-8000-00000000000a', 'paid' from generate_series(1, 47);
+insert into public.estimate_versions (estimate_id, owner_id, version_number, publish_key, formula_version,
+  price_input, quote, lower_cents, central_cents, upper_cents, snapshot)
+select id, owner_id, 1, gen_random_uuid(), 'margin-v1', '{}', '{}', 1, 1, 1, '{}'
+from public.estimates where owner_id = 'f0000000-0000-4000-8000-00000000000a' and current_version_id is null and billing = 'paid'
+  and id not in (select id from est);
+insert into est (name) values ('capped');
+insert into public.estimates (id, owner_id) values (pg_temp.e('capped'), 'f0000000-0000-4000-8000-00000000000a');
+select pg_temp.expect((pg_temp.publish('capped', 't-cap') ->> 'reason') = 'daily_sends', '50 new estimates a day');
+select pg_temp.expect(pg_temp.held('read', 't-read-v3') = 0, 'revisions are not capped');
 
 rollback;

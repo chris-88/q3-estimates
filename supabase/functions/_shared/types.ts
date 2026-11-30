@@ -89,6 +89,7 @@ export type PublishOutcome =
       shortfallMicros: number
     }
   | { outcome: 'not_found' }
+  | { outcome: 'rate_limited'; reason: string }
 
 export type ResolvedLink = { snapshot: unknown; logoPath: string | null; linkId?: string }
 

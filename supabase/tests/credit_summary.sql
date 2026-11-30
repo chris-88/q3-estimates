@@ -50,13 +50,16 @@ reset role;
 
 select pg_temp.expect((select summary ->> 'balanceMicros' from s where who = 'a') = '10000000', 'A balance');
 select pg_temp.expect((select summary ->> 'availableMicros' from s where who = 'a') = '10000000', 'A available');
-select pg_temp.expect((select summary ->> 'freeDraftsRemaining' from s where who = 'a') = '2', 'A has 2 free drafts left');
+select pg_temp.expect((select summary ->> 'freeDraftsRemaining' from s where who = 'a') = '3', 'A has sent nothing: 3 free estimates left');
+select pg_temp.expect((select summary ->> 'pricePerEstimateMicros' from s where who = 'a') = '1000000', '€1 per estimate');
+select pg_temp.expect((select summary ->> 'estimatesCovered' from s where who = 'a') = '10', '€10 covers 10 estimates');
+select pg_temp.expect((select summary -> 'estimates' -> 0 ->> 'charge' from s where who = 'a') = 'not_sent', 'not sent yet');
 select pg_temp.expect((select (summary ->> 'freeAllowanceApplies')::boolean from s where who = 'a'), 'A free allowance applies');
 select pg_temp.expect((select summary -> 'estimates' -> 0 ->> 'usageMicros' from s where who = 'a') = '10000', 'A usage for the estimate');
 select pg_temp.expect((select summary -> 'estimates' -> 0 ->> 'operations' from s where who = 'a') = '1', 'failed operations not counted');
 select pg_temp.expect((select summary ->> 'balanceMicros' from s where who = 'b') = '0', 'B sees only her own (zero)');
 select pg_temp.expect((select jsonb_array_length(summary -> 'estimates') from s where who = 'b') = 0, 'B sees no estimates of A');
-select pg_temp.expect((select summary ->> 'tariffVersion' from s where who = 'b') = 'v0-placeholder', 'tariff version');
+select pg_temp.expect((select summary ->> 'tariffVersion' from s where who = 'b') = 'v1-flat-eur1', 'tariff version');
 select pg_temp.expect((select summary ? 'salesEnabled' from s where who = 'a'), 'salesEnabled is reported');
 
 -- salesEnabled follows what the functions last reported, and goes false when that is stale.

@@ -147,6 +147,15 @@ Deno.test('single-price mode publishes without a breakdown', async () => {
   assertEquals(db.published[0]?.centralCents, 400_000)
 })
 
+Deno.test('the daily send cap is a 429 with its reason', async () => {
+  const db = setup()
+  db.publishOverride = { outcome: 'rate_limited', reason: 'daily_sends' }
+  assertEquals(await handlePublish(OWNER, request(), deps(db)), {
+    status: 429,
+    body: { reason: 'daily_sends', error: 'rate_limited' },
+  })
+})
+
 Deno.test('another trader cannot publish, and a short balance is a typed 402', async () => {
   const db = setup()
   assertEquals((await handlePublish(OTHER, request(), deps(db))).status, 404)

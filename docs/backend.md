@@ -150,23 +150,23 @@ Errors are `{ error: code, ...detail }` with a non-2xx status (`ErrorBodySchema`
 including codes added later). `supabase.functions.invoke` puts non-2xx answers in `error`; read
 the body from `error.context` (a `Response`).
 
-| Status | `error`                | Meaning                                                                  |
-| ------ | ---------------------- | ------------------------------------------------------------------------ |
-| 400    | `bad_request`          | body failed its schema (or an audio path outside your folder)            |
-| 400    | `audio_not_available`  | (round 2) process: audio is switched off; send text                      |
-| 401    | `unauthorized`         | trader functions: no signed-in user                                      |
-| 402    | `allowance_exhausted`  | process: free drafts used and the available balance is short; top up     |
-| 402    | `insufficient_balance` | (round 2) publish: see `InsufficientBalanceSchema`; nothing published    |
-| 403    | `forbidden_origin`     | browser origin not allowed                                               |
-| 404    | `not_found`            | not your estimate (or no such estimate)                                  |
-| 405    | `method_not_allowed`   | not POST                                                                 |
-| 409    | `conflict`             | the same `operationId` is still running; retry shortly                   |
-| 409    | `price_changed`        | publish: the server's range differs; body has `lowerCents`, `upperCents` |
-| 413    | `too_large`            | body over the function's limit                                           |
-| 422    | `not_publishable`      | publish: body has `missing` (see `canPublish`)                           |
-| 429    | `rate_limited`         | too many calls; (round 2) process adds `reason`: `hourly` or `daily`     |
-| 502    | `ai_failed`            | provider or validation failure; body has `reason`; nothing billable      |
-| 500    | `server_error`         | unexpected; logged by code only                                          |
+| Status | `error`                | Meaning                                                                                   |
+| ------ | ---------------------- | ----------------------------------------------------------------------------------------- |
+| 400    | `bad_request`          | body failed its schema (or an audio path outside your folder)                             |
+| 400    | `audio_not_available`  | (round 2) process: audio is switched off; send text                                       |
+| 401    | `unauthorized`         | trader functions: no signed-in user                                                       |
+| 402    | `allowance_exhausted`  | not returned since round 5 (reading needs no balance); kept for older readers             |
+| 402    | `insufficient_balance` | (round 2) publish: see `InsufficientBalanceSchema`; nothing published                     |
+| 403    | `forbidden_origin`     | browser origin not allowed                                                                |
+| 404    | `not_found`            | not your estimate (or no such estimate)                                                   |
+| 405    | `method_not_allowed`   | not POST                                                                                  |
+| 409    | `conflict`             | the same `operationId` is still running; retry shortly                                    |
+| 409    | `price_changed`        | publish: the server's range differs; body has `lowerCents`, `upperCents`                  |
+| 413    | `too_large`            | body over the function's limit                                                            |
+| 422    | `not_publishable`      | publish: body has `missing` (see `canPublish`)                                            |
+| 429    | `rate_limited`         | too many calls; `reason`: `hourly` or `daily` (process), `daily_sends` (publish, round 5) |
+| 502    | `ai_failed`            | provider or validation failure; body has `reason`; nothing billable                       |
+| 500    | `server_error`         | unexpected; logged by code only                                                           |
 
 ### `process` (signed in)
 
@@ -187,7 +187,7 @@ Response `ProcessResponseSchema` (200):
   `statedTotalCents`, each null unless the notes state it) and private `reviewFlags`. Merge them
   into the draft for review; never write `figures` into the price without the trader confirming.
 
-Limits: see "Credits" (free allowance, per-estimate, hourly and daily caps).
+Limits: see "Credits" (reading caps; reading needs no balance since round 5).
 
 ### `publish` (signed in)
 
@@ -198,10 +198,11 @@ estimate and business, runs `canPublish` again, prices with `calculatePrice`, an
 `409 price_changed` if the range differs (show the server's figures and ask again).
 
 Response `PublishResponseSchema`: `{ status: 'published', versionId, versionNumber, url, expiresAt }`
-plus (round 2) `reservedMicros`: the usage now held for this version (0 when free). If the
-available balance does not cover the estimate's usage the answer is `402 insufficient_balance`
-with `requiredMicros`, `availableMicros`, `shortfallMicros`, and nothing is published: offer
-top-up.
+plus (round 2) `reservedMicros`: the amount now held for this version: 1,000,000 (€1) for a
+paid estimate not yet charged, else 0 (free, house, or already charged). If the available balance
+is under €1 the answer is `402 insufficient_balance` with `requiredMicros`, `availableMicros`,
+`shortfallMicros`, and nothing is published: offer top-up. More than 50 new estimates in 24
+hours answers `429 rate_limited` with `reason: 'daily_sends'`.
 `url` is `https://est.q3interiors.ie/#/e/<token>`, shown once: only the token's SHA-256 is
 stored, so it cannot be shown again. A retry with the same `idempotencyKey` re-issues the link of
 that version (the unseen first link stops working). Then call `mark_estimate_shared` once the
@@ -317,64 +318,67 @@ The stack already provides `SUPABASE_URL`, `SUPABASE_PUBLIC_URL`, `SUPABASE_ANON
 - Account deletion is blocked by the immutable versions until a privileged deletion procedure
   exists (it sets `q3e.allow_version_delete` for its own transaction).
 
-## Credits (round 2)
+## Credits (round 2, repriced in round 5)
 
 Everything is in **micro-euro** (1 EUR = 1,000,000). Show amounts with `formatMicros` (rounded
 half-up to the cent, for display only); never do arithmetic on the rounded figure.
 
-### The model
+### The model (round 5: €1 per delivered estimate)
 
-- **Ledger** (`credit_ledger`, append-only, never updated or deleted): `purchase`, `bonus`,
-  `reserve`, `release`, `settle`, `adjustment`, each once per idempotency key. balance = purchase
-  - bonus + adjustment − settle; reserved = reserve − release − settle; available = balance −
-    reserved. Neither reserved nor available can go below zero.
+- **Price**: €1.00 per delivered estimate, charged once, when the customer first taps "View
+  estimate" (owner's decision, 2026-11-30; tariff `v1-flat-eur1`, approved). One charge per
+  estimate, not per version: revisions and re-sends of an estimate already charged are free.
+- **Readings cost nothing**: reading notes needs no balance and is never charged to the trader.
+  `ai_usage` still records tokens and our actual cost; `billable_micros` is 0.
+- **Free allowance**: the first 3 estimates **sent** per account are free (whether or not the AI
+  read them). The footing is decided at an estimate's first publish and kept for good
+  (`estimates.billing`: `free`, `paid` or `house`). Estimates already sent before round 5 were
+  marked free in the order they were sent, so no account lost or doubled its allowance.
+- **Hold, settle, release**: publishing a paid estimate not yet charged holds €1 (not a debit);
+  `402 insufficient_balance` when the available balance is under €1 (nothing is published). A
+  revision before any view releases the earlier hold and holds again (one hold carried forward).
+  The first view settles it, once. Revoke or expiry of an unviewed link releases it; re-sending
+  holds again. No debit for drafts, readings, previews, share initiation or unviewed links.
 - **Founding pack**: €10.00 paid buys €10 of credit; the first paid purchase on an account adds a
-  €10 bonus, once ever. Credit arrives only from the verified Stripe webhook, never from the
-  checkout redirect.
-- **Usage**: each successful AI operation is priced under the active tariff (`tariffs`, versioned,
-  rates frozen): charge = max(ceil(input tokens × input rate + output tokens × output rate),
-  minimum), rounded up to the whole micro-euro once per operation. The active tariff is
-  `v0-placeholder`, **not approved**: €0.40 per million input tokens, €2.00 per million output
-  tokens, minimum €0.01 per operation (audio not priced). A typical text pass costs the €0.01
-  minimum. Failed operations, manual edits and retries of one operation are never charged.
-- **Free allowance**: the first 3 estimates processed are free (priced, recorded, never charged)
-  and keep that footing. After that, processing needs available balance of at least the usage
-  already accrued but not yet held plus €0.10 (the tariff's pre-processing cap); otherwise
-  `402 allowance_exhausted`.
-- **Reserve, settle, release**: `publish` holds the estimate's unbilled paid usage (not a debit).
-  The customer's first "View estimate" tap settles it, once. Revoke or expiry of an unviewed link
-  releases it; a revision releases the earlier unviewed hold and holds again, so the same usage is
-  never charged twice. No debit for drafts, previews, share initiation or unviewed links.
+  €10 bonus, once ever: 20 estimates. Credit arrives only from the verified Stripe webhook.
+- **House members** pay nothing and use no allowance.
+- **Ledger** (`credit_ledger`, append-only): `purchase`, `bonus`, `reserve`, `release`, `settle`,
+  `adjustment`, each once per idempotency key. balance = purchase + bonus + adjustment − settle;
+  reserved = reserve − release − settle; available = balance − reserved; neither below zero.
 
 ### Limits (disclose these to traders)
 
-| Limit                   | Value                                                   |
-| ----------------------- | ------------------------------------------------------- |
-| Free processed drafts   | 3 per account                                           |
-| Operations per estimate | 3 live (pending or succeeded)                           |
-| Operations per hour     | 10                                                      |
-| Operations per day      | 30 (rolling 24 hours)                                   |
-| Charged usage per day   | €2.00 (rolling 24 hours)                                |
-| Pre-processing cap      | available balance must cover €0.10 beyond accrued usage |
-| Checkout attempts       | 10 an hour                                              |
-| Link expiry             | 30 days unviewed, then the hold is released             |
+| Limit                    | Value                                         |
+| ------------------------ | --------------------------------------------- |
+| Free estimates           | the first 3 sent per account                  |
+| Price                    | €1.00 per delivered estimate, charged once    |
+| Readings per estimate    | 3 live (pending or succeeded)                 |
+| Readings per hour        | 10                                            |
+| Readings per day         | 30 (rolling 24 hours)                         |
+| New estimates sent a day | 50 (rolling 24 hours; revisions do not count) |
+| Checkout attempts        | 10 an hour                                    |
+| Link expiry              | 30 days unviewed, then the hold is released   |
 
 ### RPC `credit_summary() returns jsonb` (signed in)
 
 Parse with `CreditSummarySchema`: `{ balanceMicros, reservedMicros, availableMicros,
-freeDraftLimit, freeDraftsRemaining, freeAllowanceApplies, tariffVersion, tariffApproved, salesEnabled,
-estimates: [{ estimateId, free, usageMicros, unbilledMicros, reservedMicros, settledMicros,
-operations }] }`. `estimates` lists estimates with processed usage, newest first: use
-`usageMicros` for the small usage indicator (and `free` to say "free draft"). Only the signed-in
-trader's figures; anon cannot call it.
+freeDraftLimit, freeDraftsRemaining, freeAllowanceApplies, tariffVersion, tariffApproved,
+salesEnabled, pricePerEstimateMicros, estimatesCovered, estimates: [...] }`.
 
-`salesEnabled` (round 4): true only when the functions have the Stripe secret key, the webhook
-secret and `Q3E_SALES_ENABLED=true`. Hide "Add €10" when it is false or absent (an older server).
-The database cannot read the functions' environment, so the functions report it into
-`private.service_flags`: every 5 minutes (the pg_cron cleanup tick) and on every `checkout` and
-`stripe-webhook` call. A report older than 15 minutes reads as false. So after a change to the
-switch or the keys (and a functions restart), it can take up to 5 minutes to show.
-`CreditSummarySchema` passes it through untyped.
+- `freeDraftsRemaining`: free estimates left to **send** (round 5; was free readings).
+- `pricePerEstimateMicros` (round 5): 1,000,000. `estimatesCovered` (round 5): whole estimates
+  the available balance covers (null if the price were 0). Say "20 estimates", not euro sums.
+- `estimates` (round 5: every estimate, newest first, up to 200): `{ estimateId, free, billing,
+charge, reservedMicros, settledMicros, usageMicros, unbilledMicros, operations }`. `charge` is
+  `not_sent`, `free`, `house`, `held` (say "This estimate: €1.00, charged when your customer
+  opens it"), `charged`, or `not_held` (sent, hold released by revoke or expiry); treat anything
+  else as unknown. `reservedMicros` and `settledMicros` are the estimate's €1 held or charged;
+  `usageMicros` and `unbilledMicros` are 0 under the flat price.
+- `salesEnabled` (round 4): true only when the functions have the Stripe secret key, the webhook
+  secret and `Q3E_SALES_ENABLED=true`; hide "Add €10" when false or absent. The functions report
+  it into `private.service_flags` every 5 minutes (pg_cron) and on every `checkout` and
+  `stripe-webhook` call; a report older than 15 minutes reads as false. `CreditSummarySchema`
+  passes it through untyped.
 
 ### `checkout` (signed in)
 

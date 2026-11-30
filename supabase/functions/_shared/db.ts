@@ -169,6 +169,8 @@ export function createDb(): Db {
           availableMicros: Number(p.available_micros),
           shortfallMicros: Number(p.shortfall_micros),
         }
+      if (p.outcome === 'rate_limited')
+        return { outcome: 'rate_limited', reason: String((p as { reason?: string }).reason ?? '') }
       if (p.outcome !== 'published') return { outcome: 'not_found' }
       return {
         outcome: 'published',
