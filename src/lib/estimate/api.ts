@@ -6,8 +6,15 @@ import { ChannelSchema } from './draft.ts'
 import { PublicSnapshotSchema } from './snapshot.ts'
 
 export const MAX_AUDIO_SECONDS = 180
-/** 3 minutes at up to ~256 kbit/s, with room for container overhead. */
+/** The `audio` bucket's upload limit. */
 export const MAX_AUDIO_BYTES = 8 * 1024 * 1024
+/**
+ * The most audio `process` will send for transcription: 3 minutes at 192 kbit/s (24,000 bytes a
+ * second). Larger uploads are refused before any provider is paid. Record at 128 kbit/s or less
+ * (MediaRecorder `audioBitsPerSecond`) so a full 3 minutes always fits.
+ */
+export const MAX_AUDIO_BYTES_PER_SECOND = 24_000
+export const MAX_AUDIO_PROCESS_BYTES = MAX_AUDIO_SECONDS * MAX_AUDIO_BYTES_PER_SECOND
 export const AUDIO_MIME_TYPES = ['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/mpeg', 'audio/wav']
 
 /** 32 random bytes, base64url: 43 characters (256 bits). */

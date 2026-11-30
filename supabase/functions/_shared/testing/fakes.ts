@@ -109,6 +109,10 @@ export class FakeDb implements Db {
   rateLimitTake() {
     return Promise.resolve(this.rateAllowed)
   }
+  cronSecretValue: string | null = 'cron-secret'
+  cronSecret() {
+    return Promise.resolve(this.cronSecretValue)
+  }
 }
 
 export class FakeStorage implements Storage {

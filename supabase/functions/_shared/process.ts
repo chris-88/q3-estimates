@@ -5,7 +5,7 @@
 import {
   ExtractionResultSchema,
   keepStatedFigures,
-  MAX_AUDIO_BYTES,
+  MAX_AUDIO_PROCESS_BYTES,
   MAX_AUDIO_SECONDS,
   ProcessRequestSchema,
   toSuggestions,
@@ -31,11 +31,12 @@ export type ProcessDeps = {
 const DURATION_GRACE_SECONDS = 10
 
 /** Delete audio that is due: failed operations past 24 hours and abandoned uploads. */
-export async function sweepAudio(db: Db, storage: Storage): Promise<void> {
-  const due = await db.audioDue(50)
-  if (due.length === 0) return
+export async function sweepAudio(db: Db, storage: Storage, limit = 50): Promise<number> {
+  const due = await db.audioDue(limit)
+  if (due.length === 0) return 0
   await storage.removeAudio(due)
   await db.markAudioDeleted(due)
+  return due.length
 }
 
 export async function handleProcess(
@@ -84,7 +85,9 @@ export async function handleProcess(
       const transcriber = deps.transcriber as Transcriber
       const audio = await storage.getAudio(input.path)
       if (!audio) throw new AiError('audio_missing')
-      if (audio.bytes.length > MAX_AUDIO_BYTES) throw new AiError('audio_too_large')
+      // Refused before any provider call: more bytes than 3 minutes at the recording bitrate
+      // the app uses can only be an over-long (or not voice) recording.
+      if (audio.bytes.length > MAX_AUDIO_PROCESS_BYTES) throw new AiError('audio_too_large')
       usage.transcribe_provider = transcriber.provider
       usage.transcribe_model = transcriber.model
       const transcript = await transcriber.transcribe(audio.bytes, audio.contentType)

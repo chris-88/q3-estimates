@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 STACK_DIR="${STACK_DIR:-$HOME/code/infra/stacks/q3-estimates}"
 DEST="$STACK_DIR/volumes/functions"
 # Add each function's directory name here as it is built (supabase/functions/<name>/index.ts).
-FUNCTIONS=(process publish revoke public-estimate public-estimate-view)
+FUNCTIONS=(process publish revoke public-estimate public-estimate-view cleanup)
 
 [[ -d "$DEST/main" ]] || { echo "no functions volume at $DEST"; exit 1; }
 

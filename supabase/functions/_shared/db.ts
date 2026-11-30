@@ -130,6 +130,10 @@ export function createDb(): Db {
       const [r] = await q`select private.record_view(${tokenHash}) as link`
       return link(r)
     },
+    async cronSecret() {
+      const [r] = await q`select private.cron_secret() as s`
+      return (r?.s as string | null) ?? null
+    },
     async rateLimitTake(bucket, addrHash, limit) {
       const [r] = await q`select private.rate_limit_take(${bucket}, ${addrHash}, ${limit}) as ok`
       return r?.ok === true
