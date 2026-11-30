@@ -14,14 +14,18 @@ const QUOTE_URL = 'https://book.q3interiors.ie/#/enquiry/abc?step=quote'
 
 type Calls = { action: string; args: unknown[] }[]
 
-function fakeBridge(opts: { staff?: boolean; down?: boolean; quoteUrl?: string | null } = {}) {
+function fakeBridge(
+  opts: { staff?: boolean; down?: boolean; quoteUrl?: string | null; admin?: boolean } = {},
+) {
   const calls: Calls = []
   const bridge: Bridge = {
     staffCheck(email) {
       calls.push({ action: 'staff_check', args: [email] })
       if (opts.down) return Promise.reject(new BridgeError('unreachable'))
       return Promise.resolve(
-        opts.staff === false ? { staff: false } : { staff: true, house: HOUSE },
+        opts.staff === false
+          ? { staff: false }
+          : { staff: true, house: HOUSE, admin: opts.admin === true },
       )
     },
     enquiryPrefill(enquiryId, email) {
@@ -342,6 +346,7 @@ Deno.test('bridge answers are read defensively', () => {
     readStaffCheck({ is_staff: true, house: { name: 'Q3 Interiors', phone: '1', email: 'e' } }),
     {
       staff: true,
+      admin: false,
       house: { name: 'Q3 Interiors', phone: '1', email: 'e' },
     },
   )
@@ -495,3 +500,27 @@ Deno.test('the bridge requests and answers use the documented snake_case fields'
     },
   )
 })
+
+Deno.test(
+  'the admin flag from the bridge is kept and returned; absent means not admin',
+  async () => {
+    const db = new FakeDb()
+    const res = await handleHouseStatus(STAFF, {
+      db,
+      bridge: fakeBridge({ admin: true }).bridge,
+      now,
+    })
+    assertEquals((res.body as { admin: boolean }).admin, true)
+    assertEquals(db.houses.get(OWNER)?.isAdmin, true)
+    assertEquals(readStaffCheck({ staff: true, house: HOUSE }), {
+      staff: true,
+      admin: false,
+      house: HOUSE,
+    })
+    assertEquals(readStaffCheck({ staff: true, admin: 'yes', house: HOUSE }), {
+      staff: true,
+      admin: false,
+      house: HOUSE,
+    })
+  },
+)

@@ -146,9 +146,9 @@ export class FakeDb implements Db {
   houseMember(owner: string) {
     return Promise.resolve(this.houses.get(owner) ?? null)
   }
-  recordHouseCheck(owner: string, house: HouseMembership['house'] | null) {
+  recordHouseCheck(owner: string, house: HouseMembership['house'] | null, isAdmin = false) {
     const now = new Date().toISOString()
-    if (house) this.houses.set(owner, { house, checkedAt: now, confirmedAt: now })
+    if (house) this.houses.set(owner, { house, isAdmin, checkedAt: now, confirmedAt: now })
     else this.houses.delete(owner)
     return Promise.resolve()
   }

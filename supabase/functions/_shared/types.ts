@@ -19,6 +19,8 @@ export type EstimateRow = {
 
 export type HouseMembership = {
   house: { name: string; phone: string | null; email: string | null }
+  /** Round 6: may read the tradesmen list (admin_traders). */
+  isAdmin?: boolean
   checkedAt: string
   confirmedAt: string
 }
@@ -116,7 +118,11 @@ export interface Db {
   /** The active (confirmed within 24 hours) house membership, or null. */
   houseMember(owner: string): Promise<HouseMembership | null>
   /** The bridge's answer: the house details for staff, null for not staff. */
-  recordHouseCheck(owner: string, house: HouseMembership['house'] | null): Promise<void>
+  recordHouseCheck(
+    owner: string,
+    house: HouseMembership['house'] | null,
+    isAdmin?: boolean,
+  ): Promise<void>
   /** The bridge could not answer: keep the last confirmed answer. */
   touchHouseCheck(owner: string): Promise<void>
   setNextStep(versionId: string, label: string, url: string): Promise<void>
