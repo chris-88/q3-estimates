@@ -55,12 +55,20 @@ const PicksSchema = TraderProfileWriteSchema.pick({
 /** As the screen holds them; checked against the lists before writing. */
 export type Picks = { trades: string[]; counties: string[]; trade_other: string | null }
 
-/** Setup's two required answers: creates the row, or updates it. */
+/**
+ * Setup's two required answers: updates the row, or creates it. Not an upsert: the trader may
+ * update their answers but never the row's owner, which an upsert would also set.
+ */
 export async function savePicks(userId: string, picks: Picks) {
   const value = PicksSchema.parse(picks)
-  const { error } = await supabase
+  const updated = await supabase
     .from('trader_profiles')
-    .upsert({ owner_id: userId, ...value }, { onConflict: 'owner_id' })
+    .update(value)
+    .eq('owner_id', userId)
+    .select('owner_id')
+  if (updated.error) throw toApiError(updated.error)
+  if ((updated.data ?? []).length > 0) return
+  const { error } = await supabase.from('trader_profiles').insert({ owner_id: userId, ...value })
   if (error) throw toApiError(error)
 }
 

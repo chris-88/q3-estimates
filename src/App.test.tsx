@@ -184,7 +184,7 @@ describe('signed in', () => {
     seedSession()
     const calls = stubFetch(({ method, path, body }) => {
       if (path.startsWith('/rest/v1/trader_profiles'))
-        return method === 'GET' ? { json: [] } : { status: 201, json: body }
+        return method === 'POST' ? { status: 201, json: body } : { json: [] }
       if (!path.startsWith('/rest/v1/businesses')) return undefined
       if (method === 'GET') return { json: [] }
       return { status: 201, json: { ...businessRow(), ...(body as object) } }
