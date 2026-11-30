@@ -101,7 +101,7 @@ test('from an enquiry: prefill, send as Q3 Interiors, back to the console, Get m
   await page.getByRole('button', { name: 'Check and send' }).click()
 
   await expect(page.getByRole('img', { name: 'Q3 Interiors' }).last()).toBeVisible()
-  await expect(page.getByText(/Usage for this estimate|free drafts/)).toHaveCount(0)
+  await expect(page.getByText(/This estimate: €|free estimates|Already paid for/)).toHaveCount(0)
   await page.getByRole('button', { name: 'Yes, create the link' }).click()
   await expect(page.getByRole('link', { name: 'Back to the enquiry' })).toHaveAttribute(
     'href',

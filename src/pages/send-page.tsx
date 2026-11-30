@@ -223,16 +223,14 @@ function Send({ row }: { row: EstimateRow }) {
 }
 
 function CostLine({ cost }: { cost: SendCost | null }) {
-  if (!cost) return null
-  if (cost.kind === 'none')
-    return <p className="text-sm">No usage on this estimate: sending it costs nothing.</p>
-  if (cost.kind === 'free')
-    return <p className="text-sm">This is one of your free drafts: sending it costs nothing.</p>
+  if (!cost || cost.kind === 'house') return null
+  if (cost.kind === 'free') return <p className="text-sm">This is one of your 3 free estimates.</p>
+  if (cost.kind === 'paid_already')
+    return <p className="text-sm">Already paid for: sending this revision is free.</p>
   return (
     <p className="text-sm">
-      Usage for this estimate: {formatMicros(cost.usageMicros)}. Available:{' '}
-      {formatMicros(cost.availableMicros)}. You are only charged when your customer opens the
-      estimate.
+      This estimate: {formatMicros(cost.priceMicros)}, charged when your customer opens it.
+      Available: {formatMicros(cost.availableMicros)}.
     </p>
   )
 }
@@ -269,8 +267,8 @@ function ProblemText({ problem, channel }: { problem: Problem; channel: string |
     case 'balance':
       return (
         <p role="alert" className="text-destructive">
-          Your available credit does not cover this estimate&apos;s usage. Nothing was sent and your
-          estimate is saved: add credit, then come back to send it.
+          Your available credit does not cover this estimate. Nothing was sent and your estimate is
+          saved: add credit, then come back to send it.
         </p>
       )
     case 'rate_limited':

@@ -1,4 +1,4 @@
-import { ledgerText, salesOpen, sendCost, usageLine } from './credits'
+import { balanceLine, freeLeftLine, ledgerText, salesOpen, sendCost } from './credits'
 import { safeBack } from '@/pages/credits-page'
 import { HELD_POLL_MS, summaryPollMs } from '@/api/credits'
 
@@ -37,24 +37,39 @@ describe('credits in plain words', () => {
     expect(ledgerText('refund_v2', 500_000, null).text).toBe('Account change')
   })
 
-  it('works out what sending costs from the summary only', () => {
-    expect(sendCost(summary([]), 'e1')).toEqual({ kind: 'none' })
-    expect(sendCost(summary([{ free: true }]), 'e1')).toEqual({ kind: 'free' })
-    expect(sendCost(summary([{}]), 'e1')).toEqual({
+  it('works out what sending costs from the per-estimate charge', () => {
+    const free = { ...summary([]), freeDraftsRemaining: 2, freeAllowanceApplies: true }
+    expect(sendCost(free, 'e1')).toEqual({ kind: 'free' })
+    expect(sendCost(summary([{ charge: 'free' }]), 'e1')).toEqual({ kind: 'free' })
+    expect(sendCost(summary([{ charge: 'charged' }]), 'e1')).toEqual({ kind: 'paid_already' })
+    expect(sendCost(summary([{ charge: 'house' }]), 'e1')).toEqual({ kind: 'house' })
+    expect(sendCost(summary([]), 'e1')).toEqual({
       kind: 'charge',
-      usageMicros: 10_000,
+      priceMicros: 1_000_000,
       availableMicros: 5_000_000,
       enough: true,
     })
-    expect(sendCost(summary([{}], 5_000), 'e1')).toMatchObject({ enough: false })
+    expect(sendCost(summary([{ charge: 'not_held' }], 500_000), 'e1')).toMatchObject({
+      enough: false,
+    })
+    // A held estimate carries its hold to the revision.
+    expect(sendCost(summary([{ charge: 'held' }], 0), 'e1')).toMatchObject({ enough: true })
+    // A charge state from a newer release reads as the plain €1 line.
+    expect(sendCost(summary([{ charge: 'refunded_v9' }]), 'e1')).toMatchObject({ kind: 'charge' })
   })
 
-  it('keeps the usage line quiet', () => {
-    expect(usageLine(summary([]), 'e1')).toBeNull()
-    expect(usageLine(summary([{ free: true }]), 'e1')).toMatch(/free drafts/)
-    expect(usageLine(summary([{}]), 'e1')).toBe(
-      'Usage so far €0.01. Charged only when your customer opens the estimate.',
+  it('leads with what the balance covers, from the server', () => {
+    expect(balanceLine({ ...summary([], 20_000_000), estimatesCovered: 20 })).toBe(
+      '€20.00: enough for 20 estimates',
     )
+    expect(balanceLine({ ...summary([], 1_000_000), estimatesCovered: 1 })).toBe(
+      '€1.00: enough for 1 estimate',
+    )
+    expect(balanceLine(summary([], 2_500_000))).toBe('€2.50')
+    expect(
+      freeLeftLine({ ...summary([]), freeDraftsRemaining: 2, freeAllowanceApplies: true }),
+    ).toBe('2 free estimates left')
+    expect(freeLeftLine(summary([]))).toBeNull()
   })
 
   it('offers top-up unless the server or checkout says sales are off', () => {

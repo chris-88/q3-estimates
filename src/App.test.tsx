@@ -22,16 +22,19 @@ afterEach(() => {
 })
 
 describe('signed out', () => {
-  it('shows the landing page with the offer marked as not open yet', async () => {
+  it('shows the landing page with the price, and no claim either way about top-ups', async () => {
     stubFetch(() => undefined)
     renderAt('/')
     expect(
       await screen.findByRole('heading', { name: 'Do the work. Not the paperwork.' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByText('Put €10 in and we add €10 in usage credit. No subscription.'),
+      screen.getByText(
+        'Your first 3 estimates are free. After that, €1 per estimate, charged only when your customer opens it. Put €10 in and we add €10: that is 20 estimates. No subscription.',
+      ),
     ).toBeInTheDocument()
-    expect(screen.getByText('Opening soon')).toBeInTheDocument()
+    expect(screen.queryByText(/opening soon|open soon/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/usage|token/i)).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Sign in or register' })).toHaveAttribute(
       'href',
       '/sign-in',

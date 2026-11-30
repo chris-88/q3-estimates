@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { useCreditSummary } from '@/api/credits'
 import {
   estimateKey,
   saveEstimate,
@@ -9,7 +8,6 @@ import {
   useEstimate,
   useServerNotes,
 } from '@/api/estimates'
-import { usageLine } from '@/lib/credits'
 import { useAutosave, type SaveStatus } from '@/api/use-autosave'
 import { FormField } from '@/components/form-field'
 import { AppLayout } from '@/components/layout'
@@ -228,7 +226,6 @@ function Editor({ initial, id }: { initial: EditorState; id: string }) {
         <output aria-live="polite" className="text-muted-foreground block text-sm">
           {SAVE_TEXT[autosave.status]}
         </output>
-        {!house && <UsageLine estimateId={id} />}
       </div>
 
       {reading && (
@@ -745,13 +742,6 @@ function Editor({ initial, id }: { initial: EditorState; id: string }) {
       </div>
     </AppLayout>
   )
-}
-
-/** The brief's quiet credit-burn indicator: one line, nothing when there is no usage. */
-function UsageLine({ estimateId }: { estimateId: string }) {
-  const summary = useCreditSummary()
-  const line = summary.data ? usageLine(summary.data, estimateId) : null
-  return line ? <p className="text-muted-foreground text-sm">{line}</p> : null
 }
 
 function OtherCosts({

@@ -1,6 +1,10 @@
 import type { CreditSummary } from '@/lib/estimate'
 import { formatMicros } from '@/lib/pricing'
 
+/** The founding offer, word for word on the landing page and Credits (owner, 2026-11-30). */
+export const FOUNDING_OFFER =
+  'Your first 3 estimates are free. After that, €1 per estimate, charged only when your customer opens it. Put €10 in and we add €10: that is 20 estimates. No subscription.'
+
 /*
  * Credits in the trader's words. Amounts are micro-euro from the server, shown with
  * `formatMicros`; nothing here adds credit or works out a balance of its own.
@@ -33,37 +37,53 @@ export function ledgerText(
   }
 }
 
-export type SendCost =
-  | { kind: 'none' }
-  | { kind: 'free' }
-  | { kind: 'charge'; usageMicros: number; availableMicros: number; enough: boolean }
+/** €1 per delivered estimate (round 5); the server's figure wins when it sends one. */
+export const PRICE_PER_ESTIMATE_MICROS = 1_000_000
 
-/**
- * What sending this estimate will cost, from the summary: nothing when it was never read by the
- * AI, nothing for a free draft, else the usage not yet held (held at send, charged only when the
- * customer opens it). Already-held usage of an earlier version is moved, not added.
- */
-export function sendCost(summary: CreditSummary, estimateId: string): SendCost {
-  const usage = summary.estimates.find((e) => e.estimateId === estimateId)
-  if (!usage || usage.usageMicros === 0) return { kind: 'none' }
-  if (usage.free) return { kind: 'free' }
-  const due = usage.unbilledMicros + usage.reservedMicros
-  return {
-    kind: 'charge',
-    usageMicros: due,
-    availableMicros: summary.availableMicros,
-    enough: usage.unbilledMicros <= summary.availableMicros,
-  }
+export function pricePerEstimate(summary: CreditSummary): number {
+  return summary.pricePerEstimateMicros ?? PRICE_PER_ESTIMATE_MICROS
 }
 
-/** The quiet line on the review screen; null when there is nothing to say. */
-export function usageLine(summary: CreditSummary, estimateId: string): string | null {
-  const usage = summary.estimates.find((e) => e.estimateId === estimateId)
-  if (!usage || usage.usageMicros === 0) return null
-  if (usage.free) return 'Reading these notes used one of your free drafts.'
-  if (usage.settledMicros > 0)
-    return `Usage ${formatMicros(usage.usageMicros)}, charged when it was opened.`
-  return `Usage so far ${formatMicros(usage.usageMicros)}. Charged only when your customer opens the estimate.`
+export type SendCost =
+  /** One of the account's free estimates (already, or the next send uses one). */
+  | { kind: 'free' }
+  /** Already charged: a revision is free. */
+  | { kind: 'paid_already' }
+  /** €1 held when sent, charged when the customer opens it. */
+  | { kind: 'charge'; priceMicros: number; availableMicros: number; enough: boolean }
+  /** House estimates are never charged. */
+  | { kind: 'house' }
+
+/**
+ * What sending this estimate will cost, from the summary's per-estimate `charge` (docs/backend.md,
+ * "Credits"). A charge state this build does not know reads as the plain €1 line; the server
+ * decides on publish either way.
+ */
+export function sendCost(summary: CreditSummary, estimateId: string): SendCost {
+  const entry = summary.estimates.find((e) => e.estimateId === estimateId)
+  const price = pricePerEstimate(summary)
+  const charge = entry?.charge ?? 'not_sent'
+  if (charge === 'house') return { kind: 'house' }
+  if (charge === 'free') return { kind: 'free' }
+  if (charge === 'charged') return { kind: 'paid_already' }
+  if (charge === 'not_sent' && summary.freeDraftsRemaining > 0) return { kind: 'free' }
+  // A held estimate carries its hold forward to the revision: nothing more is needed.
+  const enough = charge === 'held' || summary.availableMicros >= price
+  return { kind: 'charge', priceMicros: price, availableMicros: summary.availableMicros, enough }
+}
+
+/** "€20.00: enough for 20 estimates", or the amount alone when the server gives no count. */
+export function balanceLine(summary: CreditSummary): string {
+  const amount = formatMicros(summary.availableMicros)
+  const covered = summary.estimatesCovered
+  if (covered === null || covered === undefined) return amount
+  return `${amount}: enough for ${covered} ${covered === 1 ? 'estimate' : 'estimates'}`
+}
+
+export function freeLeftLine(summary: CreditSummary): string | null {
+  if (!summary.freeAllowanceApplies) return null
+  const n = summary.freeDraftsRemaining
+  return `${n} free ${n === 1 ? 'estimate' : 'estimates'} left`
 }
 
 /** Whether top-ups can be offered: off when the server says so, or when checkout said so. */

@@ -33,7 +33,8 @@ export type EstimatesWorld = {
     salesConfigured: boolean
     /** Publish answers 402 whatever the summary says (balance spent elsewhere meanwhile). */
     refusePublish: boolean
-    usage: Map<string, { free: boolean; micros: number }>
+    /** Per-estimate charge (docs/backend.md): free, held, charged or not_held; absent = not sent. */
+    charges: Map<string, string>
     ledger: {
       id: number
       event_type: string
@@ -62,7 +63,7 @@ export function newEstimatesWorld(): EstimatesWorld {
       freeRemaining: 3,
       salesConfigured: false,
       refusePublish: false,
-      usage: new Map(),
+      charges: new Map(),
       ledger: [],
     },
     processCalls: [],
@@ -87,6 +88,8 @@ function filterRows<T extends Record<string, unknown>>(rows: T[], params: URLSea
   const limit = params.get('limit')
   return limit ? out.slice(0, Number(limit)) : out
 }
+
+const PRICE = 1_000_000
 
 const PORT = Number(process.env.E2E_PORT ?? 4173)
 
@@ -191,17 +194,25 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       freeDraftLimit: 3,
       freeDraftsRemaining: c.freeRemaining,
       freeAllowanceApplies: c.freeRemaining > 0,
-      tariffVersion: 'v0-placeholder',
-      tariffApproved: false,
-      estimates: [...c.usage.entries()].map(([estimateId, u]) => ({
-        estimateId,
-        free: u.free,
-        usageMicros: u.micros,
-        unbilledMicros: u.free ? 0 : u.micros,
-        reservedMicros: 0,
-        settledMicros: 0,
-        operations: 1,
-      })),
+      tariffVersion: 'v1-flat-eur1',
+      tariffApproved: true,
+      salesEnabled: c.salesConfigured,
+      pricePerEstimateMicros: PRICE,
+      estimatesCovered: Math.floor(c.availableMicros / PRICE),
+      estimates: ew.estimates.map((e) => {
+        const charge = ew.house ? 'house' : (c.charges.get(e.id) ?? 'not_sent')
+        return {
+          estimateId: e.id,
+          free: charge === 'free',
+          billing: charge === 'free' ? 'free' : charge === 'house' ? 'house' : 'paid',
+          charge,
+          reservedMicros: charge === 'held' ? PRICE : 0,
+          settledMicros: charge === 'charged' ? PRICE : 0,
+          usageMicros: 0,
+          unbilledMicros: 0,
+          operations: 1,
+        }
+      }),
     })
   })
   await page.route('**/rest/v1/credit_ledger**', (route) =>
@@ -263,13 +274,6 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
     if (name === 'process') {
       ew.processCalls.push(body)
       if (!ew.aiConfigured) return json(route, 200, { status: 'ai_not_configured' })
-      const c = ew.credits
-      const id = String(body.estimateId)
-      if (!c.usage.has(id)) {
-        const free = c.freeRemaining > 0
-        if (free) c.freeRemaining -= 1
-        c.usage.set(id, { free, micros: 10_000 })
-      }
       return json(route, 200, {
         status: 'processed',
         operationId: body.operationId,
@@ -296,17 +300,19 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       if (!e) return json(route, 404, { error: 'not_found' })
       const result = check(e)
       if (!result.ok) return json(route, 422, { error: 'not_publishable', missing: result.missing })
-      const usage = ew.credits.usage.get(e.id)
-      if (
-        ew.credits.refusePublish ||
-        (usage && !usage.free && usage.micros > ew.credits.availableMicros)
-      ) {
-        return json(route, 402, {
-          error: 'insufficient_balance',
-          requiredMicros: usage?.micros ?? 10_000,
-          availableMicros: ew.credits.availableMicros,
-          shortfallMicros: Math.max(0, (usage?.micros ?? 10_000) - ew.credits.availableMicros),
-        })
+      const c = ew.credits
+      const charge = c.charges.get(e.id)
+      let next = charge
+      if (!ew.house && (charge === undefined || charge === 'not_held')) {
+        if (charge === undefined && c.freeRemaining > 0) next = 'free'
+        else if (c.refusePublish || c.availableMicros < PRICE) {
+          return json(route, 402, {
+            error: 'insufficient_balance',
+            requiredMicros: PRICE,
+            availableMicros: c.availableMicros,
+            shortfallMicros: Math.max(0, PRICE - c.availableMicros),
+          })
+        } else next = 'held'
       }
       if (
         result.quote.lowerCents !== body.confirmedLowerCents ||
@@ -317,6 +323,14 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
           lowerCents: result.quote.lowerCents,
           upperCents: result.quote.upperCents,
         })
+      }
+      if (next !== charge && next !== undefined) {
+        if (next === 'free') c.freeRemaining -= 1
+        if (next === 'held') {
+          c.availableMicros -= PRICE
+          c.reservedMicros += PRICE
+        }
+        c.charges.set(e.id, next)
       }
       for (const l of ew.links)
         if (l.estimate_id === e.id && l.revoked_at === null) l.revoked_at = new Date().toISOString()
@@ -375,6 +389,11 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
           revokedLinks += 1
         }
       if (!['evidenced', 'settled'].includes(String(e.state))) e.state = 'revoked'
+      if (ew.credits.charges.get(e.id) === 'held') {
+        ew.credits.charges.set(e.id, 'not_held')
+        ew.credits.reservedMicros -= PRICE
+        ew.credits.availableMicros += PRICE
+      }
       return json(route, 200, { status: 'revoked', revokedLinks })
     }
 
@@ -397,6 +416,10 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       l.first_viewed_at ??= new Date().toISOString()
       l.view_count = Number(l.view_count) + 1
       if (e && ['published', 'reserved', 'shared'].includes(String(e.state))) e.state = 'evidenced'
+      if (e && ew.credits.charges.get(e.id) === 'held') {
+        ew.credits.charges.set(e.id, 'charged')
+        ew.credits.reservedMicros -= PRICE
+      }
       const nextStep =
         e?.enquiry_ref && ew.house
           ? {

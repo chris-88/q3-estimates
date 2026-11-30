@@ -54,8 +54,8 @@ export function PrivacyPage() {
       <h2>Why we use it</h2>
       <p>
         To provide the service you signed up for: signing you in, producing and showing your
-        estimates, sending them where you ask, and keeping account of the usage you pay for. [Lawful
-        bases to be confirmed.]
+        estimates, sending them where you ask, and keeping account of the estimates you pay for.
+        [Lawful bases to be confirmed.]
       </p>
 
       <h2>Your customers&apos; details</h2>
@@ -123,8 +123,14 @@ export function TermsPage() {
 
       <h2>Credit and payment</h2>
       <p>
-        Payments are not open yet. When they open: [how credit is bought and used, the founding
-        offer, refunds, VAT on credit, and what happens to unused credit].
+        Your first 3 estimates are free. After that, each estimate costs €1, taken from your credit
+        only when your customer opens it by tapping View estimate. Credit is used per delivered
+        estimate: an estimate that is never opened, or that you withdraw first, costs nothing, and
+        sending a revision of an estimate already paid for is free.
+      </p>
+      <p>
+        You buy credit in advance. On your first top-up of €10 we add €10, once. There is no
+        subscription. [Refunds, VAT on credit, and what happens to unused credit.]
       </p>
 
       <h2>Availability</h2>
