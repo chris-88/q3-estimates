@@ -59,7 +59,19 @@ export type PublishArgs = {
 }
 
 export type PublishOutcome =
-  | { outcome: 'published'; versionId: string; versionNumber: number; expiresAt: string }
+  | {
+      outcome: 'published'
+      versionId: string
+      versionNumber: number
+      expiresAt: string
+      reservedMicros: number
+    }
+  | {
+      outcome: 'insufficient_balance'
+      requiredMicros: number
+      availableMicros: number
+      shortfallMicros: number
+    }
   | { outcome: 'not_found' }
 
 export type ResolvedLink = { snapshot: unknown; logoPath: string | null }

@@ -57,7 +57,6 @@ function setup(r: EstimateRow = row()) {
 const deps = (db: FakeDb) => ({
   db,
   now: () => new Date('2026-11-30T20:00:00Z'),
-  reserveCredits: () => Promise.resolve(true),
 })
 
 const request = (over: Record<string, unknown> = {}) => ({
@@ -148,15 +147,25 @@ Deno.test('single-price mode publishes without a breakdown', async () => {
   assertEquals(db.published[0]?.centralCents, 400_000)
 })
 
-Deno.test('another trader cannot publish, and a short balance is a 402', async () => {
+Deno.test('another trader cannot publish, and a short balance is a typed 402', async () => {
   const db = setup()
   assertEquals((await handlePublish(OTHER, request(), deps(db))).status, 404)
   assertEquals((await handlePublish(OWNER, { estimateId: 'x' }, deps(db))).status, 400)
-  const short = await handlePublish(OWNER, request(), {
-    ...deps(db),
-    reserveCredits: () => Promise.resolve(false),
+  db.publishOverride = {
+    outcome: 'insufficient_balance',
+    requiredMicros: 44_600,
+    availableMicros: 10_000,
+    shortfallMicros: 34_600,
+  }
+  assertEquals(await handlePublish(OWNER, request(), deps(db)), {
+    status: 402,
+    body: {
+      requiredMicros: 44_600,
+      availableMicros: 10_000,
+      shortfallMicros: 34_600,
+      error: 'insufficient_balance',
+    },
   })
-  assertEquals(short.status, 402)
 })
 
 const req = (ip = '203.0.113.9') =>

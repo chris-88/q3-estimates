@@ -10,8 +10,6 @@ const serve = serveJson('publish', 16_000, async (body, req) => {
   return handlePublish(owner, body, {
     db: db(),
     now: () => new Date(),
-    // Round 2 replaces this with the credit reservation.
-    reserveCredits: () => Promise.resolve(true),
   })
 })
 

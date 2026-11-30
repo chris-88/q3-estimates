@@ -109,13 +109,25 @@ export function createDb(): Db {
         version_id?: string
         version_number?: number
         expires_at?: string
+        reserved_micros?: number
+        required_micros?: number
+        available_micros?: number
+        shortfall_micros?: number
       }
+      if (p.outcome === 'insufficient_balance')
+        return {
+          outcome: 'insufficient_balance',
+          requiredMicros: Number(p.required_micros),
+          availableMicros: Number(p.available_micros),
+          shortfallMicros: Number(p.shortfall_micros),
+        }
       if (p.outcome !== 'published') return { outcome: 'not_found' }
       return {
         outcome: 'published',
         versionId: p.version_id as string,
         versionNumber: Number(p.version_number),
         expiresAt: iso(p.expires_at),
+        reservedMicros: Number(p.reserved_micros ?? 0),
       } satisfies PublishOutcome
     },
     async revoke(owner, estimateId) {

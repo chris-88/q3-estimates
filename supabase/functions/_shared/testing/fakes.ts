@@ -7,6 +7,7 @@ import type {
   EstimateRow,
   Extractor,
   PublishArgs,
+  PublishOutcome,
   ResolvedLink,
   Storage,
   Transcriber,
@@ -73,7 +74,9 @@ export class FakeDb implements Db {
     this.deleted.push(...paths)
     return Promise.resolve()
   }
-  publish(args: PublishArgs) {
+  publishOverride: PublishOutcome | null = null
+  publish(args: PublishArgs): Promise<PublishOutcome> {
+    if (this.publishOverride) return Promise.resolve(this.publishOverride)
     const e = this.estimates.get(args.estimateId)
     if (!e || e.owner !== args.owner) return Promise.resolve({ outcome: 'not_found' as const })
     this.published.push(args)
@@ -83,6 +86,7 @@ export class FakeDb implements Db {
       versionId: 'v1',
       versionNumber: this.published.length,
       expiresAt: '2026-12-30T12:00:00.000Z',
+      reservedMicros: 0,
     })
   }
   revoke(owner: string, estimateId: string) {

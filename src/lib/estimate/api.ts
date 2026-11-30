@@ -35,6 +35,9 @@ export const ERROR_CODES = [
   'not_publishable',
   'price_changed',
   'server_error',
+  // Round 2 (additive)
+  'insufficient_balance',
+  'payments_not_configured',
 ] as const
 export type ErrorCode = (typeof ERROR_CODES)[number]
 
@@ -123,8 +126,21 @@ export const PublishResponseSchema = z.object({
   /** Shown once: only the token's hash is stored. */
   url: z.url(),
   expiresAt: z.string(),
+  /** Usage held against the balance for this version, micro-euro (0 when free). Round 2. */
+  reservedMicros: z.number().int().optional(),
 })
 export type PublishResponse = z.infer<typeof PublishResponseSchema>
+
+/**
+ * 402 body: the available balance does not cover the estimate's usage. Nothing was published.
+ * Amounts in micro-euro (1 EUR = 1,000,000).
+ */
+export const InsufficientBalanceSchema = z.looseObject({
+  error: z.literal('insufficient_balance'),
+  requiredMicros: z.number().int(),
+  availableMicros: z.number().int(),
+  shortfallMicros: z.number().int(),
+})
 
 /** 422 body: `{ error: 'not_publishable', missing: [{ code, priceErrors? }] }`. */
 export const NotPublishableSchema = z.object({

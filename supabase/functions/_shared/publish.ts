@@ -19,11 +19,6 @@ import type { BusinessRow, Db, EstimateRow } from './types.ts'
 export type PublishDeps = {
   db: Db
   now: () => Date
-  /**
-   * Round 2 (payments): reserve the estimate's accumulated usage against the balance. Returns
-   * false when the balance is short, which becomes a 402. Round 1 always allows.
-   */
-  reserveCredits: (owner: string, estimateId: string) => Promise<boolean>
 }
 
 export const shareUrl = (token: string) => `${APP_ORIGIN}/#/e/${token}`
@@ -84,8 +79,6 @@ export async function handlePublish(
     })
   }
 
-  if (!(await deps.reserveCredits(owner, req.estimateId))) return fail('allowance_exhausted', 402)
-
   const scope = readScope(row.draft)
   const snapshot = buildPublicSnapshot({
     scope,
@@ -112,6 +105,13 @@ export async function handlePublish(
     channel: req.channel,
   })
   if (result.outcome === 'not_found') return fail('not_found', 404)
+  // The hold is taken in the same transaction as the version: nothing was published.
+  if (result.outcome === 'insufficient_balance')
+    return fail('insufficient_balance', 402, {
+      requiredMicros: result.requiredMicros,
+      availableMicros: result.availableMicros,
+      shortfallMicros: result.shortfallMicros,
+    })
 
   return ok({
     status: 'published',
@@ -119,5 +119,6 @@ export async function handlePublish(
     versionNumber: result.versionNumber,
     url: shareUrl(token),
     expiresAt: result.expiresAt,
+    reservedMicros: result.reservedMicros,
   })
 }
