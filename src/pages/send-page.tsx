@@ -1,0 +1,357 @@
+import { useRef, useState } from 'react'
+import { Link, useParams } from 'react-router'
+import { FunctionError } from '@/api/functions'
+import { useLogoUrl } from '@/api/business'
+import { markShared, useDelivery, useEstimate, usePublish } from '@/api/estimates'
+import { AppLayout } from '@/components/layout'
+import { PublicEstimateView, formatDay } from '@/components/public-estimate-view'
+import { ErrorBlock, LoadingBlock } from '@/components/states'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import {
+  NotPublishableSchema,
+  PriceChangedSchema,
+  buildPublicSnapshot,
+  canPublish,
+  dublinDate,
+  type Channel,
+  type PublishResponse,
+} from '@/lib/estimate'
+import {
+  businessIdentity,
+  estimateForPublish,
+  missingText,
+  type EstimateRow,
+} from '@/lib/estimate-row'
+import { formatEuroRange } from '@/lib/pricing'
+import { emailLink, shareMessage, whatsAppLink } from '@/lib/share'
+import { cn } from '@/lib/utils'
+import { useBusinessRow } from '@/session'
+
+export function SendPage() {
+  const { id = '' } = useParams()
+  const estimate = useEstimate(id)
+  if (estimate.isPending) {
+    return (
+      <AppLayout>
+        <LoadingBlock label="Loading the estimate" />
+      </AppLayout>
+    )
+  }
+  if (estimate.isError || estimate.data === null) {
+    return (
+      <AppLayout>
+        <ErrorBlock
+          message="Could not load this estimate. Check your signal and try again."
+          onRetry={() => void estimate.refetch()}
+        />
+      </AppLayout>
+    )
+  }
+  return <Send row={estimate.data} />
+}
+
+type Problem =
+  | { kind: 'price_changed'; lowerCents: number; upperCents: number }
+  | { kind: 'missing'; codes: { code: string }[] }
+  | { kind: 'offline' }
+  | { kind: 'rate_limited' }
+  | { kind: 'other' }
+
+function Send({ row }: { row: EstimateRow }) {
+  const business = useBusinessRow()
+  const logo = useLogoUrl(business.logo_path)
+  const delivery = useDelivery(row)
+  const publish = usePublish()
+  const idempotencyKey = useRef(crypto.randomUUID())
+  const [problem, setProblem] = useState<Problem | null>(null)
+  const [published, setPublished] = useState<PublishResponse | null>(null)
+  const [now] = useState(() => new Date())
+
+  const identity = businessIdentity(business)
+  const forPublish = estimateForPublish(row)
+  const check = canPublish(forPublish, identity)
+
+  if (published) {
+    return <Share row={row} url={published.url} expiresAt={published.expiresAt} />
+  }
+
+  if (!check.ok) {
+    return (
+      <AppLayout>
+        <h1 className="text-section pt-2 font-medium">Not ready to send yet</h1>
+        <ul className="flex flex-col gap-1 pl-5">
+          {check.missing.map((m) => (
+            <li key={m.code} className="list-disc">
+              {missingText(m, row.channel)}
+            </li>
+          ))}
+        </ul>
+        <Link
+          to={`/estimates/${row.id}/edit`}
+          className={cn(buttonVariants(), 'h-12 w-full text-base')}
+        >
+          Back to the estimate
+        </Link>
+      </AppLayout>
+    )
+  }
+
+  const channel = forPublish.delivery.channel as Channel
+  const range =
+    problem?.kind === 'price_changed'
+      ? { lowerCents: problem.lowerCents, upperCents: problem.upperCents }
+      : { lowerCents: check.quote.lowerCents, upperCents: check.quote.upperCents }
+  const snapshot = buildPublicSnapshot({
+    scope: forPublish.scope,
+    business: { ...identity, initials: business.initials },
+    range,
+    taxLabel: check.taxLabel,
+    publishedAt: now,
+  })
+  const preview = { ...snapshot, business: { ...snapshot.business, logoUrl: logo.data ?? null } }
+  const replacing = row.current_version_id !== null
+
+  function confirm() {
+    if (publish.isPending) return
+    setProblem(null)
+    publish.mutate(
+      {
+        estimateId: row.id,
+        idempotencyKey: idempotencyKey.current,
+        confirmedLowerCents: range.lowerCents,
+        confirmedUpperCents: range.upperCents,
+        channel,
+      },
+      {
+        onSuccess: (response) => setPublished(response),
+        onError: (error) => {
+          if (!(error instanceof FunctionError)) return setProblem({ kind: 'other' })
+          if (error.code === 'price_changed') {
+            const parsed = PriceChangedSchema.safeParse(error.body)
+            // A new tap with the server's figures is a new publish.
+            idempotencyKey.current = crypto.randomUUID()
+            return setProblem(
+              parsed.success ? { kind: 'price_changed', ...parsed.data } : { kind: 'other' },
+            )
+          }
+          if (error.code === 'not_publishable') {
+            const parsed = NotPublishableSchema.safeParse(error.body)
+            return setProblem({ kind: 'missing', codes: parsed.success ? parsed.data.missing : [] })
+          }
+          if (error.code === 'offline') return setProblem({ kind: 'offline' })
+          if (error.code === 'rate_limited') return setProblem({ kind: 'rate_limited' })
+          setProblem({ kind: 'other' })
+        },
+      },
+    )
+  }
+
+  return (
+    <AppLayout>
+      <div className="flex flex-col gap-1 pt-2">
+        <Link
+          to={`/estimates/${row.id}/edit`}
+          className="inline-flex min-h-12 items-center underline"
+        >
+          Back to the estimate
+        </Link>
+        <h1 className="text-section font-medium">Check and send</h1>
+        <p className="text-muted-foreground">This is exactly what your customer will see.</p>
+      </div>
+
+      <div className="border-rule rounded-md border p-4">
+        <PublicEstimateView estimate={preview} headingLevel={2} />
+      </div>
+
+      <section aria-labelledby="confirm-heading" className="flex flex-col gap-3">
+        <h2 id="confirm-heading" className="text-title font-medium">
+          Send {formatEuroRange(range.lowerCents, range.upperCents)}, {check.taxLabel}?
+        </h2>
+        {replacing && (
+          <p className="border-primary rounded-md border p-3">
+            This replaces the estimate you sent
+            {delivery.data?.version
+              ? ` on ${formatDay(dublinDate(new Date(delivery.data.version.created_at)))}`
+              : ''}
+            . The link you sent before will stop working.
+          </p>
+        )}
+        <p className="text-muted-foreground text-sm">
+          It counts as delivered when your customer opens the link and taps View estimate.
+        </p>
+        {problem && <ProblemText problem={problem} channel={row.channel} />}
+        <Button className="h-12 w-full text-base" disabled={publish.isPending} onClick={confirm}>
+          {publish.isPending
+            ? 'Creating the link…'
+            : problem?.kind === 'price_changed'
+              ? 'Yes, send this price'
+              : 'Yes, create the link'}
+        </Button>
+      </section>
+    </AppLayout>
+  )
+}
+
+function ProblemText({ problem, channel }: { problem: Problem; channel: string | null }) {
+  switch (problem.kind) {
+    case 'price_changed':
+      return (
+        <p role="alert" className="text-destructive">
+          The price worked out on our side is{' '}
+          {formatEuroRange(problem.lowerCents, problem.upperCents)}. Check it above and confirm
+          again.
+        </p>
+      )
+    case 'missing':
+      return (
+        <div role="alert" className="text-destructive">
+          <p>Something still needs fixing:</p>
+          <ul className="pl-5">
+            {problem.codes.map((m) => (
+              <li key={m.code} className="list-disc">
+                {missingText(m, channel)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )
+    case 'offline':
+      return (
+        <p role="alert" className="text-destructive">
+          Could not reach Q3 Estimates. Check your signal and tap again; it will not send twice.
+        </p>
+      )
+    case 'rate_limited':
+      return (
+        <p role="alert" className="text-destructive">
+          Too many tries just now. Wait a minute and tap again.
+        </p>
+      )
+    case 'other':
+      return (
+        <p role="alert" className="text-destructive">
+          Something went wrong on our side. Try again in a minute.
+        </p>
+      )
+  }
+}
+
+function Share({ row, url, expiresAt }: { row: EstimateRow; url: string; expiresAt: string }) {
+  const business = useBusinessRow()
+  const [copied, setCopied] = useState(false)
+  const [shareFailed, setShareFailed] = useState(false)
+  const linkInput = useRef<HTMLInputElement>(null)
+  const forPublish = estimateForPublish(row)
+  const message = shareMessage({
+    customerName: row.customer_name,
+    businessName: business.name,
+    jobTitle: forPublish.scope.title,
+    url,
+  })
+  const opened = () =>
+    void markShared(row.id).catch(() => markShared(row.id).catch(() => undefined))
+  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopied(true)
+    } catch {
+      linkInput.current?.select()
+    }
+  }
+
+  async function shareSheet() {
+    try {
+      await navigator.share({ title: `Estimate from ${business.name}`, text: message })
+      opened()
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) setShareFailed(true)
+    }
+  }
+
+  const primary =
+    row.channel === 'whatsapp' ? (
+      <a
+        href={whatsAppLink(row.customer_phone, message)}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={opened}
+        className={cn(buttonVariants(), 'h-12 w-full text-base')}
+      >
+        Send on WhatsApp
+      </a>
+    ) : row.channel === 'email' ? (
+      <a
+        href={emailLink(row.customer_email, business.name, message)}
+        onClick={opened}
+        className={cn(buttonVariants(), 'h-12 w-full text-base')}
+      >
+        Write the email
+      </a>
+    ) : canShare ? (
+      <Button className="h-12 w-full text-base" onClick={() => void shareSheet()}>
+        Share the link
+      </Button>
+    ) : (
+      <Button
+        className="h-12 w-full text-base"
+        onClick={() => {
+          void copy()
+          opened()
+        }}
+      >
+        Copy the link
+      </Button>
+    )
+
+  return (
+    <AppLayout>
+      <div className="flex flex-col gap-2 pt-2">
+        <h1 className="text-section font-medium">Your link is ready</h1>
+        <p>Send it to your customer now.</p>
+      </div>
+      {primary}
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="estimate-link" className="text-base font-medium">
+          The link
+        </label>
+        <div className="flex gap-2">
+          <Input
+            id="estimate-link"
+            ref={linkInput}
+            readOnly
+            value={url}
+            className="h-12 flex-1 text-base"
+            onFocus={(event) => event.target.select()}
+          />
+          <Button variant="outline" className="h-12 px-4" onClick={() => void copy()}>
+            {copied ? 'Copied' : 'Copy'}
+          </Button>
+        </div>
+        {shareFailed && (
+          <p role="alert" className="text-destructive text-sm">
+            Sharing did not open. Copy the link and paste it into a message instead.
+          </p>
+        )}
+      </div>
+      <div className="bg-soft flex flex-col gap-2 rounded-md p-4 text-sm">
+        <p>
+          This link is shown only here. If you lose it, send the estimate again: that makes a new
+          link and the old one stops working.
+        </p>
+        <p>
+          It counts as delivered when your customer opens it and taps View estimate. The link works
+          until {formatDay(dublinDate(new Date(expiresAt)))}.
+        </p>
+      </div>
+      <Link
+        to="/home"
+        className={cn(buttonVariants({ variant: 'outline' }), 'h-12 w-full text-base')}
+      >
+        Back to home
+      </Link>
+    </AppLayout>
+  )
+}

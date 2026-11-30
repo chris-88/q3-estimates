@@ -137,13 +137,17 @@ describe('signed in', () => {
   it('shows home with one main action and an empty history', async () => {
     seedSession()
     stubFetch(({ path }) =>
-      path.startsWith('/rest/v1/businesses') ? { json: [businessRow()] } : undefined,
+      path.startsWith('/rest/v1/businesses')
+        ? { json: [businessRow()] }
+        : path.startsWith('/rest/v1/estimates')
+          ? { json: [] }
+          : undefined,
     )
     renderAt('/home')
     expect(await screen.findByRole('heading', { name: 'Murphy Plastering' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Record estimate' })).toHaveAttribute('href', '/record')
     expect(screen.getByRole('link', { name: 'Type it instead' })).toHaveAttribute('href', '/type')
-    expect(screen.getByText('No estimates yet')).toBeInTheDocument()
+    expect(await screen.findByText('No estimates yet')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument()
   })
 

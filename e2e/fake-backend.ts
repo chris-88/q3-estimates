@@ -131,8 +131,8 @@ export async function expectNoSidewaysScroll(page: Page) {
 }
 
 /** Saves a screenshot when SCREENSHOT_DIR is set (kept outside the repo). */
-export async function snap(page: Page, name: string) {
+export async function snap(page: Page, name: string, fullPage = true) {
   const dir = process.env.SCREENSHOT_DIR
   if (!dir) return
-  await page.screenshot({ path: `${dir}/${name}.png`, fullPage: true })
+  await page.screenshot({ path: `${dir}/${name}.png`, fullPage })
 }

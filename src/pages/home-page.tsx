@@ -3,8 +3,12 @@ import { FileText, Mic } from 'lucide-react'
 import { InstallHint } from '@/components/install-hint'
 import { AppLayout } from '@/components/layout'
 import { buttonVariants } from '@/components/ui/button'
+import { useEstimateHistory } from '@/api/estimates'
+import { ErrorBlock, LoadingBlock } from '@/components/states'
+import { businessIdentity } from '@/lib/estimate-row'
+import { historyLine } from '@/lib/history'
 import { cn } from '@/lib/utils'
-import { useBusinessRow } from '@/session'
+import { useBusinessRow, useUser } from '@/session'
 
 /**
  * The credit balance, once payments are live (Phase 4). The slot is kept in the layout so the
@@ -14,20 +18,64 @@ function BalanceSlot() {
   return null
 }
 
+function EmptyHistory() {
+  return (
+    <div className="border-rule flex flex-col items-center gap-2 rounded-md border border-dashed px-4 py-8 text-center">
+      <FileText aria-hidden="true" className="text-muted-foreground size-8" />
+      <p className="font-medium">No estimates yet</p>
+      <p className="text-muted-foreground max-w-[32ch] text-sm">
+        Your drafts and the estimates you send will be listed here.
+      </p>
+    </div>
+  )
+}
+
 function History() {
-  // Phase 2 lists drafts and sent estimates here (title, customer, date, range, delivery status).
+  const user = useUser()
+  const business = useBusinessRow()
+  const history = useEstimateHistory(user.id)
+  let body
+  if (history.isPending) body = <LoadingBlock label="Loading your estimates" />
+  else if (history.isError)
+    body = (
+      <ErrorBlock
+        message="Could not load your estimates. Check your signal and try again."
+        onRetry={() => void history.refetch()}
+      />
+    )
+  else if (history.data.length === 0) body = <EmptyHistory />
+  else {
+    const identity = businessIdentity(business)
+    body = (
+      <ul className="divide-rule border-rule flex flex-col divide-y rounded-md border">
+        {history.data.map((entry) => {
+          const line = historyLine(entry, identity)
+          return (
+            <li key={entry.estimate.id}>
+              <Link
+                to={`/estimates/${entry.estimate.id}`}
+                className="hover:bg-soft flex min-h-16 flex-col gap-0.5 px-4 py-3"
+              >
+                <span className="flex items-baseline justify-between gap-3">
+                  <span className="font-medium">{line.title}</span>
+                  <span className="shrink-0 text-sm font-medium">{line.status}</span>
+                </span>
+                <span className="text-muted-foreground text-sm">
+                  {[line.customer, line.date, line.range].filter(Boolean).join(' · ')}
+                </span>
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+    )
+  }
   return (
     <section aria-labelledby="history-heading" className="flex flex-col gap-3">
       <h2 id="history-heading" className="text-title font-medium">
         Your estimates
       </h2>
-      <div className="border-rule flex flex-col items-center gap-2 rounded-md border border-dashed px-4 py-8 text-center">
-        <FileText aria-hidden="true" className="text-muted-foreground size-8" />
-        <p className="font-medium">No estimates yet</p>
-        <p className="text-muted-foreground max-w-[32ch] text-sm">
-          Your drafts and the estimates you send will be listed here.
-        </p>
-      </div>
+      {body}
     </section>
   )
 }
@@ -60,27 +108,6 @@ export function HomePage() {
       </div>
 
       <History />
-    </AppLayout>
-  )
-}
-
-export function ComingNextPage({ what }: { what: 'record' | 'type' }) {
-  return (
-    <AppLayout>
-      <div className="flex flex-col gap-3 pt-2">
-        <h1 className="text-section font-medium">Coming next</h1>
-        <p className="text-muted-foreground">
-          {what === 'record'
-            ? 'Recording a site visit is being built now. It will be here shortly.'
-            : 'Typing up a job is being built now. It will be here shortly.'}
-        </p>
-        <Link
-          to="/home"
-          className={cn(buttonVariants({ variant: 'outline' }), 'h-12 self-start px-6 text-base')}
-        >
-          Back to home
-        </Link>
-      </div>
     </AppLayout>
   )
 }

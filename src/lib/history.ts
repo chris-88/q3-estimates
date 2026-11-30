@@ -1,0 +1,56 @@
+import type { HistoryEntry } from '@/api/estimates'
+import { formatDay } from '@/components/public-estimate-view'
+import {
+  STATE_LABELS,
+  activePriceInput,
+  canPublish,
+  displayState,
+  dublinDate,
+  readScope,
+  type BusinessIdentity,
+} from '@/lib/estimate'
+import { calculatePrice, formatEuroRange } from '@/lib/pricing'
+import { estimateForPublish, readPricing } from './estimate-row'
+
+export type HistoryLine = {
+  title: string
+  customer: string | null
+  date: string
+  range: string | null
+  status: string
+}
+
+/**
+ * One row of Home's list. A sent estimate shows the range it went out with; a draft shows the
+ * range its current figures give, if they are complete. A state from a newer release shows as
+ * "Updated" instead of failing the list.
+ */
+export function historyLine(
+  entry: HistoryEntry,
+  business: BusinessIdentity,
+  now = new Date(),
+): HistoryLine {
+  const { estimate, version, link } = entry
+  const scope = readScope(estimate.draft)
+  const publishable =
+    estimate.state === 'draft' ? canPublish(estimateForPublish(estimate), business).ok : false
+  const state = displayState({
+    state: estimate.state,
+    publishable,
+    linkExpiresAt: link && link.revoked_at === null ? link.expires_at : null,
+    now,
+  })
+  let range: string | null = null
+  if (version) range = formatEuroRange(version.lower_cents, version.upper_cents)
+  else {
+    const priced = calculatePrice(activePriceInput(readPricing(estimate)))
+    if (priced.ok) range = formatEuroRange(priced.quote.lowerCents, priced.quote.upperCents)
+  }
+  return {
+    title: scope.title ?? 'Untitled estimate',
+    customer: estimate.customer_name,
+    date: formatDay(dublinDate(new Date(version?.created_at ?? estimate.updated_at))),
+    range,
+    status: STATE_LABELS[state],
+  }
+}
