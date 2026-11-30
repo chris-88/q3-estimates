@@ -57,5 +57,17 @@ select pg_temp.expect((select summary -> 'estimates' -> 0 ->> 'operations' from 
 select pg_temp.expect((select summary ->> 'balanceMicros' from s where who = 'b') = '0', 'B sees only her own (zero)');
 select pg_temp.expect((select jsonb_array_length(summary -> 'estimates') from s where who = 'b') = 0, 'B sees no estimates of A');
 select pg_temp.expect((select summary ->> 'tariffVersion' from s where who = 'b') = 'v0-placeholder', 'tariff version');
+select pg_temp.expect((select summary ? 'salesEnabled' from s where who = 'a'), 'salesEnabled is reported');
+
+-- salesEnabled follows what the functions last reported, and goes false when that is stale.
+select private.set_flag('sales_enabled', true);
+select pg_temp.expect(private.sales_enabled(), 'sales on');
+update private.service_flags set updated_at = now() - interval '16 minutes' where key = 'sales_enabled';
+select pg_temp.expect(not private.sales_enabled(), 'a stale report reads as off');
+select private.set_flag('sales_enabled', false);
+select pg_temp.expect(not private.sales_enabled(), 'sales off');
+set local role authenticated;
+select pg_temp.expect_error('select private.set_flag(''sales_enabled'', true)', '42501');
+reset role;
 
 rollback;

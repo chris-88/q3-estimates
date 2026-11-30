@@ -194,6 +194,11 @@ export class FakeDb implements Db {
     if (r) r.error = error
     return Promise.resolve()
   }
+  salesFlag: boolean | null = null
+  setSalesFlag(open: boolean) {
+    this.salesFlag = open
+    return Promise.resolve()
+  }
   cronSecretValue: string | null = 'cron-secret'
   cronSecret() {
     return Promise.resolve(this.cronSecretValue)

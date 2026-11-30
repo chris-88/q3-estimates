@@ -106,6 +106,11 @@ describe('function contracts', () => {
       ],
     })
     expect(s.estimates).toHaveLength(1)
+    // salesEnabled passes through untouched for the app to read.
+    expect(CreditSummarySchema.parse({ ...s, salesEnabled: true })).toHaveProperty(
+      'salesEnabled',
+      true,
+    )
     expect(s.estimates[0]?.reservedMicros).toBe(44_600)
   })
 

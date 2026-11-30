@@ -202,6 +202,8 @@ export const CreditSummarySchema = z.looseObject({
   freeAllowanceApplies: z.boolean(),
   tariffVersion: z.string().nullable(),
   tariffApproved: z.boolean().nullable(),
+  // `salesEnabled` (boolean, round 4) passes through this loose schema untyped: the app already
+  // reads it as boolean | null (absent on an older server), so it is not declared here.
   /** One entry per estimate with processed usage, newest first. A malformed entry is dropped. */
   estimates: z.array(z.unknown()).transform((items) =>
     items.flatMap((item) => {

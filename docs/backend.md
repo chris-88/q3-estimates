@@ -362,16 +362,26 @@ half-up to the cent, for display only); never do arithmetic on the rounded figur
 ### RPC `credit_summary() returns jsonb` (signed in)
 
 Parse with `CreditSummarySchema`: `{ balanceMicros, reservedMicros, availableMicros,
-freeDraftLimit, freeDraftsRemaining, freeAllowanceApplies, tariffVersion, tariffApproved,
+freeDraftLimit, freeDraftsRemaining, freeAllowanceApplies, tariffVersion, tariffApproved, salesEnabled,
 estimates: [{ estimateId, free, usageMicros, unbilledMicros, reservedMicros, settledMicros,
 operations }] }`. `estimates` lists estimates with processed usage, newest first: use
 `usageMicros` for the small usage indicator (and `free` to say "free draft"). Only the signed-in
 trader's figures; anon cannot call it.
 
+`salesEnabled` (round 4): true only when the functions have the Stripe secret key, the webhook
+secret and `Q3E_SALES_ENABLED=true`. Hide "Add €10" when it is false or absent (an older server).
+The database cannot read the functions' environment, so the functions report it into
+`private.service_flags`: every 5 minutes (the pg_cron cleanup tick) and on every `checkout` and
+`stripe-webhook` call. A report older than 15 minutes reads as false. So after a change to the
+switch or the keys (and a functions restart), it can take up to 5 minutes to show.
+`CreditSummarySchema` passes it through untyped.
+
 ### `checkout` (signed in)
 
 Request `CheckoutRequestSchema` `{ product?: 'founding_pack' }` (no amount: the price is fixed on
-the server). Response `CheckoutResponseSchema`:
+the server). The Stripe page offers cards only (`allowed_payment_method_types[0]=card`; Apple Pay
+and Google Pay are card wallets and stay on), so no Klarna, Revolut Pay, MB WAY or bank methods.
+Checkout also stays closed (`payments_not_configured`) without the webhook secret. Response `CheckoutResponseSchema`:
 
 - `{ status: 'checkout_created', orderId, url }`: open `url` (Stripe's hosted page). Stripe returns
   the trader to `https://est.q3interiors.ie/#/credits?checkout=success` or `?checkout=cancelled`;

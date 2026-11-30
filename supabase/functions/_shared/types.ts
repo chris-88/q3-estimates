@@ -125,6 +125,8 @@ export interface Db {
   outboxFailed(id: number, error: string): Promise<void>
   /** A permanent refusal: keep the error, never retry. */
   outboxGiveUp(id: number, error: string): Promise<void>
+  /** Report whether top-ups are open (credit_summary.salesEnabled reads it). */
+  setSalesFlag(open: boolean): Promise<void>
   /** The pg_cron secret from Vault (private.cron_secret), or null. */
   cronSecret(): Promise<string | null>
   createOrder(
