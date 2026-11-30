@@ -1,0 +1,150 @@
+// In-memory ports for the handler tests. Simple stand-ins: the real rules (allowance, owner
+// checks, immutability) are proven against Postgres in supabase/tests/estimates.sql.
+import type {
+  BusinessRow,
+  ClaimOutcome,
+  Db,
+  EstimateRow,
+  Extractor,
+  PublishArgs,
+  ResolvedLink,
+  Storage,
+  Transcriber,
+  Usage,
+} from '../types.ts'
+
+export const OWNER = 'a0000000-0000-4000-8000-00000000000a'
+export const OTHER = 'b0000000-0000-4000-8000-00000000000b'
+export const ESTIMATE = '6f1e2d3c-4b5a-4987-8a6b-5c4d3e2f1a0b'
+
+type Op = {
+  owner: string
+  status: 'pending' | 'succeeded' | 'failed'
+  usage: Usage
+  result?: unknown
+  error?: string
+}
+type Link = PublishArgs & { revoked: boolean; views: number }
+
+export class FakeDb implements Db {
+  estimates = new Map<string, { owner: string; row: EstimateRow }>()
+  businesses = new Map<string, BusinessRow>()
+  ops = new Map<string, Op>()
+  links = new Map<string, Link>()
+  published: PublishArgs[] = []
+  deleted: string[] = []
+  due: string[] = []
+  claimOverride: ClaimOutcome | null = null
+  rateAllowed = true
+
+  getEstimate(owner: string, id: string) {
+    const e = this.estimates.get(id)
+    return Promise.resolve(e && e.owner === owner ? e.row : null)
+  }
+  getBusiness(owner: string) {
+    return Promise.resolve(this.businesses.get(owner) ?? null)
+  }
+  claimAi(owner: string, estimateId: string, operationId: string): Promise<ClaimOutcome> {
+    if (this.claimOverride) return Promise.resolve(this.claimOverride)
+    const e = this.estimates.get(estimateId)
+    if (!e || e.owner !== owner) return Promise.resolve({ outcome: 'not_found' })
+    const op = this.ops.get(operationId)
+    if (op?.status === 'succeeded') return Promise.resolve({ outcome: 'replay', result: op.result })
+    this.ops.set(operationId, { owner, status: 'pending', usage: {} })
+    return Promise.resolve({ outcome: 'claimed', freeDraftsRemaining: 2 })
+  }
+  completeAi(operationId: string, usage: Usage, result: unknown) {
+    const op = this.ops.get(operationId)
+    if (op) Object.assign(op, { status: 'succeeded', usage, result })
+    return Promise.resolve()
+  }
+  failAi(operationId: string, error: string, usage: Usage) {
+    const op = this.ops.get(operationId)
+    if (op) Object.assign(op, { status: 'failed', usage, error })
+    return Promise.resolve()
+  }
+  freeDraftsRemaining() {
+    return Promise.resolve(2)
+  }
+  audioDue() {
+    return Promise.resolve(this.due)
+  }
+  markAudioDeleted(paths: string[]) {
+    this.deleted.push(...paths)
+    return Promise.resolve()
+  }
+  publish(args: PublishArgs) {
+    const e = this.estimates.get(args.estimateId)
+    if (!e || e.owner !== args.owner) return Promise.resolve({ outcome: 'not_found' as const })
+    this.published.push(args)
+    this.links.set(args.tokenHash, { ...args, revoked: false, views: 0 })
+    return Promise.resolve({
+      outcome: 'published' as const,
+      versionId: 'v1',
+      versionNumber: this.published.length,
+      expiresAt: '2026-12-30T12:00:00.000Z',
+    })
+  }
+  revoke(owner: string, estimateId: string) {
+    const e = this.estimates.get(estimateId)
+    if (!e || e.owner !== owner) return Promise.resolve(null)
+    let n = 0
+    for (const l of this.links.values())
+      if (l.estimateId === estimateId && !l.revoked) {
+        l.revoked = true
+        n += 1
+      }
+    return Promise.resolve(n)
+  }
+  resolveLink(tokenHash: string): Promise<ResolvedLink | null> {
+    const l = this.links.get(tokenHash)
+    return Promise.resolve(l && !l.revoked ? { snapshot: l.snapshot, logoPath: l.logoPath } : null)
+  }
+  async recordView(tokenHash: string) {
+    const r = await this.resolveLink(tokenHash)
+    const l = this.links.get(tokenHash)
+    if (r && l) l.views += 1
+    return r
+  }
+  rateLimitTake() {
+    return Promise.resolve(this.rateAllowed)
+  }
+}
+
+export class FakeStorage implements Storage {
+  audio = new Map<string, { bytes: Uint8Array; contentType: string }>()
+  removed: string[] = []
+  getAudio(path: string) {
+    return Promise.resolve(this.audio.get(path) ?? null)
+  }
+  removeAudio(paths: string[]) {
+    this.removed.push(...paths)
+    for (const p of paths) this.audio.delete(p)
+    return Promise.resolve()
+  }
+  signLogo(path: string) {
+    return Promise.resolve(`https://api.example.com/storage/v1/object/sign/logos/${path}?token=t`)
+  }
+}
+
+export function fakeExtractor(output: unknown, fail = false): Extractor & { calls: string[] } {
+  const calls: string[] = []
+  return {
+    provider: 'fake',
+    model: 'fake-1',
+    calls,
+    extract(notes) {
+      calls.push(notes)
+      if (fail) return Promise.reject(new Error('boom'))
+      return Promise.resolve({ output, inputTokens: 900, outputTokens: 200 })
+    },
+  }
+}
+
+export function fakeTranscriber(text: string, durationSeconds = 60): Transcriber {
+  return {
+    provider: 'fake-stt',
+    model: 'fake-stt-1',
+    transcribe: () => Promise.resolve({ text, durationSeconds }),
+  }
+}

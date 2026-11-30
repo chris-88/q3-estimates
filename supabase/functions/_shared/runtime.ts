@@ -1,0 +1,45 @@
+// Wiring for the functions (Deno only): configuration from the functions container's
+// environment (docker-compose.q3-estimates.yml in the infra repo), the trader check, and the
+// concrete ports. Secrets are read here and never logged.
+import { createExtractor, createTranscriber } from './ai.ts'
+import { createDb } from './db.ts'
+import { createStorage } from './storage.ts'
+import type { Storage } from './types.ts'
+
+export const env = (name: string) => Deno.env.get(name)?.trim() || null
+
+const supabaseUrl = env('SUPABASE_URL') ?? 'http://api-gw:8000'
+const publicUrl = env('SUPABASE_PUBLIC_URL') ?? 'https://api.chrisquinn.ie/q3-estimates'
+const anonKey = env('SUPABASE_ANON_KEY')
+const serviceKey = env('SUPABASE_SERVICE_ROLE_KEY')
+
+export const db = () => createDb()
+
+export function storage(): Storage | null {
+  return serviceKey ? createStorage({ url: supabaseUrl, publicUrl, serviceKey }) : null
+}
+
+export const extractor = () => createExtractor(env)
+export const transcriber = () => createTranscriber(env)
+
+/**
+ * The secret that keys the address hash for the public rate limits. Q3E_ADDRESS_SECRET when set;
+ * otherwise the service key, which is secret and stable, so the hashes still cannot be reversed.
+ */
+export const addressSecret = () => env('Q3E_ADDRESS_SECRET') ?? serviceKey ?? 'unset'
+
+/** The signed-in trader behind the request's bearer token, checked with GoTrue, or null. */
+export async function traderId(req: Request): Promise<string | null> {
+  const auth = req.headers.get('authorization')
+  if (!auth?.startsWith('Bearer ') || !anonKey) return null
+  const res = await fetch(`${supabaseUrl}/auth/v1/user`, {
+    headers: { Authorization: auth, apikey: anonKey },
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (!res.ok) {
+    await res.body?.cancel()
+    return null
+  }
+  const user = (await res.json()) as { id?: string; role?: string }
+  return user.id && user.role === 'authenticated' ? user.id : null
+}
