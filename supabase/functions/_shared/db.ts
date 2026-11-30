@@ -20,8 +20,11 @@ const num = (v: unknown): number | null => (v === null || v === undefined ? null
 const iso = (v: unknown) => new Date(v as string).toISOString()
 
 function link(row: Record<string, unknown> | undefined): ResolvedLink | null {
-  const value = row?.link as { snapshot?: unknown; logo_path?: string | null } | null | undefined
-  return value ? { snapshot: value.snapshot, logoPath: value.logo_path ?? null } : null
+  const value = row?.link as
+    { snapshot?: unknown; logo_path?: string | null; link_id?: string } | null | undefined
+  return value
+    ? { snapshot: value.snapshot, logoPath: value.logo_path ?? null, linkId: value.link_id }
+    : null
 }
 
 export function createDb(): Db {
@@ -30,7 +33,7 @@ export function createDb(): Db {
     async getEstimate(owner, id) {
       const [r] = await q`
         select id, state, customer_email, customer_phone, draft, price_mode, detailed_inputs,
-               single_inputs, range_pct, tax_mode, tax_rate_pct
+               single_inputs, range_pct, tax_mode, tax_rate_pct, enquiry_ref
         from public.estimates where id = ${id} and owner_id = ${owner}`
       if (!r) return null
       return {
@@ -45,7 +48,49 @@ export function createDb(): Db {
         rangePct: num(r.range_pct),
         taxMode: r.tax_mode,
         taxRatePct: num(r.tax_rate_pct),
+        enquiryRef: r.enquiry_ref ?? null,
       }
+    },
+    async houseMember(owner) {
+      const [r] = await q`select * from private.active_house(${owner})`
+      if (!r) return null
+      return {
+        house: { name: r.house_name, phone: r.house_phone, email: r.house_email },
+        checkedAt: iso(r.checked_at),
+        confirmedAt: iso(r.confirmed_at),
+      }
+    },
+    async recordHouseCheck(owner, house) {
+      await q`select private.record_house_check(${owner}, ${house !== null}, ${house?.name ?? null},
+        ${house?.phone ?? null}, ${house?.email ?? null})`
+    },
+    async touchHouseCheck(owner) {
+      await q`select private.touch_house_check(${owner})`
+    },
+    async setNextStep(versionId, label, url) {
+      await q`select private.set_next_step(${versionId}, ${label}, ${url})`
+    },
+    async nextStepForLink(linkId) {
+      const [r] = await q`select private.next_step_for_link(${linkId}) as n`
+      const n = r?.n as { label?: string; url?: string } | null
+      return n?.label && n.url ? { label: n.label, url: n.url } : null
+    },
+    async outboxClaim(limit, estimateId) {
+      const rows = await q`select id, estimate_id, version_id, kind, payload
+        from private.outbox_claim(${limit}, ${estimateId})`
+      return rows.map((r) => ({
+        id: Number(r.id),
+        estimateId: r.estimate_id,
+        versionId: r.version_id,
+        kind: r.kind,
+        payload: r.payload,
+      }))
+    },
+    async outboxDelivered(id) {
+      await q`select private.outbox_delivered(${id})`
+    },
+    async outboxFailed(id, error) {
+      await q`select private.outbox_failed(${id}, ${error})`
     },
     async getBusiness(owner) {
       const [r] = await q`

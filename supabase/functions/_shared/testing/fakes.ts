@@ -6,6 +6,8 @@ import type {
   Db,
   EstimateRow,
   Extractor,
+  HouseMembership,
+  OutboxRow,
   PublishArgs,
   PublishOutcome,
   ResolvedLink,
@@ -102,7 +104,9 @@ export class FakeDb implements Db {
   }
   resolveLink(tokenHash: string): Promise<ResolvedLink | null> {
     const l = this.links.get(tokenHash)
-    return Promise.resolve(l && !l.revoked ? { snapshot: l.snapshot, logoPath: l.logoPath } : null)
+    return Promise.resolve(
+      l && !l.revoked ? { snapshot: l.snapshot, logoPath: l.logoPath, linkId: l.estimateId } : null,
+    )
   }
   async recordView(tokenHash: string) {
     const r = await this.resolveLink(tokenHash)
@@ -135,6 +139,55 @@ export class FakeDb implements Db {
     if (this.credits.some((c) => c.eventId === e.eventId)) return Promise.resolve('duplicate')
     this.credits.push(e)
     return Promise.resolve('credited')
+  }
+  houses = new Map<string, HouseMembership>()
+  nextSteps = new Map<string, { label: string; url: string }>()
+  outbox: (OutboxRow & { delivered: boolean; attempts: number; error?: string })[] = []
+  houseMember(owner: string) {
+    return Promise.resolve(this.houses.get(owner) ?? null)
+  }
+  recordHouseCheck(owner: string, house: HouseMembership['house'] | null) {
+    const now = new Date().toISOString()
+    if (house) this.houses.set(owner, { house, checkedAt: now, confirmedAt: now })
+    else this.houses.delete(owner)
+    return Promise.resolve()
+  }
+  touchHouseCheck(owner: string) {
+    const h = this.houses.get(owner)
+    if (h) h.checkedAt = new Date().toISOString()
+    return Promise.resolve()
+  }
+  setNextStep(versionId: string, label: string, url: string) {
+    if (!this.nextSteps.has(versionId)) this.nextSteps.set(versionId, { label, url })
+    return Promise.resolve()
+  }
+  nextStepForLink(linkId: string) {
+    return Promise.resolve(this.nextSteps.get(linkId) ?? null)
+  }
+  outboxClaim(limit: number, estimateId: string | null) {
+    const due = this.outbox
+      .filter((r) => !r.delivered && (estimateId === null || r.estimateId === estimateId))
+      .slice(0, limit)
+    for (const r of due) r.attempts += 1
+    return Promise.resolve(
+      due.map(({ id, estimateId, versionId, kind, payload }) => ({
+        id,
+        estimateId,
+        versionId,
+        kind,
+        payload,
+      })),
+    )
+  }
+  outboxDelivered(id: number) {
+    const r = this.outbox.find((x) => x.id === id)
+    if (r) r.delivered = true
+    return Promise.resolve()
+  }
+  outboxFailed(id: number, error: string) {
+    const r = this.outbox.find((x) => x.id === id)
+    if (r) r.error = error
+    return Promise.resolve()
   }
   cronSecretValue: string | null = 'cron-secret'
   cronSecret() {

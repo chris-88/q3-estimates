@@ -3,7 +3,7 @@
 // estimate" tap: records delivery evidence once and returns the allowlisted snapshot). Invalid,
 // expired and revoked tokens all get the same `not_available` answer. Tokens travel in the POST
 // body, never the URL, so no gateway or proxy log holds one.
-import { PublicRequestSchema, PublicSnapshotSchema } from '../_lib/estimate/index.ts'
+import { isNextStepUrl, PublicRequestSchema, PublicSnapshotSchema } from '../_lib/estimate/index.ts'
 import { clientAddress, hmacHex, sha256Hex } from './crypto.ts'
 import { fail, ok, type HandlerResult } from './http.ts'
 import type { Db, ResolvedLink, Storage } from './types.ts'
@@ -13,6 +13,8 @@ export type PublicDeps = {
   storage: Storage | null
   /** Keys the address hash for the rate limiter. */
   addressSecret: string
+  /** Round 3: after a view of a link, deliver any bridge event it queued (never awaited). */
+  afterView?: () => void
 }
 
 /** Per address per hour. Generous for a customer, tight for anyone guessing tokens. */
@@ -61,6 +63,7 @@ export async function handlePublicEstimate(
       logoUrl: await logoUrl(link, deps),
       initials: snapshot.business.initials,
     },
+    ...(snapshot.house ? { house: true } : {}),
   })
 }
 
@@ -76,5 +79,10 @@ export async function handlePublicView(
   if (!link) return ok(NOT_AVAILABLE)
   const estimate = allowlisted(link.snapshot, await logoUrl(link, deps))
   if (!estimate) return ok(NOT_AVAILABLE)
+  if (estimate.house) deps.afterView?.()
+  // The next step lives beside the immutable snapshot; its host is checked again on the way out.
+  const next = link.linkId ? await deps.db.nextStepForLink(link.linkId).catch(() => null) : null
+  if (next && isNextStepUrl(next.url) && next.label.length <= 60)
+    return ok({ status: 'viewed', estimate: { ...estimate, nextStep: next } })
   return ok({ status: 'viewed', estimate })
 }

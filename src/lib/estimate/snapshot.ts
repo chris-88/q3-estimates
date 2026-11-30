@@ -35,8 +35,54 @@ export const PublicSnapshotSchema = z.strictObject({
   /** YYYY-MM-DD, Europe/Dublin, the day it was published. */
   estimateDate: z.iso.date(),
   notice: z.string().min(1).max(300),
+  /** Round 3: sent by Q3 Interiors staff. Show the bundled Q3 Interiors wordmark. */
+  house: z.literal(true).optional(),
+  /**
+   * Round 3: the customer's next step ("Get my quote"). Never stored in the snapshot: served
+   * beside it by public-estimate-view, and only ever a https://book.q3interiors.ie/ link.
+   */
+  nextStep: z
+    .strictObject({ label: z.string().min(1).max(60), url: z.url() })
+    .refine((s) => isNextStepUrl(s.url))
+    .optional(),
 })
 export type PublicSnapshot = z.infer<typeof PublicSnapshotSchema>
+
+export const NEXT_STEP_HOST = 'book.q3interiors.ie'
+
+/** Only an https link on the booking site may be offered to a customer as a next step. */
+export function isNextStepUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > 500) return false
+  try {
+    const url = new URL(value)
+    return (
+      url.protocol === 'https:' &&
+      url.hostname === NEXT_STEP_HOST &&
+      url.port === '' &&
+      url.username === '' &&
+      url.password === ''
+    )
+  } catch {
+    return false
+  }
+}
+
+/** The house (Q3 Interiors) as the sender: what house-status returns. */
+export type House = { name: string; phone: string | null; email: string | null }
+
+/** House estimates always say "VAT included" (the agreed Q3 meaning of an estimate). */
+export const HOUSE_TAX_MODE = 'included'
+
+/** A house member's sender identity for canPublish: the house details, VAT included. */
+export function houseIdentity(house: House) {
+  return {
+    name: house.name,
+    email: house.email,
+    phone: house.phone,
+    taxMode: HOUSE_TAX_MODE,
+    taxRatePct: null,
+  }
+}
 
 export type SnapshotBusiness = BusinessIdentity & { initials: string | null }
 
@@ -65,6 +111,8 @@ export function buildPublicSnapshot(args: {
   range: { lowerCents: number; upperCents: number }
   taxLabel: string
   publishedAt: Date
+  /** Round 3: a house estimate (logo comes from the app, not storage). */
+  house?: boolean
 }): PublicSnapshot {
   const { scope, business } = args
   const name = (business.name ?? '').trim()
@@ -88,5 +136,6 @@ export function buildPublicSnapshot(args: {
     taxLabel: args.taxLabel,
     estimateDate: dublinDate(args.publishedAt),
     notice: ESTIMATE_NOTICE,
+    ...(args.house ? { house: true } : {}),
   })
 }
