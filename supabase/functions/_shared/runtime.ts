@@ -30,6 +30,13 @@ export const transcriber = () => (audioEnabled() ? createTranscriber(env) : null
  */
 export const addressSecret = () => env('Q3E_ADDRESS_SECRET') ?? serviceKey ?? 'unset'
 
+/** Sales are off unless Q3E_SALES_ENABLED=true and the Stripe keys are set. */
+export const commerceConfig = () => ({
+  salesEnabled: env('Q3E_SALES_ENABLED') === 'true',
+  secretKey: env('Q3E_STRIPE_SECRET_KEY'),
+  webhookSecret: env('Q3E_STRIPE_WEBHOOK_SECRET'),
+})
+
 /** The signed-in trader behind the request's bearer token, checked with GoTrue, or null. */
 export async function traderId(req: Request): Promise<string | null> {
   const auth = req.headers.get('authorization')

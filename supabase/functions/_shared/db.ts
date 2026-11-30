@@ -142,6 +142,21 @@ export function createDb(): Db {
       const [r] = await q`select private.record_view(${tokenHash}) as link`
       return link(r)
     },
+    async createOrder(owner) {
+      const [r] = await q`select private.create_order(${owner}) as o`
+      const o = r?.o as { outcome: string; order_id?: string; price_cents?: number }
+      if (o.outcome !== 'created') return { outcome: 'rate_limited' }
+      return { outcome: 'created', orderId: String(o.order_id), priceCents: Number(o.price_cents) }
+    },
+    async attachCheckoutSession(orderId, sessionId, livemode) {
+      await q`select private.attach_checkout_session(${orderId}, ${sessionId}, ${livemode})`
+    },
+    async creditCheckout(e) {
+      const [r] = await q`
+        select private.credit_checkout(${e.eventId}, ${e.eventType}, ${e.sessionId},
+          ${e.paymentStatus}, ${e.amountTotal}, ${e.currency}, ${e.livemode}) ->> 'outcome' as o`
+      return String(r?.o)
+    },
     async cronSecret() {
       const [r] = await q`select private.cron_secret() as s`
       return (r?.s as string | null) ?? null

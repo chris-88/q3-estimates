@@ -96,12 +96,12 @@ check "balance after settlement" \
   "$("${PSQL[@]}" -c "select row(balance_micros, reserved_micros)::text from private.account_balance('$OWNER')")" "(4000000,0)"
 
 # 3. One paid checkout session credited by two sessions at once (a webhook retry racing).
-if "${PSQL[@]}" -c "select to_regprocedure('private.credit_checkout(text,text,text,bigint,text,boolean)') is not null" | grep -q t; then
+if "${PSQL[@]}" -c "select to_regprocedure('private.credit_checkout(text,text,text,text,bigint,text,boolean)') is not null" | grep -q t; then
   "${PSQL[@]}" -c "insert into public.orders (id, owner_id, product, price_cents, credit_micros, status, stripe_session_id)
     values (gen_random_uuid(), '$OWNER', 'founding_pack', 1000, 10000000, 'open', 'cs_race_$OWNER')" >/dev/null
   credit() {
     "${PSQL[@]}" -c "begin" -c "select private.credit_checkout('evt_race_$OWNER', 'checkout.session.completed',
-      'cs_race_$OWNER', 1000, 'eur', false)" -c "select pg_sleep(0.5)" -c "commit" >/dev/null
+      'cs_race_$OWNER', 'paid', 1000, 'eur', false)" -c "select pg_sleep(0.5)" -c "commit" >/dev/null
   }
   credit &
   credit &

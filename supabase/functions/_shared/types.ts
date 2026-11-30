@@ -98,6 +98,22 @@ export interface Db {
   rateLimitTake(bucket: string, addrHash: string, limit: number): Promise<boolean>
   /** The pg_cron secret from Vault (private.cron_secret), or null. */
   cronSecret(): Promise<string | null>
+  createOrder(
+    owner: string,
+  ): Promise<
+    { outcome: 'created'; orderId: string; priceCents: number } | { outcome: 'rate_limited' }
+  >
+  attachCheckoutSession(orderId: string, sessionId: string, livemode: boolean): Promise<void>
+  /** Applies one verified Stripe event; returns the outcome (see private.credit_checkout). */
+  creditCheckout(event: {
+    eventId: string
+    eventType: string
+    sessionId: string
+    paymentStatus: string
+    amountTotal: number | null
+    currency: string
+    livemode: boolean
+  }): Promise<string>
 }
 
 export interface Storage {
