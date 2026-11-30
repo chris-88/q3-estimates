@@ -1,4 +1,5 @@
-import { Navigate, Route, Routes } from 'react-router'
+import { Navigate, Route, Routes, useLocation } from 'react-router'
+import { CreditsPage } from '@/pages/credits-page'
 import { EstimateEditorPage } from '@/pages/estimate-editor-page'
 import { EstimateStatusPage } from '@/pages/estimate-status-page'
 import { HomePage } from '@/pages/home-page'
@@ -10,6 +11,12 @@ import { PrivacyPage, TermsPage } from '@/pages/legal-pages'
 import { SettingsPage, SetupPage } from '@/pages/setup-pages'
 import { SignInPage } from '@/pages/sign-in-page'
 import { RequireBusiness, RequireSignedIn, SessionProvider, SignedOutOnly } from '@/session'
+
+/** A new query (back from Stripe) starts the Credits screen afresh, so its polling starts. */
+function CreditsRoute() {
+  const { search } = useLocation()
+  return <CreditsPage key={search} />
+}
 
 export default function App() {
   return (
@@ -46,6 +53,7 @@ export default function App() {
             <Route path="/estimates/:id/edit" element={<EstimateEditorPage />} />
             <Route path="/estimates/:id/send" element={<SendPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/credits" element={<CreditsRoute />} />
           </Route>
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

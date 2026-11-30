@@ -1,0 +1,148 @@
+import { expect, test, type Page } from '@playwright/test'
+import {
+  GOOD_CODE,
+  expectNoSidewaysScroll,
+  fakeBackend,
+  newWorld,
+  snap,
+  type World,
+} from './fake-backend'
+import { fakeEstimates, newEstimatesWorld, type EstimatesWorld } from './fake-estimates'
+
+let world: World
+let ew: EstimatesWorld
+
+test.beforeEach(async ({ page }) => {
+  world = newWorld()
+  world.business = {
+    owner_id: '00000000-0000-4000-8000-0000000000e1',
+    name: 'Murphy Plastering',
+    logo_path: null,
+    initials: 'MP',
+    phone: null,
+    email: 'office@example.com',
+    daily_rate_cents: 30000,
+    company_cost_pct: 10,
+    profit_pct: 20,
+    range_pct: 10,
+    tax_mode: 'included',
+    tax_rate_pct: null,
+  }
+  ew = newEstimatesWorld()
+  await fakeBackend(page, world)
+  await fakeEstimates(page, world, ew)
+})
+
+async function signIn(page: Page) {
+  await page.goto('/#/sign-in')
+  await page.getByLabel('Email').fill('trader@example.com')
+  await page.getByRole('button', { name: 'Send code' }).click()
+  await page.getByLabel('Six-digit code').fill(GOOD_CODE)
+  await expect(page.getByRole('heading', { name: 'Murphy Plastering' })).toBeVisible()
+}
+
+test('credits with payments off: top-ups open soon, nothing dead left on screen', async ({
+  page,
+}) => {
+  ew.credits.availableMicros = 2_500_000
+  ew.credits.ledger.push({
+    id: 1,
+    event_type: 'adjustment',
+    amount_micros: 2_500_000,
+    version_id: null,
+    created_at: '2026-11-30T10:00:00Z',
+  })
+  await signIn(page)
+  const balance = page.getByRole('link', { name: /€2\.50/ })
+  await expect(balance).toContainText('3 free drafts left')
+  await balance.click()
+
+  await expect(page.getByRole('heading', { name: 'Credit' })).toBeVisible()
+  await expect(page.getByText('3 of 3 free drafts left.')).toBeVisible()
+  await expect(
+    page.getByText('Put €10 in and we add €10 in usage credit. No subscription.'),
+  ).toBeVisible()
+  await expect(page.getByText('Adjustment')).toBeVisible()
+  await expect(page.getByText(/10 an hour and 30 a day/)).toBeVisible()
+  await expect(page.getByText(/estimates? per €10/i)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Add €10' }).click()
+  await expect(page.getByText('Top-ups open soon. Nothing has been charged.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Add €10' })).toHaveCount(0)
+  await expectNoSidewaysScroll(page)
+  await snap(page, '20-credits')
+
+  // Back from Stripe: a message, then the summary is polled; the page itself adds nothing.
+  await page.goto('/#/credits?checkout=success')
+  await expect(page.getByText('Payment received. Your balance updates in a moment.')).toBeVisible()
+  await expect(page.getByText('€2.50', { exact: true })).toBeVisible()
+  ew.credits.availableMicros = 22_500_000
+  await expect(page.getByText('€22.50', { exact: true })).toBeVisible({ timeout: 8000 })
+  await page.goto('/#/credits?checkout=cancelled')
+  await expect(page.getByText('Payment cancelled. Nothing was charged.')).toBeVisible()
+})
+
+test('not enough credit: to Credits and back without losing the estimate', async ({ page }) => {
+  ew.aiConfigured = true
+  ew.credits.freeRemaining = 0
+  ew.credits.availableMicros = 5_000
+  await signIn(page)
+  await page.getByRole('link', { name: 'New estimate' }).click()
+  await page.getByLabel('The job').fill('Bathroom refit for Aoife in Phibsboro.')
+  await page.getByRole('button', { name: 'Read my notes' }).click()
+
+  await expect(
+    page.getByText('Usage so far €0.01. Charged only when your customer opens the estimate.'),
+  ).toBeVisible()
+  for (const box of await page.getByRole('checkbox', { name: /^Keep line/ }).all())
+    await box.check()
+  await page.getByRole('button', { name: 'Use Materials €1,200.00' }).click()
+  await page.getByRole('button', { name: 'Use 5 days' }).click()
+  await page.getByRole('radio', { name: /Another way/ }).check()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Check and send' }).click()
+
+  await expect(
+    page.getByText('Usage for this estimate: €0.01. Available: €0.01.', { exact: false }),
+  ).toBeVisible()
+  await expect(
+    page.getByText('You are only charged when your customer opens the estimate.', { exact: false }),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Yes, create the link' })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Add credit' }).click()
+  await expect(page.getByRole('heading', { name: 'Credit' })).toBeVisible()
+
+  ew.credits.availableMicros = 20_000_000
+  await page.getByRole('link', { name: 'Back to your estimate' }).click()
+  await expect(page.getByRole('heading', { name: 'Bathroom refit' })).toBeVisible()
+  await expect(
+    page.getByText('Usage for this estimate: €0.01. Available: €20.00.', { exact: false }),
+  ).toBeVisible()
+  await expectNoSidewaysScroll(page)
+  await page.getByRole('heading', { name: /^Send / }).evaluate((el) => el.scrollIntoView())
+  await snap(page, '21-send-cost', false)
+  await page.getByRole('button', { name: 'Yes, create the link' }).click()
+  await expect(page.getByRole('heading', { name: 'Your link is ready' })).toBeVisible()
+})
+
+test('a 402 from the server leads to Credits too', async ({ page }) => {
+  ew.aiConfigured = true
+  ew.credits.freeRemaining = 0
+  ew.credits.availableMicros = 20_000_000
+  await signIn(page)
+  await page.getByRole('link', { name: 'New estimate' }).click()
+  await page.getByLabel('The job').fill('Kitchen.')
+  await page.getByRole('button', { name: 'Read my notes' }).click()
+  await expect(page.getByRole('checkbox', { name: /^Keep line/ }).first()).toBeVisible()
+  for (const box of await page.getByRole('checkbox', { name: /^Keep line/ }).all())
+    await box.check()
+  await page.getByRole('button', { name: 'Single price' }).click()
+  await page.getByLabel('Your price (€)').fill('4000')
+  await page.getByRole('radio', { name: /Another way/ }).check()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Check and send' }).click()
+  await expect(page.getByRole('button', { name: 'Yes, create the link' })).toBeVisible()
+  ew.credits.availableMicros = 0 // spent elsewhere meanwhile
+  await page.getByRole('button', { name: 'Yes, create the link' }).click()
+  await expect(page.getByText(/does not cover this estimate/)).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Add credit' })).toBeVisible()
+})

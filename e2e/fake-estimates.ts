@@ -20,6 +20,20 @@ export type EstimatesWorld = {
   links: (Record<string, unknown> & { token: string })[]
   /** Whether `process` reads notes (false: answers ai_not_configured, the live state today). */
   aiConfigured: boolean
+  credits: {
+    availableMicros: number
+    reservedMicros: number
+    freeRemaining: number
+    salesConfigured: boolean
+    usage: Map<string, { free: boolean; micros: number }>
+    ledger: {
+      id: number
+      event_type: string
+      amount_micros: number
+      version_id: string | null
+      created_at: string
+    }[]
+  }
   processCalls: Record<string, unknown>[]
   publishCalls: Record<string, unknown>[]
   sharedCalls: number
@@ -31,6 +45,14 @@ export function newEstimatesWorld(): EstimatesWorld {
     versions: [],
     links: [],
     aiConfigured: false,
+    credits: {
+      availableMicros: 0,
+      reservedMicros: 0,
+      freeRemaining: 3,
+      salesConfigured: false,
+      usage: new Map(),
+      ledger: [],
+    },
     processCalls: [],
     publishCalls: [],
     sharedCalls: 0,
@@ -147,6 +169,31 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
     )
     return json(route, 200, rows)
   })
+  await page.route('**/rest/v1/rpc/credit_summary', (route) => {
+    const c = ew.credits
+    return json(route, 200, {
+      balanceMicros: c.availableMicros + c.reservedMicros,
+      reservedMicros: c.reservedMicros,
+      availableMicros: c.availableMicros,
+      freeDraftLimit: 3,
+      freeDraftsRemaining: c.freeRemaining,
+      freeAllowanceApplies: c.freeRemaining > 0,
+      tariffVersion: 'v0-placeholder',
+      tariffApproved: false,
+      estimates: [...c.usage.entries()].map(([estimateId, u]) => ({
+        estimateId,
+        free: u.free,
+        usageMicros: u.micros,
+        unbilledMicros: u.free ? 0 : u.micros,
+        reservedMicros: 0,
+        settledMicros: 0,
+        operations: 1,
+      })),
+    })
+  })
+  await page.route('**/rest/v1/credit_ledger**', (route) =>
+    json(route, 200, [...ew.credits.ledger].reverse()),
+  )
   await page.route('**/rest/v1/rpc/mark_estimate_shared', (route) => {
     const { p_estimate_id } = route.request().postDataJSON() as { p_estimate_id: string }
     const e = ew.estimates.find((x) => x.id === p_estimate_id)
@@ -167,9 +214,26 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
           new Date(String(l.expires_at)).getTime() > Date.now(),
       )
 
+    if (name === 'checkout') {
+      if (!ew.credits.salesConfigured)
+        return json(route, 200, { status: 'payments_not_configured' })
+      return json(route, 200, {
+        status: 'checkout_created',
+        orderId: crypto.randomUUID(),
+        url: `http://127.0.0.1:${PORT}/#/credits?checkout=success`,
+      })
+    }
+
     if (name === 'process') {
       ew.processCalls.push(body)
       if (!ew.aiConfigured) return json(route, 200, { status: 'ai_not_configured' })
+      const c = ew.credits
+      const id = String(body.estimateId)
+      if (!c.usage.has(id)) {
+        const free = c.freeRemaining > 0
+        if (free) c.freeRemaining -= 1
+        c.usage.set(id, { free, micros: 10_000 })
+      }
       return json(route, 200, {
         status: 'processed',
         operationId: body.operationId,
@@ -196,6 +260,15 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       if (!e) return json(route, 404, { error: 'not_found' })
       const result = check(e)
       if (!result.ok) return json(route, 422, { error: 'not_publishable', missing: result.missing })
+      const usage = ew.credits.usage.get(e.id)
+      if (usage && !usage.free && usage.micros > ew.credits.availableMicros) {
+        return json(route, 402, {
+          error: 'insufficient_balance',
+          requiredMicros: usage.micros,
+          availableMicros: ew.credits.availableMicros,
+          shortfallMicros: usage.micros - ew.credits.availableMicros,
+        })
+      }
       if (
         result.quote.lowerCents !== body.confirmedLowerCents ||
         result.quote.upperCents !== body.confirmedUpperCents
