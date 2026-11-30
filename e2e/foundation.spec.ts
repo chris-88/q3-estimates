@@ -28,7 +28,8 @@ test('landing, sign-in by code, first setup, home, and the session surviving a r
 }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Do the work. Not the paperwork.' })).toBeVisible()
-  await expect(page.getByText('Opening soon')).toBeVisible()
+  await expect(page.getByText('€1 per estimate', { exact: false })).toBeVisible()
+  await expect(page.getByText(/opening soon/i)).toHaveCount(0)
   await expectNoSidewaysScroll(page)
   await snap(page, '1-landing')
 

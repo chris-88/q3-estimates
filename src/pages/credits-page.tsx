@@ -7,7 +7,14 @@ import { AppLayout } from '@/components/layout'
 import { formatDay } from '@/components/public-estimate-view'
 import { ErrorBlock, LoadingBlock } from '@/components/states'
 import { Button } from '@/components/ui/button'
-import { ledgerText, salesOpen } from '@/lib/credits'
+import {
+  FOUNDING_OFFER,
+  balanceLine,
+  freeLeftLine,
+  ledgerText,
+  pricePerEstimate,
+  salesOpen,
+} from '@/lib/credits'
 import { dublinDate } from '@/lib/estimate'
 import { formatMicros } from '@/lib/pricing'
 
@@ -102,15 +109,11 @@ function Credits() {
           <h2 id="balance-heading" className="text-muted-foreground text-sm font-normal">
             Available
           </h2>
-          <p className="text-section font-medium">{formatMicros(s.availableMicros)}</p>
+          <p className="text-title font-medium">{balanceLine(s)}</p>
+          {freeLeftLine(s) && <p className="text-sm">{freeLeftLine(s)}.</p>}
           {s.reservedMicros > 0 && (
             <p className="text-sm">
               {formatMicros(s.reservedMicros)} held for estimates sent but not opened yet.
-            </p>
-          )}
-          {s.freeAllowanceApplies && (
-            <p className="text-sm">
-              {s.freeDraftsRemaining} of {s.freeDraftLimit} free drafts left.
             </p>
           )}
         </section>
@@ -119,10 +122,9 @@ function Credits() {
           <h2 id="offer-heading" className="text-title font-medium">
             Founding offer
           </h2>
-          <p>Put €10 in and we add €10 in usage credit. No subscription.</p>
+          <p>{FOUNDING_OFFER}</p>
           <p className="text-muted-foreground text-sm">
-            The extra €10 is added once, on your first top-up. You are only charged when your
-            customer opens an estimate.
+            The extra €10 is added once, on your first top-up.
           </p>
           {open ? (
             <>
@@ -181,15 +183,15 @@ function Credits() {
 
         <section aria-labelledby="limits-heading" className="flex flex-col gap-2">
           <h2 id="limits-heading" className="text-base font-medium">
-            How usage works
+            How it works
           </h2>
           <p className="text-muted-foreground text-sm">
-            Your first {s.freeDraftLimit} estimates are read free. After that, reading your notes
-            uses a little credit, held when you send and charged only when your customer opens the
-            estimate; editing by hand is free. Readings are limited to 3 per estimate, 10 an hour
-            and 30 a day, and to {formatMicros(2_000_000)} of usage a day. To read new notes your
-            available credit must cover {formatMicros(100_000)} beyond what you have used. A link
-            not opened in 30 days expires and anything held for it is released.
+            Your first {s.freeDraftLimit} estimates sent are free. After that, each estimate costs{' '}
+            {formatMicros(pricePerEstimate(s))}: it is held when you send it and charged once, only
+            when your customer taps View estimate. Sending a revision of an estimate already paid
+            for is free, and an estimate withdrawn, or not opened within 30 days, costs nothing.
+            Reading your notes is always free, up to 3 readings per estimate, 10 an hour and 30 a
+            day. You can send up to 50 new estimates a day.
           </p>
         </section>
       </>

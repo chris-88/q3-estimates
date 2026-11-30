@@ -5,6 +5,7 @@ import { AppLayout } from '@/components/layout'
 import { buttonVariants } from '@/components/ui/button'
 import { useCreditSummary } from '@/api/credits'
 import { useEstimateHistory } from '@/api/estimates'
+import { freeLeftLine } from '@/lib/credits'
 import { formatMicros } from '@/lib/pricing'
 import { ErrorBlock, LoadingBlock } from '@/components/states'
 import { historyLine } from '@/lib/history'
@@ -24,7 +25,10 @@ function BalanceSlot() {
     >
       <span className="text-sm font-medium">{formatMicros(s.availableMicros)}</span>
       <span className="text-muted-foreground text-xs">
-        {s.freeAllowanceApplies ? `${s.freeDraftsRemaining} free drafts left` : 'Credit'}
+        {freeLeftLine(s) ??
+          (s.estimatesCovered === null || s.estimatesCovered === undefined
+            ? 'Credit'
+            : `enough for ${s.estimatesCovered}`)}
       </span>
     </Link>
   )

@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import { PublicLayout } from '@/components/layout'
 import { buttonVariants } from '@/components/ui/button'
+import { FOUNDING_OFFER } from '@/lib/credits'
 import { cn } from '@/lib/utils'
 
 const STEPS = [
@@ -62,18 +63,13 @@ export function LandingPage() {
 
       <section aria-labelledby="offer-heading">
         <div className="max-w-page mx-auto flex w-full flex-col gap-3 px-4 py-10">
-          <p className="border-primary self-start rounded-sm border px-2 py-0.5 text-sm font-medium">
-            Opening soon
-          </p>
           <h2 id="offer-heading" className="text-section font-medium">
             Founding offer
           </h2>
-          <p className="text-body max-w-prose">
-            Put €10 in and we add €10 in usage credit. No subscription.
-          </p>
+          <p className="text-body max-w-prose">{FOUNDING_OFFER}</p>
           <p className="text-muted-foreground max-w-prose text-sm">
-            You pay for what you use, as you use it. Payments are not open yet: you can sign up and
-            set up your business now.
+            Sign in to see your credit. You can write and check estimates before you put any money
+            in.
           </p>
         </div>
       </section>
