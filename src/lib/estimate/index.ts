@@ -2,6 +2,7 @@
 // and the function contracts. Pure (Zod only), shared with the Deno functions.
 export * from './draft.ts'
 export * from './extraction.ts'
+export * from './numbers.ts'
 export * from './snapshot.ts'
 export * from './state.ts'
 export * from './api.ts'

@@ -5,7 +5,6 @@ import {
   ExtractionResultSchema,
   extractionUserMessage,
   keepStatedFigures,
-  statedInNotes,
   toSuggestions,
   type ExtractionResult,
 } from './index.ts'
@@ -100,23 +99,39 @@ describe('the user message', () => {
 })
 
 describe('figures the model may return', () => {
-  it('finds figures written in digits, with separators or k', () => {
-    expect(statedInNotes(4000, 'about €4,000 all in')).toBe(true)
-    expect(statedInNotes(4000, 'call it 4k')).toBe(true)
-    expect(statedInNotes(1200.5, 'materials 1,200.50')).toBe(true)
-    expect(statedInNotes(2.5, '2.5 days')).toBe(true)
-    expect(statedInNotes(4000, 'four thousand')).toBe(false)
-    expect(statedInNotes(3712.5, 'no price discussed, 3 days')).toBe(false)
+  it('keeps figures stated in digits or words', () => {
+    const kept = keepStatedFigures(
+      { ...doyle, materials_cost: 1200, days: 5, stated_total: null },
+      'I reckon about twelve hundred in materials and five days.',
+    )
+    expect([kept.materials_cost, kept.days]).toEqual([1200, 5])
+    expect(kept.review_flags).toEqual(doyle.review_flags)
   })
 
-  it('drops an invented figure and flags it privately', () => {
+  it('drops invented figures and says so in one private line', () => {
     const kept = keepStatedFigures(
-      { ...doyle, stated_total: 4000, materials_cost: 950 },
-      'She wants it done for 4,000. We supply plumbing materials.',
+      { ...doyle, stated_total: 4000, materials_cost: 950, labour_pay: 1250 },
+      'She wants it done for 4,000. Labour twelve fifty. We supply plumbing materials.',
     )
     expect(kept.stated_total).toBe(4000)
     expect(kept.materials_cost).toBeNull()
+    expect(kept.labour_pay).toBeNull()
     expect(kept.review_flags).toHaveLength(2)
-    expect(kept.review_flags[1]).toContain('not in your notes')
+    expect(kept.review_flags[1]).toBe(
+      'Not clearly stated in your notes, so left for you to enter: materials, labour.',
+    )
+  })
+
+  it('keeps at most four of the model flags', () => {
+    const kept = keepStatedFigures(
+      { ...doyle, stated_total: null, review_flags: ['a', 'b', 'c', 'd', 'e', 'f'] },
+      'notes',
+    )
+    expect(kept.review_flags).toEqual(['a', 'b', 'c', 'd'])
+  })
+
+  it('the instruction limits flags and reads spoken figures', () => {
+    expect(EXTRACTION_SYSTEM_PROMPT).toContain('at most 4')
+    expect(EXTRACTION_SYSTEM_PROMPT).toContain('"twelve hundred" is 1200')
   })
 })
