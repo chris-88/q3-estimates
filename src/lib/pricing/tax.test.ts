@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatEuro, formatEuroRange, taxLabel, TAX_MODES } from './index.ts'
+import { formatEuro, formatEuroRange, formatMicros, taxLabel, TAX_MODES } from './index.ts'
 
 describe('taxLabel', () => {
   it('labels each treatment without arithmetic', () => {
@@ -41,6 +41,15 @@ describe('formatEuro', () => {
   it('does not print a broken amount', () => {
     expect(formatEuro(NaN)).toBe('€—')
     expect(formatEuro(1.5)).toBe('€—')
+  })
+
+  it('formats micro-euro to the cent, half-up', () => {
+    expect(formatMicros(20_000_000)).toBe('€20.00')
+    expect(formatMicros(44_600)).toBe('€0.04')
+    expect(formatMicros(45_000)).toBe('€0.05')
+    expect(formatMicros(4_999)).toBe('€0.00')
+    expect(formatMicros(-15_000)).toBe('-€0.02')
+    expect(formatMicros(0.5)).toBe('€—')
   })
 
   it('formats a range, or one amount at 0%', () => {

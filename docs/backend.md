@@ -1,9 +1,9 @@
 # Backend contract
 
 What the app may read and write, what each edge function takes and returns, the states an
-estimate moves through, and what is public. Round 1 covers estimating and delivery; payments
-(the credit ledger, checkout, reservation and settlement) come in round 2 and attach to the
-tables below without reshaping them.
+estimate moves through, the credits model, and what is public. Round 1 covered estimating and
+delivery; round 2 added the credit ledger, the tariff, reservation and settlement, and checkout
+(see "Credits"). Additions in round 2 are marked "(round 2)"; no existing shape changed.
 
 Types are not repeated here: import them. Everything below named in `code` is exported from
 `src/lib/estimate` (Zod schemas and types) or `src/lib/pricing` (the price engine), and the
@@ -106,12 +106,17 @@ link is live per estimate: publishing a new version revokes the earlier links.
 
 One row per processing operation: `operation_id`, `estimate_id`, `input_kind`, `status`
 (`pending`, `succeeded`, `failed`), providers and models, `audio_seconds`, `input_tokens`,
-`output_tokens`, `actual_cost_micros`, `tariff_version`, `billable_micros` (micro-euro; null until
-the tariff is set in round 2), `error_code`, timestamps.
+`output_tokens`, `actual_cost_micros`, `tariff_version`, `billable_micros` (micro-euro),
+`error_code`, timestamps; (round 2) `free` (within the free allowance), `charge_state` (`none`,
+`free`, `unbilled`, `reserved`, `settled`) and `reservation_id`.
 
 ### `usage_accounts` (read)
 
-`free_draft_limit` (3). Created on the first processing call. The ledger attaches here in round 2.
+`free_draft_limit` (3). Created on the first processing call.
+
+### (round 2) `credit_ledger`, `credit_balances`, `orders`, `reservations`, `tariffs` (read)
+
+See "Credits". Prefer the `credit_summary` RPC for screens.
 
 ### RPC `mark_estimate_shared(p_estimate_id uuid) returns text`
 
@@ -121,10 +126,11 @@ unchanged. Not delivery evidence. Raises `P0002` for an estimate that is not you
 
 ### Storage
 
-- `audio` (private, 8 MB, `audio/*`): upload the recording to
-  `<owner_id>/<estimate_id>/<operation_id>.<ext>`, then call `process` with that path. The trader
-  may delete their own upload (discard). Deleted after a successful process; kept 24 hours after a
-  failure for a retry; uploads never processed are swept after 24 hours.
+- `audio`: **off in this release** (round 2). The bucket accepts no uploads and `process` refuses
+  audio (see below). The code is kept for later: recordings under
+  `<owner_id>/<estimate_id>/<operation_id>.<ext>`, at most 4.32 MB (180 s at 192 kbit/s; record at
+  128 kbit/s or less), deleted after a successful process, kept 24 hours after a failure, swept by
+  the `q3e-cleanup` job.
 - `logos`: the app builder's bucket. The public functions sign the logo the estimate was
   published with (10-minute URL).
 
@@ -140,29 +146,32 @@ Errors are `{ error: code, ...detail }` with a non-2xx status (`ErrorBodySchema`
 including codes added later). `supabase.functions.invoke` puts non-2xx answers in `error`; read
 the body from `error.context` (a `Response`).
 
-| Status | `error`               | Meaning                                                                  |
-| ------ | --------------------- | ------------------------------------------------------------------------ |
-| 400    | `bad_request`         | body failed its schema (or an audio path outside your folder)            |
-| 401    | `unauthorized`        | trader functions: no signed-in user                                      |
-| 402    | `allowance_exhausted` | 3 free processed drafts used; top-up needed (round 2)                    |
-| 403    | `forbidden_origin`    | browser origin not allowed                                               |
-| 404    | `not_found`           | not your estimate (or no such estimate)                                  |
-| 405    | `method_not_allowed`  | not POST                                                                 |
-| 409    | `conflict`            | the same `operationId` is still running; retry shortly                   |
-| 409    | `price_changed`       | publish: the server's range differs; body has `lowerCents`, `upperCents` |
-| 413    | `too_large`           | body over the function's limit                                           |
-| 422    | `not_publishable`     | publish: body has `missing` (see `canPublish`)                           |
-| 429    | `rate_limited`        | too many calls                                                           |
-| 502    | `ai_failed`           | provider or validation failure; body has `reason`; nothing billable      |
-| 500    | `server_error`        | unexpected; logged by code only                                          |
+| Status | `error`                | Meaning                                                                  |
+| ------ | ---------------------- | ------------------------------------------------------------------------ |
+| 400    | `bad_request`          | body failed its schema (or an audio path outside your folder)            |
+| 400    | `audio_not_available`  | (round 2) process: audio is switched off; send text                      |
+| 401    | `unauthorized`         | trader functions: no signed-in user                                      |
+| 402    | `allowance_exhausted`  | process: free drafts used and the available balance is short; top up     |
+| 402    | `insufficient_balance` | (round 2) publish: see `InsufficientBalanceSchema`; nothing published    |
+| 403    | `forbidden_origin`     | browser origin not allowed                                               |
+| 404    | `not_found`            | not your estimate (or no such estimate)                                  |
+| 405    | `method_not_allowed`   | not POST                                                                 |
+| 409    | `conflict`             | the same `operationId` is still running; retry shortly                   |
+| 409    | `price_changed`        | publish: the server's range differs; body has `lowerCents`, `upperCents` |
+| 413    | `too_large`            | body over the function's limit                                           |
+| 422    | `not_publishable`      | publish: body has `missing` (see `canPublish`)                           |
+| 429    | `rate_limited`         | too many calls; (round 2) process adds `reason`: `hourly` or `daily`     |
+| 502    | `ai_failed`            | provider or validation failure; body has `reason`; nothing billable      |
+| 500    | `server_error`         | unexpected; logged by code only                                          |
 
 ### `process` (signed in)
 
 Request `ProcessRequestSchema`:
-`{ estimateId, operationId, input: { kind: 'text', text } | { kind: 'audio', path, durationSeconds } }`.
-Use a fresh `operationId` (UUID) per tap of Process and reuse it for retries: a retry of a
-finished operation replays the same result with no second AI call or charge. Text up to 20,000
-characters; audio up to 180 seconds and 8 MB.
+`{ estimateId, operationId, input: { kind: 'text', text } }`. Use a fresh `operationId` (UUID)
+per tap of Process and reuse it for retries: a retry of a finished operation replays the same
+result with no second AI call or charge. Text up to 20,000 characters (the trader dictates with
+the phone keyboard). `{ kind: 'audio', ... }` answers `400 audio_not_available` while
+`Q3E_AUDIO_ENABLED` is off, which it is for this release.
 
 Response `ProcessResponseSchema` (200):
 
@@ -174,9 +183,7 @@ Response `ProcessResponseSchema` (200):
   `statedTotalCents`, each null unless the notes state it) and private `reviewFlags`. Merge them
   into the draft for review; never write `figures` into the price without the trader confirming.
 
-Limits: 3 distinct processed drafts per account before a top-up (a failed operation does not
-count; reprocessing the same estimate does not use another); 3 live operations per estimate; 10
-operations an hour per trader.
+Limits: see "Credits" (free allowance, per-estimate, hourly and daily caps).
 
 ### `publish` (signed in)
 
@@ -186,7 +193,11 @@ Request `PublishRequestSchema`:
 estimate and business, runs `canPublish` again, prices with `calculatePrice`, and refuses with
 `409 price_changed` if the range differs (show the server's figures and ask again).
 
-Response `PublishResponseSchema`: `{ status: 'published', versionId, versionNumber, url, expiresAt }`.
+Response `PublishResponseSchema`: `{ status: 'published', versionId, versionNumber, url, expiresAt }`
+plus (round 2) `reservedMicros`: the usage now held for this version (0 when free). If the
+available balance does not cover the estimate's usage the answer is `402 insufficient_balance`
+with `requiredMicros`, `availableMicros`, `shortfallMicros`, and nothing is published: offer
+top-up.
 `url` is `https://est.q3interiors.ie/#/e/<token>`, shown once: only the token's SHA-256 is
 stored, so it cannot be shown again. A retry with the same `idempotencyKey` re-issues the link of
 that version (the unseen first link stops working). Then call `mark_estimate_shared` once the
@@ -237,10 +248,10 @@ The function re-checks the stored snapshot against the strict schema before send
 | `draft`     | Draft                  | creation                                                                             |
 | `ready`     | Ready to send          | derived: a draft that passes `canPublish` (not stored)                               |
 | `published` | Link created           | `publish` (also every later revision)                                                |
-| `reserved`  | Link created           | round 2: credits reserved                                                            |
+| `reserved`  | Link created           | `publish` when paid usage is held (round 2)                                          |
 | `shared`    | Sent, not yet viewed   | `mark_estimate_shared`                                                               |
 | `evidenced` | Viewed by customer     | the customer's tap                                                                   |
-| `settled`   | Viewed by customer     | round 2: charge settled                                                              |
+| `settled`   | Viewed by customer     | the customer's tap, when it settled a hold (round 2)                                 |
 | `expired`   | Link expired           | a live link past 30 days (marked when next touched; `displayState` shows it at once) |
 | `revoked`   | Link withdrawn         | `revoke` before any view                                                             |
 
@@ -255,23 +266,34 @@ The only things reachable without a signed-in trader:
    valid token, are rate limited per hashed client address (120 and 30 an hour), and return only
    the landing or the allowlisted snapshot.
 2. A signed logo URL (10 minutes) inside those answers.
-3. The auth endpoints for sign-in (the app builder's).
+3. (round 2) `stripe-webhook`: no JWT (needs the router exemption, see "Server configuration");
+   refuses anything without a valid Stripe signature on the raw body, before parsing it.
+4. (round 2) `cleanup`: reachable with the anon key but answers 404 unless the request carries the
+   database's cron secret and no forwarding headers, so in practice only pg_cron inside the stack.
+5. The auth endpoints for sign-in (the app builder's).
 
-Anon has no table, view or RPC access (proven by `supabase/tests/estimates.sql` and
-`businesses.sql`). The trader functions verify the user with GoTrue on every call.
+Anon has no table, view or RPC access (proven by `supabase/tests/*.sql`). The trader functions verify the user with GoTrue on every call.
 
 ## Server configuration
 
 Function environment (infra repo, `docker-compose.q3-estimates.yml`, from pass):
 
-| Variable                  | Needed for                                   | Without it                                           |
-| ------------------------- | -------------------------------------------- | ---------------------------------------------------- |
-| `Q3E_ANTHROPIC_API_KEY`   | extraction                                   | `process` answers `ai_not_configured`                |
-| `Q3E_EXTRACT_MODEL`       | optional; default `claude-haiku-5-5`         | default                                              |
-| `Q3E_TRANSCRIBE_PROVIDER` | optional; `deepgram` (the only one built)    | `deepgram`                                           |
-| `Q3E_TRANSCRIBE_API_KEY`  | transcription                                | audio answers `ai_not_configured` (text still works) |
-| `Q3E_TRANSCRIBE_MODEL`    | optional; default `nova-3`                   | default                                              |
-| `Q3E_ADDRESS_SECRET`      | keys the address hash for public rate limits | falls back to the service key                        |
+| Variable                    | Needed for                                   | Without it                            |
+| --------------------------- | -------------------------------------------- | ------------------------------------- |
+| `Q3E_ANTHROPIC_API_KEY`     | extraction                                   | `process` answers `ai_not_configured` |
+| `Q3E_EXTRACT_MODEL`         | optional; default `claude-haiku-5-5`         | default                               |
+| `Q3E_AUDIO_ENABLED`         | (round 2) `true` turns audio on              | off: `audio_not_available`            |
+| `Q3E_TRANSCRIBE_PROVIDER`   | optional; `deepgram` (the only one built)    | `deepgram`                            |
+| `Q3E_TRANSCRIBE_API_KEY`    | transcription (audio only)                   | audio answers `ai_not_configured`     |
+| `Q3E_TRANSCRIBE_MODEL`      | optional; default `nova-3`                   | default                               |
+| `Q3E_ADDRESS_SECRET`        | keys the address hash for public rate limits | falls back to the service key         |
+| `Q3E_SALES_ENABLED`         | (round 2) `true` opens checkout              | off: `payments_not_configured`        |
+| `Q3E_STRIPE_SECRET_KEY`     | (round 2) creating Checkout Sessions         | `payments_not_configured`             |
+| `Q3E_STRIPE_WEBHOOK_SECRET` | (round 2) verifying webhook signatures       | every webhook refused (400)           |
+
+Also (round 2): the functions router must let `stripe-webhook` through without a Supabase JWT
+(as the q3-interiors stack does with `FUNCTIONS_PUBLIC`), and `scripts/cron-key.sh` stores the
+anon key in Vault once so the `q3e-cleanup` job can call `cleanup` (done on 2026-11-30).
 
 The stack already provides `SUPABASE_URL`, `SUPABASE_PUBLIC_URL`, `SUPABASE_ANON_KEY`,
 `SUPABASE_SERVICE_ROLE_KEY` and `SUPABASE_DB_URL`.
@@ -290,3 +312,75 @@ The stack already provides `SUPABASE_URL`, `SUPABASE_PUBLIC_URL`, `SUPABASE_ANON
   words is dropped for the trader to type.
 - Account deletion is blocked by the immutable versions until a privileged deletion procedure
   exists (it sets `q3e.allow_version_delete` for its own transaction).
+
+## Credits (round 2)
+
+Everything is in **micro-euro** (1 EUR = 1,000,000). Show amounts with `formatMicros` (rounded
+half-up to the cent, for display only); never do arithmetic on the rounded figure.
+
+### The model
+
+- **Ledger** (`credit_ledger`, append-only, never updated or deleted): `purchase`, `bonus`,
+  `reserve`, `release`, `settle`, `adjustment`, each once per idempotency key. balance = purchase
+  - bonus + adjustment − settle; reserved = reserve − release − settle; available = balance −
+    reserved. Neither reserved nor available can go below zero.
+- **Founding pack**: €10.00 paid buys €10 of credit; the first paid purchase on an account adds a
+  €10 bonus, once ever. Credit arrives only from the verified Stripe webhook, never from the
+  checkout redirect.
+- **Usage**: each successful AI operation is priced under the active tariff (`tariffs`, versioned,
+  rates frozen): charge = max(ceil(input tokens × input rate + output tokens × output rate),
+  minimum), rounded up to the whole micro-euro once per operation. The active tariff is
+  `v0-placeholder`, **not approved**: €0.40 per million input tokens, €2.00 per million output
+  tokens, minimum €0.01 per operation (audio not priced). A typical text pass costs the €0.01
+  minimum. Failed operations, manual edits and retries of one operation are never charged.
+- **Free allowance**: the first 3 estimates processed are free (priced, recorded, never charged)
+  and keep that footing. After that, processing needs available balance of at least the usage
+  already accrued but not yet held plus €0.10 (the tariff's pre-processing cap); otherwise
+  `402 allowance_exhausted`.
+- **Reserve, settle, release**: `publish` holds the estimate's unbilled paid usage (not a debit).
+  The customer's first "View estimate" tap settles it, once. Revoke or expiry of an unviewed link
+  releases it; a revision releases the earlier unviewed hold and holds again, so the same usage is
+  never charged twice. No debit for drafts, previews, share initiation or unviewed links.
+
+### Limits (disclose these to traders)
+
+| Limit                   | Value                                                   |
+| ----------------------- | ------------------------------------------------------- |
+| Free processed drafts   | 3 per account                                           |
+| Operations per estimate | 3 live (pending or succeeded)                           |
+| Operations per hour     | 10                                                      |
+| Operations per day      | 30 (rolling 24 hours)                                   |
+| Charged usage per day   | €2.00 (rolling 24 hours)                                |
+| Pre-processing cap      | available balance must cover €0.10 beyond accrued usage |
+| Checkout attempts       | 10 an hour                                              |
+| Link expiry             | 30 days unviewed, then the hold is released             |
+
+### RPC `credit_summary() returns jsonb` (signed in)
+
+Parse with `CreditSummarySchema`: `{ balanceMicros, reservedMicros, availableMicros,
+freeDraftLimit, freeDraftsRemaining, freeAllowanceApplies, tariffVersion, tariffApproved,
+estimates: [{ estimateId, free, usageMicros, unbilledMicros, reservedMicros, settledMicros,
+operations }] }`. `estimates` lists estimates with processed usage, newest first: use
+`usageMicros` for the small usage indicator (and `free` to say "free draft"). Only the signed-in
+trader's figures; anon cannot call it.
+
+### `checkout` (signed in)
+
+Request `CheckoutRequestSchema` `{ product?: 'founding_pack' }` (no amount: the price is fixed on
+the server). Response `CheckoutResponseSchema`:
+
+- `{ status: 'checkout_created', orderId, url }`: open `url` (Stripe's hosted page). Stripe returns
+  the trader to `https://est.q3interiors.ie/#/credits?checkout=success` or `?checkout=cancelled`;
+  the credit appears when the webhook lands (poll `credit_summary` for a few seconds), never from
+  the redirect itself.
+- `{ status: 'payments_not_configured' }`: sales are off (the live state until Stripe keys exist
+  and `Q3E_SALES_ENABLED=true`). Hide or disable top-up.
+
+`429 rate_limited` after 10 attempts an hour.
+
+### `stripe-webhook` (Stripe only)
+
+Not for the app. Register `https://api.chrisquinn.ie/q3-estimates/functions/v1/stripe-webhook` in
+Stripe as a snapshot endpoint for `checkout.session.completed`,
+`checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` and
+`checkout.session.expired`.

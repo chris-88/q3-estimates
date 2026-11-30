@@ -174,6 +174,42 @@ export const CheckoutResponseSchema = z.discriminatedUnion('status', [
 export type CheckoutResponse = z.infer<typeof CheckoutResponseSchema>
 
 // ---------------------------------------------------------------------------------------------
+// credit_summary RPC (trader). Round 2. Amounts in micro-euro (formatMicros to show them).
+// ---------------------------------------------------------------------------------------------
+
+const micros = z.number().int()
+
+export const EstimateUsageSchema = z.looseObject({
+  estimateId: z.string(),
+  /** Within the free allowance: never charged. */
+  free: z.boolean(),
+  usageMicros: micros,
+  unbilledMicros: micros,
+  reservedMicros: micros,
+  settledMicros: micros,
+  operations: z.number().int(),
+})
+
+export const CreditSummarySchema = z.looseObject({
+  balanceMicros: micros,
+  reservedMicros: micros,
+  availableMicros: micros,
+  freeDraftLimit: z.number().int(),
+  freeDraftsRemaining: z.number().int(),
+  freeAllowanceApplies: z.boolean(),
+  tariffVersion: z.string().nullable(),
+  tariffApproved: z.boolean().nullable(),
+  /** One entry per estimate with processed usage, newest first. A malformed entry is dropped. */
+  estimates: z.array(z.unknown()).transform((items) =>
+    items.flatMap((item) => {
+      const parsed = EstimateUsageSchema.safeParse(item)
+      return parsed.success ? [parsed.data] : []
+    }),
+  ),
+})
+export type CreditSummary = z.infer<typeof CreditSummarySchema>
+
+// ---------------------------------------------------------------------------------------------
 // revoke (trader)
 // ---------------------------------------------------------------------------------------------
 

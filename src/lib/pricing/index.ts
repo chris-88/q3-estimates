@@ -21,4 +21,4 @@ export {
   type SingleInput,
 } from './price.ts'
 export { taxLabel, TAX_MODES, type TaxLabelResult, type TaxMode } from './tax.ts'
-export { formatEuro, formatEuroRange } from './format.ts'
+export { formatEuro, formatEuroRange, formatMicros } from './format.ts'

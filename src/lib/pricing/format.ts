@@ -9,6 +9,16 @@ export function formatEuro(cents: number): string {
   return `${sign}€${euros}.${String(abs % 100).padStart(2, '0')}`
 }
 
+/**
+ * Micro-euro (the ledger's unit, 1 EUR = 1,000,000) as euro, rounded half-up to the cent for
+ * display only: 44_600 -> "€0.04", 45_000 -> "€0.05".
+ */
+export function formatMicros(micros: number): string {
+  if (!Number.isSafeInteger(micros)) return '€—'
+  const sign = micros < 0 ? -1 : 1
+  return formatEuro(sign * Math.floor((Math.abs(micros) + 5_000) / 10_000))
+}
+
 /** "€3,341.25 – €4,083.75", or one amount when the range is 0%. */
 export function formatEuroRange(lowerCents: number, upperCents: number): string {
   return lowerCents === upperCents
