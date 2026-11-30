@@ -113,6 +113,29 @@ export class FakeDb implements Db {
   rateLimitTake() {
     return Promise.resolve(this.rateAllowed)
   }
+  orders: { id: string; owner: string; session?: string }[] = []
+  credits: { eventId: string; sessionId: string; eventType: string; paymentStatus: string }[] = []
+  createOrder(owner: string) {
+    if (this.orders.length >= 10) return Promise.resolve({ outcome: 'rate_limited' as const })
+    const id = crypto.randomUUID()
+    this.orders.push({ id, owner })
+    return Promise.resolve({ outcome: 'created' as const, orderId: id, priceCents: 1000 })
+  }
+  attachCheckoutSession(orderId: string, sessionId: string) {
+    const o = this.orders.find((x) => x.id === orderId)
+    if (o) o.session = sessionId
+    return Promise.resolve()
+  }
+  creditCheckout(e: {
+    eventId: string
+    sessionId: string
+    eventType: string
+    paymentStatus: string
+  }) {
+    if (this.credits.some((c) => c.eventId === e.eventId)) return Promise.resolve('duplicate')
+    this.credits.push(e)
+    return Promise.resolve('credited')
+  }
   cronSecretValue: string | null = 'cron-secret'
   cronSecret() {
     return Promise.resolve(this.cronSecretValue)

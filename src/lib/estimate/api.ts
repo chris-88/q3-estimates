@@ -157,6 +157,23 @@ export const PriceChangedSchema = z.object({
 })
 
 // ---------------------------------------------------------------------------------------------
+// checkout (trader). Round 2.
+// ---------------------------------------------------------------------------------------------
+
+/** The only product is the founding pack; its price is fixed on the server. */
+export const CheckoutRequestSchema = z.object({
+  product: z.literal('founding_pack').default('founding_pack'),
+})
+
+export const CheckoutResponseSchema = z.discriminatedUnion('status', [
+  /** Open `url` (Stripe's hosted page). Credit arrives only from the verified webhook. */
+  z.object({ status: z.literal('checkout_created'), orderId: z.string(), url: z.url() }),
+  /** Sales are off or Stripe is not set up: hide or disable top-up. */
+  z.object({ status: z.literal('payments_not_configured') }),
+])
+export type CheckoutResponse = z.infer<typeof CheckoutResponseSchema>
+
+// ---------------------------------------------------------------------------------------------
 // revoke (trader)
 // ---------------------------------------------------------------------------------------------
 

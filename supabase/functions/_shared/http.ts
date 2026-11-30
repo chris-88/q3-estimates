@@ -83,6 +83,15 @@ export async function readJson(
   }
 }
 
+/** The raw request body as text, refusing anything over `maxBytes` (for signature checks). */
+export async function readText(req: Request, maxBytes: number): Promise<string | null> {
+  const declared = Number(req.headers.get('content-length') ?? '0')
+  if (declared > maxBytes) return null
+  const buffer = new Uint8Array(await req.arrayBuffer())
+  if (buffer.length > maxBytes) return null
+  return new TextDecoder().decode(buffer)
+}
+
 export type HandlerResult = { status: number; body: unknown }
 
 /**
