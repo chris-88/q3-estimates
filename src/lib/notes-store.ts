@@ -1,10 +1,10 @@
 import { z } from 'zod'
 
 /*
- * What the trader typed or said before the scope existed, kept on this device so a failed or
+ * What the trader typed or dictated before the scope existed, kept on this device so a failed or
  * unavailable reading never loses it. The backend has no column for raw notes (see CLAUDE.md,
- * Phase 2 decisions), so typed notes live in localStorage: while typing under `UNSENT_KEY`, then
- * per estimate. Recordings are kept in memory only, for playback in this session.
+ * Phase 2 decisions), so the notes live in localStorage: while writing under `UNSENT_KEY`, then
+ * per estimate.
  */
 
 const UNSENT_KEY = 'q3.estimates.unsentNotes'
@@ -63,8 +63,3 @@ export function forgetFigures(estimateId: string) {
   const saved = readSavedNotes(estimateId)
   if (saved) saveNotes(estimateId, { ...saved, figures: null })
 }
-
-const recordings = new Map<string, Blob>()
-
-export const keepRecording = (estimateId: string, blob: Blob) => recordings.set(estimateId, blob)
-export const recordingFor = (estimateId: string) => recordings.get(estimateId) ?? null

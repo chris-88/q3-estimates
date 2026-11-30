@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { estimateKey, saveEstimate, useEstimate } from '@/api/estimates'
@@ -18,7 +18,7 @@ import {
   type EditorState,
 } from '@/lib/editor-state'
 import { businessIdentity, missingText, priceErrorText } from '@/lib/estimate-row'
-import { forgetFigures, readSavedNotes, recordingFor } from '@/lib/notes-store'
+import { forgetFigures, readSavedNotes } from '@/lib/notes-store'
 import type { Reading } from '@/lib/new-estimate'
 import { RANGE_PRESETS, calculatePrice, formatEuro, formatEuroRange, taxLabel } from '@/lib/pricing'
 import { useUnsavedChanges } from '@/pwa'
@@ -101,15 +101,6 @@ function Editor({ initial, id }: { initial: EditorState; id: string }) {
   const [reading] = useState(() => readingFrom(location.state))
   const [figuresKey, setFiguresKey] = useState(0)
   const [notes, setNotes] = useState(() => readSavedNotes(id))
-  const recording = useMemo(() => recordingFor(id), [id])
-  const recordingUrl = useMemo(
-    () => (recording ? URL.createObjectURL(recording) : null),
-    [recording],
-  )
-  useEffect(
-    () => () => (recordingUrl ? URL.revokeObjectURL(recordingUrl) : undefined),
-    [recordingUrl],
-  )
   const missingRef = useRef<HTMLElement>(null)
 
   const save = useCallback(
@@ -234,17 +225,13 @@ function Editor({ initial, id }: { initial: EditorState; id: string }) {
         </output>
       )}
 
-      {(notes?.notes || recordingUrl) && (
+      {notes?.notes && (
         <details className="border-rule rounded-md border">
           <summary className="flex min-h-12 cursor-pointer items-center px-3 font-medium">
             Your notes
           </summary>
           <div className="flex flex-col gap-2 px-3 pb-3">
-            {notes?.notes && <p className="whitespace-pre-wrap">{notes.notes}</p>}
-            {recordingUrl && (
-              // oxlint-disable-next-line jsx-a11y/media-has-caption
-              <audio controls src={recordingUrl} className="w-full" />
-            )}
+            <p className="whitespace-pre-wrap">{notes.notes}</p>
           </div>
         </details>
       )}

@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { FileText, Mic } from 'lucide-react'
+import { FileText, Plus } from 'lucide-react'
 import { InstallHint } from '@/components/install-hint'
 import { AppLayout } from '@/components/layout'
 import { buttonVariants } from '@/components/ui/button'
@@ -95,16 +95,13 @@ export function HomePage() {
       <InstallHint />
 
       <div className="flex flex-col gap-2">
-        <Link to="/record" className={cn(buttonVariants(), 'h-16 w-full gap-3 text-lg')}>
-          <Mic aria-hidden="true" className="size-6" />
-          Record estimate
+        <Link to="/new" className={cn(buttonVariants(), 'h-16 w-full gap-3 text-lg')}>
+          <Plus aria-hidden="true" className="size-6" />
+          New estimate
         </Link>
-        <Link
-          to="/type"
-          className={cn(buttonVariants({ variant: 'outline' }), 'h-12 w-full text-base')}
-        >
-          Type it instead
-        </Link>
+        <p className="text-muted-foreground text-sm">
+          Tap the microphone on your keyboard and talk through the job, or type it.
+        </p>
       </div>
 
       <History />

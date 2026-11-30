@@ -2,7 +2,7 @@ import { Navigate, Route, Routes } from 'react-router'
 import { EstimateEditorPage } from '@/pages/estimate-editor-page'
 import { EstimateStatusPage } from '@/pages/estimate-status-page'
 import { HomePage } from '@/pages/home-page'
-import { RecordPage, TypeNotesPage } from '@/pages/new-estimate-pages'
+import { NewEstimatePage } from '@/pages/new-estimate-page'
 import { PublicEstimatePage } from '@/pages/public-estimate-page'
 import { SendPage } from '@/pages/send-page'
 import { LandingPage } from '@/pages/landing-page'
@@ -38,8 +38,10 @@ export default function App() {
           <Route path="/setup" element={<SetupPage />} />
           <Route element={<RequireBusiness />}>
             <Route path="/home" element={<HomePage />} />
-            <Route path="/record" element={<RecordPage />} />
-            <Route path="/type" element={<TypeNotesPage />} />
+            <Route path="/new" element={<NewEstimatePage />} />
+            {/* Earlier links to the two ways in now open the one notes box. */}
+            <Route path="/record" element={<Navigate to="/new" replace />} />
+            <Route path="/type" element={<Navigate to="/new" replace />} />
             <Route path="/estimates/:id" element={<EstimateStatusPage />} />
             <Route path="/estimates/:id/edit" element={<EstimateEditorPage />} />
             <Route path="/estimates/:id/send" element={<SendPage />} />
