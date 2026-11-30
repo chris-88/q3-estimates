@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { createEstimate, estimateKey, processNotes, saveEstimate } from '@/api/estimates'
+import {
+  createEstimate,
+  estimateKey,
+  processNotes,
+  saveEstimate,
+  saveServerNotes,
+} from '@/api/estimates'
 import { AppLayout } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -100,7 +106,10 @@ export function NewEstimatePage() {
       },
       saveScope: (id, scope, customerName) =>
         saveEstimate(id, { draft: scope, customer_name: customerName }),
-      keepNotes: (id, figures) => saveNotes(id, { notes: text, figures }),
+      keepNotes: (id, figures) => {
+        saveNotes(id, { notes: text, figures })
+        if (figures === null) void saveServerNotes(id, { notes: text.slice(0, MAX_NOTES_CHARS) })
+      },
     }
     const outcome = await runNewEstimate(attempt.current, text, deps)
     setBusy(false)

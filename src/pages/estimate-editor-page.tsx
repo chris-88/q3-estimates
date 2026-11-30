@@ -2,7 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCreditSummary } from '@/api/credits'
-import { estimateKey, saveEstimate, useEstimate } from '@/api/estimates'
+import {
+  estimateKey,
+  saveEstimate,
+  saveServerNotes,
+  useEstimate,
+  useServerNotes,
+} from '@/api/estimates'
 import { usageLine } from '@/lib/credits'
 import { useAutosave, type SaveStatus } from '@/api/use-autosave'
 import { FormField } from '@/components/form-field'
@@ -102,7 +108,14 @@ function Editor({ initial, id }: { initial: EditorState; id: string }) {
   const [state, setState] = useState(initial)
   const [reading] = useState(() => readingFrom(location.state))
   const [figuresKey, setFiguresKey] = useState(0)
-  const [notes, setNotes] = useState(() => readSavedNotes(id))
+  const [localNotes, setLocalNotes] = useState(() => readSavedNotes(id))
+  const serverNotes = useServerNotes(id)
+  const [figuresHidden, setFiguresHidden] = useState(false)
+  // The server's copy wins; the phone's copy covers a server without it or a dropped connection.
+  const notes = {
+    notes: serverNotes.data?.notes ?? localNotes?.notes ?? null,
+    figures: figuresHidden ? null : (serverNotes.data?.figures ?? localNotes?.figures ?? null),
+  }
   const missingRef = useRef<HTMLElement>(null)
 
   const save = useCallback(
@@ -151,7 +164,7 @@ function Editor({ initial, id }: { initial: EditorState; id: string }) {
     void navigate(`/estimates/${id}/send`)
   }
 
-  const figures = notes?.figures ?? null
+  const figures = notes.figures
   const figureOffers = figures
     ? [
         figures.materialsCents !== null && {
@@ -228,7 +241,7 @@ function Editor({ initial, id }: { initial: EditorState; id: string }) {
         </output>
       )}
 
-      {notes?.notes && (
+      {notes.notes && (
         <details className="border-rule rounded-md border">
           <summary className="flex min-h-12 cursor-pointer items-center px-3 font-medium">
             Your notes
@@ -367,7 +380,9 @@ function Editor({ initial, id }: { initial: EditorState; id: string }) {
                 className="h-12 px-3 underline"
                 onClick={() => {
                   forgetFigures(id)
-                  setNotes(readSavedNotes(id))
+                  setLocalNotes(readSavedNotes(id))
+                  setFiguresHidden(true)
+                  void saveServerNotes(id, { suggested_figures: null })
                 }}
               >
                 Hide these

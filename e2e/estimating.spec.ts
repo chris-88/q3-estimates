@@ -74,6 +74,15 @@ test('dictated notes with no AI configured, through to a shared link and the cus
   expect(ew.processCalls[0]).toMatchObject({ input: { kind: 'text' } })
   await page.getByText('Your notes', { exact: true }).click()
   await expect(page.getByText(/Strip out the old suite\. About 5 days/)).toBeVisible()
+  // The notes are on the estimate too: another phone (no local copy) still shows them.
+  await expect.poll(() => ew.estimates[0]?.notes).toMatch(/^Bathroom in Phibsboro/)
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith('q3.estimates.notes.')) localStorage.removeItem(key)
+  })
+  await page.reload()
+  await page.getByText('Your notes', { exact: true }).click()
+  await expect(page.getByText(/Strip out the old suite\. About 5 days/)).toBeVisible()
 
   await page.getByLabel('Job title').fill('Bathroom refit')
   await page.getByLabel('Customer name').fill('Aoife Byrne')
