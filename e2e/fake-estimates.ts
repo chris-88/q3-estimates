@@ -239,6 +239,10 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
   await page.route('**/rest/v1/trader_profiles**', async (route) => {
     const request = route.request()
     if (request.method() === 'GET') return json(route, 200, ew.profile ? [ew.profile] : [])
+    // An update touches only an existing row, as PostgREST does.
+    if (request.method() === 'PATCH' && !ew.profile) return json(route, 200, [])
+    if (request.method() === 'POST' && ew.profile)
+      return json(route, 409, { code: '23505', message: 'duplicate key' })
     const body = request.postDataJSON() as Record<string, unknown>
     const merged: Record<string, unknown> = {
       q3_work_interest: false,
@@ -252,9 +256,10 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       ...merged,
       profile_complete: (trades?.length ?? 0) > 0 && (counties?.length ?? 0) > 0,
     }
-    return request.method() === 'PATCH'
-      ? route.fulfill({ status: 204 })
-      : json(route, 201, [ew.profile])
+    const wantsRows = (request.headers()['prefer'] ?? '').includes('return=representation')
+    if (request.method() === 'PATCH')
+      return wantsRows ? json(route, 200, [ew.profile]) : route.fulfill({ status: 204 })
+    return json(route, 201, [ew.profile])
   })
   await page.route('**/rest/v1/rpc/record_signup_attribution', (route) => {
     ew.attributionCalls.push(route.request().postDataJSON() as Record<string, unknown>)
