@@ -55,6 +55,8 @@ test('landing, sign-in by code, first setup, home, and the session surviving a r
   await expect(page.getByRole('heading', { name: 'Set up your business' })).toBeVisible()
   await expect(page).toHaveURL(/#\/setup$/)
   await page.getByLabel('Business name').fill('Murphy Plastering')
+  await page.getByRole('button', { name: 'Plasterer' }).click()
+  await page.getByRole('button', { name: 'Dublin' }).click()
   await page.locator('input[type=file]').setInputFiles({
     name: 'logo.png',
     mimeType: 'image/png',

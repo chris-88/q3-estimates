@@ -1,4 +1,6 @@
+import { useEffect } from 'react'
 import { Link } from 'react-router'
+import { captureOnce } from '@/lib/attribution'
 import { PublicLayout } from '@/components/layout'
 import { buttonVariants } from '@/components/ui/button'
 import { FOUNDING_OFFER } from '@/lib/credits'
@@ -20,6 +22,7 @@ const STEPS = [
 ] as const
 
 export function LandingPage() {
+  useEffect(() => captureOnce(), [])
   return (
     <PublicLayout>
       <section className="max-w-page mx-auto flex w-full flex-col gap-5 px-4 pt-6 pb-10 md:pt-12">

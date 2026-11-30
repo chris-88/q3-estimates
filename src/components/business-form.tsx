@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import type { z } from 'zod'
@@ -55,11 +55,20 @@ export function BusinessForm({
   business,
   submitLabel,
   onSaved,
+  afterName,
+  beforeSave,
+  onInvalid,
 }: {
   userId: string
   business: BusinessRow | null
   submitLabel: string
   onSaved: (row: BusinessRow) => void
+  /** Extra questions shown right after the business name (setup's two quick picks). */
+  afterName?: ReactNode
+  /** Runs before the business is saved; false stops the save (its own errors are shown). */
+  beforeSave?: () => Promise<boolean>
+  /** Runs when the form's own fields fail, so extra questions can show their errors too. */
+  onInvalid?: () => void
 }) {
   const id = useId()
   const save = useSaveBusiness(userId)
@@ -108,7 +117,14 @@ export function BusinessForm({
     }
   }
 
-  const onSubmit = handleSubmit((values) => {
+  const [checking, setChecking] = useState(false)
+  const onSubmit = handleSubmit(async (values) => {
+    if (beforeSave) {
+      setChecking(true)
+      const ok = await beforeSave()
+      setChecking(false)
+      if (!ok) return
+    }
     save.mutate(
       {
         values,
@@ -123,7 +139,7 @@ export function BusinessForm({
         },
       },
     )
-  })
+  }, onInvalid)
 
   return (
     <form onSubmit={onSubmit} noValidate className="flex flex-col gap-8">
@@ -138,6 +154,7 @@ export function BusinessForm({
           error={errors.name?.message}
           {...register('name')}
         />
+        {afterName}
 
         <div className="flex flex-col gap-3">
           <p className="text-base font-medium" id={`${id}-logo-label`}>
@@ -337,7 +354,7 @@ export function BusinessForm({
       <Button
         type="submit"
         className="h-12 w-full text-base"
-        disabled={save.isPending || preparing}
+        disabled={save.isPending || preparing || checking}
       >
         {save.isPending ? 'Saving…' : submitLabel}
       </Button>

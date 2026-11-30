@@ -1,4 +1,6 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router'
+import { AboutPage } from '@/pages/about-page'
+import { AdminTradersPage } from '@/pages/admin-traders-page'
 import { CreditsPage } from '@/pages/credits-page'
 import { EstimateEditorPage } from '@/pages/estimate-editor-page'
 import { EstimateStatusPage } from '@/pages/estimate-status-page'
@@ -54,6 +56,8 @@ export default function App() {
             <Route path="/estimates/:id/send" element={<SendPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/credits" element={<CreditsRoute />} />
+            <Route path="/settings/about" element={<AboutPage />} />
+            <Route path="/admin/traders" element={<AdminTradersPage />} />
           </Route>
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
