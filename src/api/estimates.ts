@@ -4,6 +4,7 @@ import {
   ProcessResponseSchema,
   PublishResponseSchema,
   RevokeResponseSchema,
+  SuggestedFiguresSchema,
   emptyScope,
   type Channel,
   type ProcessRequest,
@@ -231,4 +232,45 @@ export function useRevoke() {
 export async function markShared(estimateId: string) {
   const { error } = await supabase.rpc('mark_estimate_shared', { p_estimate_id: estimateId })
   if (error) throw toApiError(error)
+}
+
+const serverNotesSchema = z.object({
+  notes: z.string().nullable().optional(),
+  suggested_figures: z.unknown().optional(),
+})
+
+/**
+ * The trader's notes and the figures the reading found, kept on the estimate (so another device
+ * shows them). Read on their own so a server without those columns yet only loses this, not the
+ * screen: any error reads as nothing, and the copy on this phone is used instead.
+ */
+export function useServerNotes(id: string) {
+  return useQuery({
+    queryKey: ['estimate-notes', id],
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('estimates')
+        .select('notes, suggested_figures')
+        .eq('id', id)
+        .maybeSingle()
+      if (error || !data) return { notes: null, figures: null }
+      const row = serverNotesSchema.safeParse(data)
+      if (!row.success) return { notes: null, figures: null }
+      const figures = SuggestedFiguresSchema.safeParse(row.data.suggested_figures)
+      return { notes: row.data.notes ?? null, figures: figures.success ? figures.data : null }
+    },
+  })
+}
+
+/** Best effort: the phone keeps its own copy, so a failure here loses nothing. */
+export async function saveServerNotes(
+  id: string,
+  patch: { notes?: string | null; suggested_figures?: null },
+): Promise<void> {
+  try {
+    await supabase.from('estimates').update(patch).eq('id', id)
+  } catch {
+    // Kept on the phone.
+  }
 }
