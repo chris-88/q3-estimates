@@ -9,7 +9,7 @@ import type { World } from './fake-backend'
 
 /**
  * The estimating half of the fake backend: the `estimates`, `estimate_versions` and
- * `share_links` tables, the `audio` bucket, `mark_estimate_shared`, and the five edge functions,
+ * `share_links` tables, `mark_estimate_shared`, and the five edge functions,
  * with publish checks done by the real `canPublish` from src/lib/estimate. In memory only.
  */
 export type FakeEstimate = Record<string, unknown> & { id: string }
@@ -18,7 +18,6 @@ export type EstimatesWorld = {
   estimates: FakeEstimate[]
   versions: Record<string, unknown>[]
   links: (Record<string, unknown> & { token: string })[]
-  audio: Map<string, number>
   /** Whether `process` reads notes (false: answers ai_not_configured, the live state today). */
   aiConfigured: boolean
   processCalls: Record<string, unknown>[]
@@ -31,7 +30,6 @@ export function newEstimatesWorld(): EstimatesWorld {
     estimates: [],
     versions: [],
     links: [],
-    audio: new Map(),
     aiConfigured: false,
     processCalls: [],
     publishCalls: [],
@@ -155,17 +153,6 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
     ew.sharedCalls += 1
     if (e && ['published', 'reserved'].includes(String(e.state))) e.state = 'shared'
     return json(route, 200, e?.state ?? 'draft')
-  })
-
-  await page.route('**/storage/v1/object/audio/**', (route) => {
-    const path = decodeURIComponent(
-      new URL(route.request().url()).pathname.split('/object/audio/')[1] ?? '',
-    )
-    if (route.request().method() === 'POST') {
-      ew.audio.set(path, route.request().postDataBuffer()?.length ?? 0)
-      return json(route, 200, { Key: `audio/${path}` })
-    }
-    return json(route, 200, [])
   })
 
   await page.route('**/functions/v1/**', async (route) => {
@@ -301,35 +288,4 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
 
     return json(route, 404, { error: 'not_found' })
   })
-}
-
-/** A MediaRecorder and microphone that work without hardware, or a refused microphone. */
-export async function fakeMicrophone(page: Page, mode: 'works' | 'denied') {
-  await page.addInitScript((m) => {
-    const devices = {
-      getUserMedia: async () => {
-        if (m === 'denied') throw new DOMException('Permission denied', 'NotAllowedError')
-        return new MediaStream()
-      },
-    }
-    Object.defineProperty(navigator, 'mediaDevices', { value: devices, configurable: true })
-    class FakeRecorder {
-      static isTypeSupported(type: string) {
-        return type.startsWith('audio/webm')
-      }
-      state = 'inactive'
-      mimeType = 'audio/webm'
-      ondataavailable: ((e: { data: Blob }) => void) | null = null
-      onstop: (() => void) | null = null
-      start() {
-        this.state = 'recording'
-      }
-      stop() {
-        this.state = 'inactive'
-        this.ondataavailable?.({ data: new Blob(['fake audio'], { type: 'audio/webm' }) })
-        this.onstop?.()
-      }
-    }
-    Object.defineProperty(window, 'MediaRecorder', { value: FakeRecorder, configurable: true })
-  }, mode)
 }

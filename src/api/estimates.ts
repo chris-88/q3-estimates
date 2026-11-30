@@ -193,27 +193,6 @@ export async function saveEstimate(id: string, patch: EstimatePatch) {
   if (error) throw toApiError(error)
 }
 
-/** Uploads a recording to the private `audio` bucket; returns its path. */
-export async function uploadRecording(args: {
-  userId: string
-  estimateId: string
-  operationId: string
-  blob: Blob
-}): Promise<string> {
-  const type = (args.blob.type.split(';')[0] ?? '').trim() || 'audio/webm'
-  const extension = type.split('/')[1]?.replace('mpeg', 'mp3') ?? 'webm'
-  const path = `${args.userId}/${args.estimateId}/${args.operationId}.${extension}`
-  const { error } = await supabase.storage
-    .from('audio')
-    .upload(path, args.blob, { contentType: type, upsert: true })
-  if (error) throw toApiError(error)
-  return path
-}
-
-export async function discardRecording(path: string) {
-  await supabase.storage.from('audio').remove([path])
-}
-
 export function processNotes(request: ProcessRequest) {
   return callTraderFunction('process', request, ProcessResponseSchema)
 }

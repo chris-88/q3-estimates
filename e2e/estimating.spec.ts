@@ -7,12 +7,7 @@ import {
   snap,
   type World,
 } from './fake-backend'
-import {
-  fakeEstimates,
-  fakeMicrophone,
-  newEstimatesWorld,
-  type EstimatesWorld,
-} from './fake-estimates'
+import { fakeEstimates, newEstimatesWorld, type EstimatesWorld } from './fake-estimates'
 
 let world: World
 let ew: EstimatesWorld
@@ -50,7 +45,7 @@ async function signIn(page: Page) {
   await expect(page.getByRole('heading', { name: 'Murphy Plastering' })).toBeVisible()
 }
 
-test('typed notes with no AI configured, through to a shared link and the customer view', async ({
+test('dictated notes with no AI configured, through to a shared link and the customer view', async ({
   page,
 }) => {
   await signIn(page)
@@ -60,11 +55,15 @@ test('typed notes with no AI configured, through to a shared link and the custom
     await action
   }
 
-  await tap(page.getByRole('link', { name: 'Type it instead' }).click())
-  await page
-    .getByLabel('Your notes')
-    .fill('Bathroom in Phibsboro for Aoife. Strip out the old suite. About 5 days, materials 1200.')
-  await tap(page.getByRole('button', { name: 'Continue' }).click())
+  await tap(page.getByRole('link', { name: 'New estimate' }).click())
+  // Keyboard dictation arrives as text typed into the box.
+  await page.getByLabel('The job').click()
+  await page.keyboard.type(
+    'Bathroom in Phibsboro for Aoife. Strip out the old suite. About 5 days, materials 1200.',
+  )
+  await expectNoSidewaysScroll(page)
+  await snap(page, '06-notes', false)
+  await tap(page.getByRole('button', { name: 'Read my notes' }).click())
 
   // Review: the reading was not available, so the notes are kept and the scope is by hand.
   await expect(
@@ -180,26 +179,19 @@ test('a link that is not available', async ({ page }) => {
   await expectNoSidewaysScroll(page)
 })
 
-test('recording, read by the AI: suggested lines must be checked before sending', async ({
-  page,
-}) => {
+test('notes read by the AI: suggested lines must be checked before sending', async ({ page }) => {
   ew.aiConfigured = true
-  await fakeMicrophone(page, 'works')
   await signIn(page)
-  await page.getByRole('link', { name: 'Record estimate' }).click()
-  await page.getByRole('button', { name: 'Start recording' }).click()
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible()
-  await page.getByRole('button', { name: 'Stop' }).click()
-  await expect(page.getByText(/^Recorded 0:0\d/)).toBeVisible()
-  await expectNoSidewaysScroll(page)
-  await snap(page, '06-record')
-  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('link', { name: 'New estimate' }).click()
+  await page
+    .getByLabel('The job')
+    .fill('Bathroom refit for Aoife in Phibsboro, materials 1200, 5 days.')
+  await page.getByRole('button', { name: 'Read my notes' }).click()
 
   await expect(
     page.getByText('Here is what we read from your notes.', { exact: false }),
   ).toBeVisible()
-  expect(ew.audio.size).toBe(1)
-  expect(ew.processCalls[0]).toMatchObject({ input: { kind: 'audio' } })
+  expect(ew.processCalls[0]).toMatchObject({ input: { kind: 'text' } })
   await expect(page.getByLabel('Job title')).toHaveValue('Bathroom refit')
   await expect(page.getByText('Nothing said about the extractor fan')).toBeVisible()
   await expect(page.getByText('Suggested lines still to check', { exact: false })).toBeVisible()
@@ -214,12 +206,28 @@ test('recording, read by the AI: suggested lines must be checked before sending'
   await expect(page.getByText('Suggested lines still to check', { exact: false })).toHaveCount(0)
 })
 
-test('a refused microphone leads to typing instead', async ({ page }) => {
-  await fakeMicrophone(page, 'denied')
+test('notes survive the app closing mid-dictation', async ({ page }) => {
   await signIn(page)
-  await page.getByRole('link', { name: 'Record estimate' }).click()
-  await page.getByRole('button', { name: 'Start recording' }).click()
-  await expect(page.getByText(/not allowed to use the microphone/)).toBeVisible()
-  await page.getByRole('link', { name: 'Type it instead' }).click()
-  await expect(page.getByRole('heading', { name: 'Type the job' })).toBeVisible()
+  await page.getByRole('link', { name: 'New estimate' }).click()
+  await page.getByLabel('The job').click()
+  await page.keyboard.type('Kitchen in Cabra, new worktops')
+  await page.waitForTimeout(700)
+  await page.reload()
+  await expect(page.getByLabel('The job')).toHaveValue('Kitchen in Cabra, new worktops')
+})
+
+test('nothing in the app asks for the microphone', async ({ page }) => {
+  await page.addInitScript(() => {
+    ;(window as unknown as { micAsked: number }).micAsked = 0
+    const devices = navigator.mediaDevices
+    if (devices)
+      devices.getUserMedia = async () => {
+        ;(window as unknown as { micAsked: number }).micAsked += 1
+        throw new DOMException('no', 'NotAllowedError')
+      }
+  })
+  await signIn(page)
+  await page.goto('/#/record')
+  await expect(page.getByRole('heading', { name: 'New estimate' })).toBeVisible()
+  expect(await page.evaluate(() => (window as unknown as { micAsked: number }).micAsked)).toBe(0)
 })

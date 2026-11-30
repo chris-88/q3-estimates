@@ -40,8 +40,8 @@ export function PrivacyPage() {
           defaults you choose to save.
         </li>
         <li>
-          Recordings of your site visits. They are used only to write up your estimate and are
-          deleted after processing, or within [24 hours] if processing fails.
+          The notes you type or dictate about a job. If you dictate, your phone&apos;s own keyboard
+          turns your speech into text before it reaches us; we receive text, not audio.
         </li>
         <li>The estimates you create, including the scope, prices and notes you enter.</li>
         <li>
@@ -76,8 +76,8 @@ export function PrivacyPage() {
 
       <h2>How long we keep it</h2>
       <p>
-        Recordings: deleted after processing. Account, business details and estimates: while your
-        account is open, then [retention period]. Payment records: [period required by law].
+        Account, business details and estimates: while your account is open, then [retention
+        period]. Payment records: [period required by law].
       </p>
 
       <h2>Your rights</h2>
@@ -103,8 +103,8 @@ export function TermsPage() {
       <h2>What Q3 Estimates is</h2>
       <p>
         Q3 Estimates is a tool that helps you write up an estimate from your own notes and figures.
-        It gives you information, not advice. It suggests a scope from what you record or type, and
-        works out a price from the figures you enter.
+        It gives you information, not advice. It suggests a scope from the notes you type or
+        dictate, and works out a price from the figures you enter.
       </p>
 
       <h2>Your prices are your responsibility</h2>

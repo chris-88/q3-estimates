@@ -89,10 +89,6 @@ describe('starting an estimate from notes', () => {
         calls.push('create')
         return 'e1'
       },
-      upload: async () => {
-        calls.push('upload')
-        return 'u/e1/op.webm'
-      },
       process: async () => {
         calls.push('process')
         return process()
@@ -107,11 +103,7 @@ describe('starting an estimate from notes', () => {
 
   it('goes to review by hand when AI is not configured, notes kept', async () => {
     const d = deps(async () => ({ status: 'ai_not_configured' }))
-    const outcome = await runNewEstimate(
-      { estimateId: null, operationId: 'op', audioPath: null },
-      { kind: 'text', text: 'Bathroom' },
-      d,
-    )
+    const outcome = await runNewEstimate({ estimateId: null, operationId: 'op' }, 'Bathroom', d)
     expect(outcome).toEqual({ kind: 'review', estimateId: 'e1', reading: 'not_configured' })
     expect(d.calls).toEqual(['create', 'keep', 'process'])
   })
@@ -123,11 +115,7 @@ describe('starting an estimate from notes', () => {
       suggestions,
       freeDraftsRemaining: 2,
     }))
-    const outcome = await runNewEstimate(
-      { estimateId: null, operationId: 'op', audioPath: null },
-      { kind: 'text', text: 'Kitchen' },
-      d,
-    )
+    const outcome = await runNewEstimate({ estimateId: null, operationId: 'op' }, 'Kitchen', d)
     expect(outcome).toEqual({ kind: 'review', estimateId: 'e1', reading: 'processed' })
     expect(d.calls).toContain('save')
   })
@@ -138,30 +126,16 @@ describe('starting an estimate from notes', () => {
       if (fail) throw { code: 'offline' }
       return { status: 'ai_not_configured' }
     })
-    const attempt = { estimateId: null, operationId: 'op', audioPath: null }
-    expect(await runNewEstimate(attempt, { kind: 'audio', durationSeconds: 30 }, d)).toEqual({
+    const attempt = { estimateId: null, operationId: 'op' }
+    expect(await runNewEstimate(attempt, 'Bathroom', d)).toEqual({
       kind: 'stay',
       estimateId: 'e1',
       problem: 'offline',
     })
     fail = false
-    await runNewEstimate(attempt, { kind: 'audio', durationSeconds: 30 }, d)
+    await runNewEstimate(attempt, 'Bathroom', d)
     expect(d.calls.filter((c) => c === 'create')).toHaveLength(1)
-    expect(d.calls.filter((c) => c === 'upload')).toHaveLength(1)
-  })
-
-  it('keeps a recording whose upload failed', async () => {
-    const d = deps(async () => ({ status: 'ai_not_configured' }))
-    d.upload = async () => {
-      throw new Error('network')
-    }
-    expect(
-      await runNewEstimate(
-        { estimateId: null, operationId: 'op', audioPath: null },
-        { kind: 'audio', durationSeconds: 30 },
-        d,
-      ),
-    ).toEqual({ kind: 'stay', estimateId: 'e1', problem: 'upload' })
+    expect(d.calls.filter((c) => c === 'process')).toHaveLength(2)
   })
 
   it('lets the trader fill in by hand after a failed reading or a used-up allowance', async () => {
@@ -173,13 +147,11 @@ describe('starting an estimate from notes', () => {
       const d = deps(async () => {
         throw { code }
       })
-      expect(
-        await runNewEstimate(
-          { estimateId: 'e1', operationId: 'op', audioPath: null },
-          { kind: 'text', text: 'x' },
-          d,
-        ),
-      ).toEqual({ kind: 'review', estimateId: 'e1', reading })
+      expect(await runNewEstimate({ estimateId: 'e1', operationId: 'op' }, 'x', d)).toEqual({
+        kind: 'review',
+        estimateId: 'e1',
+        reading,
+      })
     }
   })
 })

@@ -84,17 +84,15 @@ test('landing, sign-in by code, first setup, home, and the session surviving a r
   expect(world.logos.size).toBe(1)
 
   // Home: one filled action, the alternative, an empty history, and the install hint once.
-  await expect(page.getByRole('link', { name: 'Record estimate' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'New estimate' })).toBeVisible()
   await expect(page.getByText('No estimates yet')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Add to your home screen' })).toBeVisible()
   await expectNoSidewaysScroll(page)
   await snap(page, '5-home')
 
-  await page.getByRole('link', { name: 'Record estimate' }).click()
-  await expect(page.getByRole('heading', { name: 'Record the job' })).toBeVisible()
+  await page.getByRole('link', { name: 'New estimate' }).click()
+  await expect(page.getByRole('heading', { name: 'New estimate' })).toBeVisible()
   await page.goBack()
-  await page.getByRole('link', { name: 'Type it instead' }).click()
-  await expect(page.getByRole('heading', { name: 'Type the job' })).toBeVisible()
 
   // Relaunch: the session is still there, and the install hint does not come back.
   await page.goto('/')

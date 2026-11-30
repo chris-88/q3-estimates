@@ -5,8 +5,8 @@ import { cn } from '@/lib/utils'
 
 const STEPS = [
   {
-    title: 'Record',
-    text: 'Talk through the job on site, or type it if you prefer.',
+    title: 'Talk or type',
+    text: "Dictate the job with your phone's keyboard microphone, or type it.",
   },
   {
     title: 'Check',
@@ -24,7 +24,7 @@ export function LandingPage() {
       <section className="max-w-page mx-auto flex w-full flex-col gap-5 px-4 pt-6 pb-10 md:pt-12">
         <h1 className="text-display max-w-[16ch] font-medium">Do the work. Not the paperwork.</h1>
         <p className="text-body text-muted-foreground max-w-prose">
-          An estimating tool for sole traders in any trade. Record the site visit on your phone,
+          An estimating tool for sole traders in any trade. Talk through the job on your phone,
           check the scope and the price, and send your customer a clear estimate with your name on
           it.
         </p>

@@ -55,6 +55,7 @@ type Problem =
   | { kind: 'price_changed'; lowerCents: number; upperCents: number }
   | { kind: 'missing'; codes: { code: string }[] }
   | { kind: 'offline' }
+  | { kind: 'balance' }
   | { kind: 'rate_limited' }
   | { kind: 'other' }
 
@@ -139,6 +140,8 @@ function Send({ row }: { row: EstimateRow }) {
             const parsed = NotPublishableSchema.safeParse(error.body)
             return setProblem({ kind: 'missing', codes: parsed.success ? parsed.data.missing : [] })
           }
+          if (error.code === 'insufficient_balance' || error.code === 'payments_not_configured')
+            return setProblem({ kind: 'balance' })
           if (error.code === 'offline') return setProblem({ kind: 'offline' })
           if (error.code === 'rate_limited') return setProblem({ kind: 'rate_limited' })
           setProblem({ kind: 'other' })
@@ -220,6 +223,13 @@ function ProblemText({ problem, channel }: { problem: Problem; channel: string |
       return (
         <p role="alert" className="text-destructive">
           Could not reach Q3 Estimates. Check your signal and tap again; it will not send twice.
+        </p>
+      )
+    case 'balance':
+      return (
+        <p role="alert" className="text-destructive">
+          Your usage balance does not cover sending this estimate. Top-ups open soon; nothing was
+          sent and your estimate is saved.
         </p>
       )
     case 'rate_limited':
