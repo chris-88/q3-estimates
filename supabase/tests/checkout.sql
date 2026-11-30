@@ -87,7 +87,7 @@ select pg_temp.expect(pg_temp.bal() = 30000000, 'mismatches credit nothing');
 -- Unknown session and other event types: recorded, nothing credited.
 select pg_temp.expect(pg_temp.credit('evt_9', 'checkout.session.completed', 'cs_nobody', 'paid') = 'unknown_session', 'unknown');
 select pg_temp.expect(pg_temp.credit('evt_10', 'charge.refunded', 'cs_test_1', 'paid') = 'ignored', 'ignored');
-select pg_temp.expect((select count(*) from public.stripe_events where event_id like 'evt_%') = 10, 'every event recorded once');
+select pg_temp.expect((select count(*) from public.stripe_events where event_id ~ '^evt_[0-9]+$') = 10, 'every event recorded once');
 
 -- Checkout attempts are rate limited: 10 an hour (5 made above).
 select private.create_order('a1000000-0000-4000-8000-00000000000a') from generate_series(1, 5);
