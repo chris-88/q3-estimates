@@ -67,6 +67,13 @@ like the other pricing defaults (migration `20261202100000_business_plan_numbers
 never used in a price, never on a public or customer path (the snapshot is an allowlist), and not
 in `admin_traders`.
 
+Round 8, for the one-question-per-screen onboarding (migration `20261202120000_business_onboarding`):
+`setup_done_at` (timestamptz, null while onboarding; existing rows were backfilled to their
+created time) and `default_price_mode` (`detailed` or `single`, default `detailed`, the same values
+as `estimates.price_mode`; read tolerantly, unknown means detailed). Both owner-writable, neither
+public nor in `admin_traders`. A business row can be inserted with only `name` and completed step
+by step; the one cross-field rule is `tax_mode = 'plus'` needing `tax_rate_pct` in the same write.
+
 ### `estimates` (read, insert, update the editable columns, delete unpublished drafts)
 
 | Column                                                            | Writable                        | Shape                                                                                          |
