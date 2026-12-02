@@ -54,6 +54,8 @@ describe('formatEuro', () => {
 
   it('formats a range, or one amount at 0%', () => {
     expect(formatEuroRange(334_125, 408_375)).toBe('€3,341.25 – €4,083.75')
-    expect(formatEuroRange(400_000, 400_000)).toBe('€4,000.00')
+    expect(formatEuroRange(400_000, 400_000)).toBe('€4,000')
+    expect(formatEuroRange(305_000, 375_000)).toBe('€3,050 – €3,750')
+    expect(formatEuroRange(334_125, 410_000)).toBe('€3,341.25 – €4,100.00')
   })
 })

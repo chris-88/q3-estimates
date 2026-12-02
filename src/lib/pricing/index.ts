@@ -20,5 +20,6 @@ export {
   type PriceResult,
   type SingleInput,
 } from './price.ts'
+export { ROUNDING_VERSION, roundRangeCents, type RoundingVersion } from './round.ts'
 export { taxLabel, TAX_MODES, type TaxLabelResult, type TaxMode } from './tax.ts'
-export { formatEuro, formatEuroRange, formatMicros } from './format.ts'
+export { formatEuro, formatEuroRange, formatEuroWhole, formatMicros } from './format.ts'

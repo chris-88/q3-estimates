@@ -9,7 +9,8 @@
 //   range:    lower = S x (1 - V/100); upper = S x (1 + V/100)
 // All amounts are integer euro cents. Intermediates are exact fractions; each reported figure is
 // rounded half-up to whole cents from its exact value (so lower and upper are not computed from
-// a rounded S). No VAT arithmetic: see tax.ts.
+// a rounded S). The customer's range is then rounded to €10 or €50 steps (round.ts), and the
+// exact ends are kept beside it. No VAT arithmetic: see tax.ts.
 import {
   add,
   div,
@@ -21,6 +22,7 @@ import {
   toHundredths,
   type Fraction,
 } from './fixed.ts'
+import { ROUNDING_VERSION, roundRangeCents, type RoundingVersion } from './round.ts'
 
 export const FORMULA_VERSION = 'margin-v1' as const
 export type FormulaVersion = typeof FORMULA_VERSION
@@ -94,8 +96,14 @@ export type PriceQuote = {
   /** Detailed mode only. */
   breakdown: Breakdown | null
   centralCents: number
+  /** The customer's range, rounded (round.ts): what previews, publish and the customer show. */
   lowerCents: number
   upperCents: number
+  /** The range before the customer rounding, to the cent (private; kept with the version). */
+  exactLowerCents: number
+  exactUpperCents: number
+  /** Which rounding rule produced lowerCents and upperCents. */
+  roundingVersion: RoundingVersion
   rangePct: number
 }
 
@@ -287,6 +295,10 @@ export function calculatePrice(input: PriceInput): PriceResult {
     return { ok: false, errors: [{ field: 'centralCents', code: 'too_large' }] }
   }
 
+  const centralCents = roundHalfUp(central)
+  const exactLowerCents = roundHalfUp(lower)
+  const exactUpperCents = roundHalfUp(upper)
+  const customer = roundRangeCents(exactLowerCents, exactUpperCents, centralCents)
   return {
     ok: true,
     quote: {
@@ -294,9 +306,12 @@ export function calculatePrice(input: PriceInput): PriceResult {
       mode: input.mode,
       input: snapshot(input),
       breakdown,
-      centralCents: roundHalfUp(central),
-      lowerCents: roundHalfUp(lower),
-      upperCents: roundHalfUp(upper),
+      centralCents,
+      lowerCents: customer.lowerCents,
+      upperCents: customer.upperCents,
+      exactLowerCents,
+      exactUpperCents,
+      roundingVersion: ROUNDING_VERSION,
       rangePct: input.rangePct as number,
     },
   }

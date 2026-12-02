@@ -43,9 +43,11 @@ describe('the brief example table', () => {
     expect(q.breakdown?.profitCents).toBe(74_250)
   })
 
-  it('±10% pre-tax is €3,341.25 to €4,083.75', () => {
-    expect(q.lowerCents).toBe(334_125)
-    expect(q.upperCents).toBe(408_375)
+  it('±10% pre-tax is €3,341.25 to €4,083.75, shown to the customer as €3,350 to €4,100', () => {
+    expect(q.exactLowerCents).toBe(334_125)
+    expect(q.exactUpperCents).toBe(408_375)
+    expect([q.lowerCents, q.upperCents]).toEqual([335_000, 410_000])
+    expect(q.roundingVersion).toBe('nearest-10-under-2000-else-50-v1')
   })
 
   it('single €4,000 at ±15% is €3,400 to €4,600 with no extra margin', () => {
@@ -116,7 +118,7 @@ describe('detailed mode', () => {
     })
     expect(q.breakdown?.labourCents).toBe(62_500)
     expect(q.centralCents).toBe(70_313) // 70,312.5 rounds half-up
-    expect(q.lowerCents).toBe(70_313)
+    expect(q.exactLowerCents).toBe(70_313)
   })
 
   it('zero profit and zero overhead give the direct cost', () => {
@@ -160,8 +162,8 @@ describe('rounding', () => {
     })
     // S = 1000 / 0.97 = 1030.9278c -> 1031; upper exact 1185.567 -> 1186; lower 876.289 -> 876.
     expect(q.centralCents).toBe(1031)
-    expect(q.upperCents).toBe(1186)
-    expect(q.lowerCents).toBe(876)
+    expect(q.exactUpperCents).toBe(1186)
+    expect(q.exactLowerCents).toBe(876)
   })
 
   it('a range from the rounded central price would differ by a cent', () => {
@@ -178,35 +180,35 @@ describe('rounding', () => {
       rangePct: 10,
     })
     expect(q.centralCents).toBe(2)
-    expect(q.lowerCents).toBe(1)
-    expect(q.upperCents).toBe(2)
+    expect(q.exactLowerCents).toBe(1)
+    expect(q.exactUpperCents).toBe(2)
   })
 
   it('a half cent at the boundary goes up', () => {
     const q = quote({ mode: 'single', single: { centralCents: 5 }, rangePct: 10 })
-    expect(q.lowerCents).toBe(5) // 4.5 -> 5
-    expect(q.upperCents).toBe(6) // 5.5 -> 6
+    expect(q.exactLowerCents).toBe(5) // 4.5 -> 5
+    expect(q.exactUpperCents).toBe(6) // 5.5 -> 6
   })
 
   it('has no binary float drift', () => {
     // 0.1 + 0.2 style inputs: 0.1 + 0.2 = 0.30000000000000004 is accepted as 0.3%.
     const q = quote({ mode: 'single', single: { centralCents: 1_000_000 }, rangePct: 0.1 + 0.2 })
-    expect(q.lowerCents).toBe(997_000)
-    expect(q.upperCents).toBe(1_003_000)
+    expect(q.exactLowerCents).toBe(997_000)
+    expect(q.exactUpperCents).toBe(1_003_000)
   })
 
   it('range presets are 0, 5, 10 and 15', () => {
     expect(RANGE_PRESETS).toEqual([0, 5, 10, 15])
     for (const pct of RANGE_PRESETS) {
       const q = quote({ mode: 'single', single: { centralCents: 400_000 }, rangePct: pct })
-      expect(q.lowerCents).toBe(400_000 - pct * 4_000)
+      expect(q.exactLowerCents).toBe(400_000 - pct * 4_000)
     }
   })
 
   it('a custom range such as 7.5% works', () => {
     const q = quote({ mode: 'single', single: { centralCents: 400_000 }, rangePct: 7.5 })
-    expect(q.lowerCents).toBe(370_000)
-    expect(q.upperCents).toBe(430_000)
+    expect(q.exactLowerCents).toBe(370_000)
+    expect(q.exactUpperCents).toBe(430_000)
   })
 })
 
@@ -263,8 +265,8 @@ describe('validation', () => {
       expect(errors[0]?.field).toBe('rangePct')
     }
     expect(quote({ mode: 'single', single: { centralCents: 100 }, rangePct: 100 })).toMatchObject({
-      lowerCents: 0,
-      upperCents: 200,
+      exactLowerCents: 0,
+      exactUpperCents: 200,
     })
   })
 
@@ -408,9 +410,15 @@ describe('properties', () => {
               rangePct,
             }
       const q = quote(input)
-      expect(q.lowerCents).toBeLessThanOrEqual(q.centralCents)
-      expect(q.centralCents).toBeLessThanOrEqual(q.upperCents)
-      for (const v of [q.lowerCents, q.centralCents, q.upperCents]) {
+      expect(q.exactLowerCents).toBeLessThanOrEqual(q.centralCents)
+      expect(q.centralCents).toBeLessThanOrEqual(q.exactUpperCents)
+      // The customer's range: rounded to its step, never inverted, never a €0 low end.
+      expect(q.lowerCents).toBeLessThanOrEqual(q.upperCents)
+      for (const v of [q.lowerCents, q.upperCents])
+        expect(v % (v < 200_000 ? 1_000 : 5_000)).toBe(0)
+      if (q.centralCents > 0) expect(q.lowerCents).toBeGreaterThanOrEqual(1_000)
+      expect(Math.abs(q.lowerCents - q.exactLowerCents)).toBeLessThanOrEqual(2_500)
+      for (const v of [q.exactLowerCents, q.centralCents, q.exactUpperCents]) {
         expect(Number.isSafeInteger(v)).toBe(true)
         expect(v).toBeGreaterThanOrEqual(0)
       }

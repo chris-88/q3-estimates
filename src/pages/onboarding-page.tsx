@@ -45,7 +45,7 @@ import {
   type PriceMode,
   type Step,
 } from '@/lib/onboarding'
-import { formatEuro, taxLabel } from '@/lib/pricing'
+import { formatEuro, formatEuroRange, taxLabel } from '@/lib/pricing'
 import { labelFor } from '@/lib/profile'
 import { cn } from '@/lib/utils'
 import { DEFAULT_DAYS_A_MONTH, exampleRange, yearFigures } from '@/lib/worked-figures'
@@ -659,7 +659,7 @@ function VatStep(props: StepProps) {
   const [rateError, setRateError] = useState<string | null>(null)
   const { save, busy, failed } = useStepSave(props)
   const example = exampleRange(10)
-  const range = example ? `${euro(example.lowerCents)} – ${euro(example.upperCents)}` : ''
+  const range = example ? formatEuroRange(example.lowerCents, example.upperCents) : ''
   const typedRate = parsePercent(rate.trim())
   const rateOk = typedRate !== null && typedRate > 0 && typedRate <= 100
   const sees = (m: string, r: number | null) => {

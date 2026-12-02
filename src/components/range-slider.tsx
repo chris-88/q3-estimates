@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { formatEuro, formatEuroRange } from '@/lib/pricing'
+import { formatEuroRange, formatEuroWhole } from '@/lib/pricing'
 import { EXAMPLE_JOB_CENTS, exampleRange } from '@/lib/worked-figures'
 
 /*
@@ -56,7 +56,7 @@ export function RangeSlider({
         max={RANGE_MAX}
         step={1}
         value={position}
-        aria-valuetext={`${shown} percent: a ${formatEuro(EXAMPLE_JOB_CENTS)} job reads ${exampleText}`}
+        aria-valuetext={`${shown} percent: a ${formatEuroWhole(EXAMPLE_JOB_CENTS)} job reads ${exampleText}`}
         onChange={(event) => onChange(Number(event.target.value))}
         className="accent-action h-12 w-full cursor-pointer"
       />
@@ -65,7 +65,7 @@ export function RangeSlider({
         <span>{RANGE_MAX}%</span>
       </div>
       <p className="text-sm">
-        A {formatEuro(EXAMPLE_JOB_CENTS)} job reads{' '}
+        A {formatEuroWhole(EXAMPLE_JOB_CENTS)} job reads{' '}
         <span className="font-medium">{exampleText}</span>
       </p>
       {value === null && showUnset && (
