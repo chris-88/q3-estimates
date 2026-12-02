@@ -102,7 +102,8 @@ export function PricingSection({
           Your usual pricing
         </h2>
         <p className="text-muted-foreground text-sm">
-          Optional. Fills in each new estimate; customers never see it.
+          Fills in each new estimate; customers never see it. Needed to send: your VAT choice, and
+          running costs and profit when you work the price out from days.
         </p>
       </div>
 

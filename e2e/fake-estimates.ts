@@ -28,6 +28,8 @@ export type EstimatesWorld = {
   prefillCalls: string[]
   /** The house member is an admin (house-status `admin`). */
   houseAdmin: boolean
+  /** Milliseconds each estimate update takes, as on a slow connection. */
+  slowWritesMs: number
   /** The trader's own trader_profiles row (null: an account from before the two questions). */
   profile: Record<string, unknown> | null
   attributionCalls: Record<string, unknown>[]
@@ -65,6 +67,7 @@ export function newEstimatesWorld(): EstimatesWorld {
     prefill: 'not_found',
     prefillCalls: [],
     houseAdmin: false,
+    slowWritesMs: 0,
     // An account that has answered the two questions; tests of the interstitial set null.
     profile: {
       trades: ['plasterer'],
@@ -185,10 +188,19 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
     }
     if (request.method() === 'PATCH') {
       const body = request.postDataJSON() as Record<string, unknown>
-      for (const row of filterRows(ew.estimates, url.searchParams)) {
+      if (ew.slowWritesMs) await new Promise((done) => setTimeout(done, ew.slowWritesMs))
+      const rows = filterRows(ew.estimates, url.searchParams)
+      for (const row of rows) {
         Object.assign(row, body, { updated_at: new Date().toISOString() })
       }
-      return route.fulfill({ status: 204 })
+      // As PostgREST: the rows only when asked for them, one object when asked for one.
+      if (!(request.headers()['prefer'] ?? '').includes('return=representation'))
+        return route.fulfill({ status: 204 })
+      if ((request.headers()['accept'] ?? '').includes('vnd.pgrst.object'))
+        return rows.length === 1
+          ? json(route, 200, rows[0])
+          : json(route, 406, { code: 'PGRST116', message: 'not one row' })
+      return json(route, 200, rows)
     }
     return json(route, 405, {})
   })
