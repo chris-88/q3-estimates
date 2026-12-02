@@ -26,7 +26,8 @@ import {
 import { missingText, priceErrorText } from '@/lib/estimate-row'
 import { forgetFigures, readSavedNotes } from '@/lib/notes-store'
 import type { Reading } from '@/lib/new-estimate'
-import { RANGE_PRESETS, calculatePrice, formatEuro, formatEuroRange, taxLabel } from '@/lib/pricing'
+import { calculatePrice, formatEuro, formatEuroRange, taxLabel } from '@/lib/pricing'
+import { RangeSlider } from '@/components/range-slider'
 import { useUnsavedChanges } from '@/pwa'
 import { senderIdentity } from '@/lib/sender'
 import { useSender } from '@/session'
@@ -147,10 +148,6 @@ function Editor({ initial, id }: { initial: EditorState; id: string }) {
   const { pricing } = state
   const detailed = pricing.detailed
   const labour = detailed.labour
-  const presetValues: readonly number[] = RANGE_PRESETS
-  const [customRange, setCustomRange] = useState(
-    () => pricing.rangePct !== null && !presetValues.includes(pricing.rangePct),
-  )
 
   async function goToSend() {
     if (!check.ok) {
@@ -562,44 +559,11 @@ function Editor({ initial, id }: { initial: EditorState; id: string }) {
           </div>
         )}
 
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-base font-medium">Range either side</legend>
-          <div className="flex flex-wrap gap-2">
-            {RANGE_PRESETS.map((preset) => (
-              <Button
-                key={preset}
-                type="button"
-                variant="outline"
-                aria-pressed={!customRange && pricing.rangePct === preset}
-                className="aria-pressed:bg-panel aria-pressed:text-on-panel h-12 min-w-14 px-3"
-                onClick={() => {
-                  setCustomRange(false)
-                  setPricing((p) => ({ ...p, rangePct: preset }))
-                }}
-              >
-                {preset}%
-              </Button>
-            ))}
-            <Button
-              type="button"
-              variant="outline"
-              aria-pressed={customRange}
-              className="aria-pressed:bg-panel aria-pressed:text-on-panel h-12 px-3"
-              onClick={() => setCustomRange(true)}
-            >
-              Other
-            </Button>
-          </div>
-          {customRange && (
-            <PercentField
-              id="range-custom"
-              label="Range (± %)"
-              className="w-28"
-              value={pricing.rangePct}
-              onChange={(rangePct) => setPricing((p) => ({ ...p, rangePct }))}
-            />
-          )}
-        </fieldset>
+        <RangeSlider
+          value={pricing.rangePct}
+          showUnset
+          onChange={(rangePct) => setPricing((p) => ({ ...p, rangePct }))}
+        />
 
         {house ? (
           <div className="flex flex-col gap-1">

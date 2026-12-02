@@ -57,15 +57,11 @@ test('landing, sign-in by code, first setup, home, and the session surviving a r
   await page.getByLabel('Business name').fill('Murphy Plastering')
   await page.getByRole('button', { name: 'Plasterer' }).click()
   await page.getByRole('button', { name: 'Dublin' }).click()
-  await page.locator('input[type=file]').setInputFiles({
-    name: 'logo.png',
-    mimeType: 'image/png',
-    buffer: LOGO_PNG,
-  })
-  await expect(page.getByRole('img', { name: 'Your logo' })).toBeVisible()
+  await expect(page.locator('input[type=file]')).toHaveCount(0)
   await page.getByLabel('Your daily pay (€)').fill('300')
   await page.getByLabel('Profit (%)').fill('20')
-  await page.getByRole('button', { name: '15%' }).click()
+  await expect(page.getByText('± 10%')).toBeVisible()
+  await page.getByRole('slider', { name: 'Price range' }).fill('15')
   await page.getByRole('radio', { name: /Plus VAT/ }).check()
   await expect(page.getByLabel('VAT rate (%)')).toHaveValue('')
   await page.getByLabel('VAT rate (%)').fill('13.5')
@@ -75,6 +71,10 @@ test('landing, sign-in by code, first setup, home, and the session surviving a r
 
   await expect(page.getByRole('heading', { name: 'Murphy Plastering' })).toBeVisible()
   await expect(page).toHaveURL(/#\/home$/)
+  // The install hint shows on the first Home only.
+  await expect(page.getByRole('heading', { name: 'Add to your home screen' })).toBeVisible()
+  await expectNoSidewaysScroll(page)
+  await snap(page, '5-home')
   expect(world.business).toMatchObject({
     name: 'Murphy Plastering',
     daily_rate_cents: 30000,
@@ -83,15 +83,26 @@ test('landing, sign-in by code, first setup, home, and the session surviving a r
     tax_mode: 'plus',
     tax_rate_pct: 13.5,
   })
+
+  // The logo lives with the business details, behind the account icon.
+  await page.getByRole('link', { name: 'Your account', exact: true }).click()
+  await page.getByRole('link', { name: /Business details/ }).click()
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'logo.png',
+    mimeType: 'image/png',
+    buffer: LOGO_PNG,
+  })
+  await expect(page.getByRole('img', { name: 'Your logo' })).toBeVisible()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible()
   expect(String(world.business?.logo_path)).toMatch(/^[0-9a-f-]{36}\/logo-\d+\.png$/)
   expect(world.logos.size).toBe(1)
+  expect(world.business).toMatchObject({ range_pct: 15, tax_rate_pct: 13.5 })
+  await page.goto('/#/home')
 
-  // Home: one filled action, the alternative, an empty history, and the install hint once.
+  // Home: one filled action, the alternative and an empty history.
   await expect(page.getByRole('link', { name: 'New estimate' })).toBeVisible()
   await expect(page.getByText('No estimates yet')).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Add to your home screen' })).toBeVisible()
-  await expectNoSidewaysScroll(page)
-  await snap(page, '5-home')
 
   await page.getByRole('link', { name: 'New estimate' }).click()
   await expect(page.getByRole('heading', { name: 'New estimate' })).toBeVisible()
@@ -126,17 +137,26 @@ test('settings edits the business, and sign out returns to the landing page', as
 
   await page.getByRole('link', { name: 'Settings' }).click()
   await expect(page.getByLabel('Your daily pay (€)')).toHaveValue('300')
-  await page.getByLabel('Phone').fill('087 123 4567')
+  await expect(page.getByLabel('Phone')).toHaveCount(0)
   await page.getByLabel('Running costs (%)').fill('abc')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Enter a percentage from 0 to 100.')).toBeVisible()
   await expect(page.getByLabel('Running costs (%)')).toBeFocused()
   await page.getByLabel('Running costs (%)').fill('12.5')
   await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByText('Saved. New estimates use these details.')).toBeVisible()
-  expect(world.business).toMatchObject({ phone: '087 123 4567', company_cost_pct: 12.5 })
+  await expect(page.getByText('Saved. New estimates start with these figures.')).toBeVisible()
+  expect(world.business).toMatchObject({ company_cost_pct: 12.5 })
   await expectNoSidewaysScroll(page)
 
+  // Contact details are with the business details now.
+  await page.getByRole('link', { name: 'Your account', exact: true }).click()
+  await page.getByRole('link', { name: /Business details/ }).click()
+  await page.getByLabel('Phone').fill('087 123 4567')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible()
+  expect(world.business).toMatchObject({ phone: '087 123 4567', company_cost_pct: 12.5 })
+
+  await page.getByRole('link', { name: 'Your account', exact: true }).click()
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('heading', { name: 'Do the work. Not the paperwork.' })).toBeVisible()
   // Opening the app again later: signed-in screens ask to sign in.

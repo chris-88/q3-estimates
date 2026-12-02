@@ -52,8 +52,14 @@ test('a house member skips setup, sees no credits, and has read-only house detai
   await expect(page).toHaveURL(/#\/home$/)
   await page.goto('/#/credits')
   await expect(page).toHaveURL(/#\/home$/)
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await expect(page.getByRole('link', { name: 'Settings' })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Your account', exact: true }).click()
   await expect(page.getByText('Managed in the Q3 staff console.')).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: /Business details|About your business/ }),
+  ).toHaveCount(0)
+  await page.goto('/#/settings')
+  await expect(page).toHaveURL(/#\/account$/)
   await expect(page.getByLabel('Business name')).toHaveCount(0)
 })
 
@@ -96,7 +102,7 @@ test('from an enquiry: prefill, send as Q3 Interiors, back to the console, Get m
   await page.getByRole('checkbox', { name: 'None specified' }).check()
   await page.getByRole('button', { name: 'Single price' }).click()
   await page.getByLabel('Your price (€)').fill('9500')
-  await page.getByRole('button', { name: '10%' }).click()
+  await page.getByRole('button', { name: 'Use ± 10%' }).click()
   await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Check and send' }).click()
 
@@ -212,7 +218,7 @@ test('the customer page without a next step has no Get my quote', async ({ page 
   await page.getByRole('checkbox', { name: 'None specified' }).check()
   await page.getByRole('button', { name: 'Single price' }).click()
   await page.getByLabel('Your price (€)').fill('5000')
-  await page.getByRole('button', { name: '10%' }).click()
+  await page.getByRole('button', { name: 'Use ± 10%' }).click()
   await page.getByRole('radio', { name: /Another way/ }).check()
   await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Check and send' }).click()
