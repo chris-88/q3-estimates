@@ -59,6 +59,14 @@ already profit-loaded charge-out rate without warning"); the engine cannot tell.
 All are owner-scoped under RLS; anon has no access to any of them. Read with the signed-in
 client; everything not listed as writable changes only through functions.
 
+### `businesses` (the app builder's table; planning numbers added in round 7)
+
+`plan_days_per_month` (smallint, 1 to 31, default 20) and `plan_weeks_off` (smallint, 0 to 51,
+default 0): the trader's planning numbers for the pricing screen's "Your year", owner-writable
+like the other pricing defaults (migration `20261202100000_business_plan_numbers`). Planning only:
+never used in a price, never on a public or customer path (the snapshot is an allowlist), and not
+in `admin_traders`.
+
 ### `estimates` (read, insert, update the editable columns, delete unpublished drafts)
 
 | Column                                                            | Writable                        | Shape                                                                                          |
