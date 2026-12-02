@@ -13,6 +13,7 @@ import { useAutosave, type SaveStatus } from '@/api/use-autosave'
 import { FormField } from '@/components/form-field'
 import { AppLayout } from '@/components/layout'
 import { DaysField, MoneyField, PercentField } from '@/components/number-fields'
+import { Fold } from '@/components/fold'
 import { ScopeList } from '@/components/scope-list'
 import { ErrorBlock, LoadingBlock } from '@/components/states'
 import { Button } from '@/components/ui/button'
@@ -66,6 +67,9 @@ const SAVE_TEXT: Record<SaveStatus, string> = {
   retrying:
     'Not saved yet: no connection. Your changes are kept and will save when you are back online.',
 }
+
+/** "Based on (optional)", or "Based on (2)" once it holds lines. */
+const foldLabel = (name: string, count: number) => `${name} (${count > 0 ? count : 'optional'})`
 
 export function EstimateEditorPage() {
   const { id = '' } = useParams()
@@ -327,20 +331,32 @@ function Editor({ initial: opened, id }: { initial: EditorState; id: string }) {
             </label>
           )}
         </ScopeList>
-        <ScopeList
-          title="Based on"
-          hint="Assumptions the price depends on. Optional."
-          items={state.scope.assumptions}
-          addLabel="Add a line, like Walls are sound"
-          onChange={(assumptions) => setScope({ assumptions })}
-        />
-        <ScopeList
-          title="The customer supplies"
-          hint="Optional."
-          items={state.scope.customerSupplied}
-          addLabel="Add a line, like Tiles and grout"
-          onChange={(customerSupplied) => setScope({ customerSupplied })}
-        />
+        {/* The optional lists fold to one line each (UX review 6, finding 3). */}
+        <Fold
+          label={foldLabel('Based on', state.scope.assumptions.length)}
+          startOpen={state.scope.assumptions.length > 0}
+        >
+          <ScopeList
+            title="Based on"
+            hideTitle
+            hint="Assumptions the price depends on."
+            items={state.scope.assumptions}
+            addLabel="Add a line, like Walls are sound"
+            onChange={(assumptions) => setScope({ assumptions })}
+          />
+        </Fold>
+        <Fold
+          label={foldLabel('The customer supplies', state.scope.customerSupplied.length)}
+          startOpen={state.scope.customerSupplied.length > 0}
+        >
+          <ScopeList
+            title="The customer supplies"
+            hideTitle
+            items={state.scope.customerSupplied}
+            addLabel="Add a line, like Tiles and grout"
+            onChange={(customerSupplied) => setScope({ customerSupplied })}
+          />
+        </Fold>
         {state.scope.reviewFlags.length > 0 && (
           <section
             aria-labelledby="flags-heading"
@@ -532,12 +548,17 @@ function Editor({ initial: opened, id }: { initial: EditorState; id: string }) {
                 counted twice.
               </p>
             </fieldset>
-            <OtherCosts
-              costs={detailed.otherCostsCents ?? []}
-              onChange={(otherCostsCents) =>
-                setPricing((p) => ({ ...p, detailed: { ...p.detailed, otherCostsCents } }))
-              }
-            />
+            <Fold
+              label={foldLabel('Other costs', (detailed.otherCostsCents ?? []).length)}
+              startOpen={(detailed.otherCostsCents ?? []).length > 0}
+            >
+              <OtherCosts
+                costs={detailed.otherCostsCents ?? []}
+                onChange={(otherCostsCents) =>
+                  setPricing((p) => ({ ...p, detailed: { ...p.detailed, otherCostsCents } }))
+                }
+              />
+            </Fold>
             <PercentField
               id="running-costs"
               label="Running costs (%)"
@@ -746,10 +767,7 @@ function OtherCosts({
   }
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-base font-medium">Other costs</p>
-      <p className="text-muted-foreground text-sm">
-        Skip hire, hired tools, a subcontractor. Optional.
-      </p>
+      <p className="text-muted-foreground text-sm">Skip hire, hired tools, a subcontractor.</p>
       {rows.map((row, index) => (
         <div key={row.key} className="flex items-end gap-2">
           <MoneyField

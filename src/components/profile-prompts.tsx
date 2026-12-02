@@ -68,21 +68,63 @@ export function TwoQuickQuestions({ userId }: { userId: string }) {
 }
 
 const DISMISSED = 'q3.estimates.aboutCardDismissed'
+const PLAN_DISMISSED = 'q3.estimates.planCardDismissed'
 
-function dismissedFor(userId: string): boolean {
+function seen(key: string, userId: string): boolean {
   try {
-    return window.localStorage.getItem(`${DISMISSED}.${userId}`) !== null
+    return window.localStorage.getItem(`${key}.${userId}`) !== null
   } catch {
     return false
   }
 }
 
-export function forgetAboutCard(userId: string) {
+function forget(key: string, userId: string) {
   try {
-    window.localStorage.setItem(`${DISMISSED}.${userId}`, '1')
+    window.localStorage.setItem(`${key}.${userId}`, '1')
   } catch {
     // Shows again next time.
   }
+}
+
+const dismissedFor = (userId: string) => seen(DISMISSED, userId)
+export const forgetAboutCard = (userId: string) => forget(DISMISSED, userId)
+export const forgetPlanCard = (userId: string) => forget(PLAN_DISMISSED, userId)
+
+/**
+ * Home after the first send, under New estimate: one card at a time (UX review 6, section 3).
+ * "Plan your year" first; "Tell us about your business" on a later visit once that is done with.
+ */
+export function AfterFirstSendCard({ userId }: { userId: string }) {
+  const [planDone] = useState(() => seen(PLAN_DISMISSED, userId))
+  const [hidden, setHidden] = useState(false)
+  if (planDone) return <AboutCard userId={userId} />
+  if (hidden) return null
+  return (
+    <section aria-labelledby="plan-card" className="bg-soft flex flex-col gap-2 rounded-md p-4">
+      <h2 id="plan-card" className="font-medium">
+        Plan your year: see what your day rate adds up to
+      </h2>
+      <div className="flex flex-wrap gap-2">
+        <Link
+          to="/account/pricing"
+          onClick={() => forgetPlanCard(userId)}
+          className={cn(buttonVariants({ variant: 'outline' }), 'h-12 px-4')}
+        >
+          Plan my year
+        </Link>
+        <Button
+          variant="ghost"
+          className="h-12 px-4"
+          onClick={() => {
+            forgetPlanCard(userId)
+            setHidden(true)
+          }}
+        >
+          No thanks
+        </Button>
+      </div>
+    </section>
+  )
 }
 
 /** Offered once the first estimate is sent; dismissed for good, or by visiting the page. */

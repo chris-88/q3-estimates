@@ -16,6 +16,7 @@ export function ScopeList({
   onChange,
   addLabel,
   children,
+  hideTitle = false,
 }: {
   title: string
   hint?: string
@@ -23,6 +24,8 @@ export function ScopeList({
   onChange: (items: ScopeItem[]) => void
   addLabel: string
   children?: React.ReactNode
+  /** Inside a fold whose own line already names it: the title is kept for screen readers only. */
+  hideTitle?: boolean
 }) {
   const id = useId()
   const [draft, setDraft] = useState('')
@@ -45,7 +48,7 @@ export function ScopeList({
   return (
     <section aria-labelledby={`${id}-title`} className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-2">
-        <h3 id={`${id}-title`} className="text-base font-medium">
+        <h3 id={`${id}-title`} className={hideTitle ? 'sr-only' : 'text-base font-medium'}>
           {title}
         </h3>
         {toCheck > 0 && (

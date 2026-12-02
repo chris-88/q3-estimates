@@ -155,6 +155,14 @@ Gates (`src/session.tsx`): signed-in routes without a session go to `/#/sign-in`
 - **Done**: "You're set up", "Your first 3 estimates are free.", the answers with a Change link each (back to that step; after saving it returns to the first unanswered step, usually Done), "Write your first estimate" to `/#/new`.
 - **Tests**: `e2e/onboarding.spec.ts` (day-rate run, one-price run to a Single-price estimate, Back and browser Back, resume, reduced motion, an existing account), the walk in `e2e/onboarding-steps.ts` (also used by the foundation and profile specs); the fake `businesses` table mirrors the new columns, PATCH, insert vs upsert and the check constraints.
 
+## Review, Credit, landing and Home (round 9, PR C, 2026-12-02)
+
+- **Review** (finding 3): "Based on", "The customer supplies" and "Other costs" fold to one line each (`src/components/fold.tsx`, native `<details>`: "+ Based on (optional)", or "(2)" once it holds lines, and open from the start then). "Sending it" already sits directly under the price, before "Still needed".
+- **Credit** (finding 4): leads with "N free estimates left" while there are any, then "Balance €X"; once the free ones are used it leads with the balance as before.
+- **Landing** (finding 6): the button is "Start free" with "Your first 3 estimates are free." and "Already registered? Sign in" under it; both open the same sign-in by code.
+- **Home after the first send** (finding 8 and section 3): one card at a time under New estimate: "Plan your year: see what your day rate adds up to" (to `/#/account/pricing`; localStorage `q3.estimates.planCardDismissed.<user>`), then on a later visit "Tell us about your business".
+- **Held for Chris**: rounding the customer's range (finding 5) is not done.
+
 ## Brand
 
 The Q3 Interiors website brand guide v2.0 (black and white wordmark, kept outside the repo) is applied, as in the sister app `~/code/q3-interiors`, through the existing Tailwind/shadcn tokens in `src/index.css`; its `q3-web.css` is not imported.

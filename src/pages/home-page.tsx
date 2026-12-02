@@ -6,7 +6,7 @@ import { buttonVariants } from '@/components/ui/button'
 import { useCreditSummary } from '@/api/credits'
 import { useEstimateHistory } from '@/api/estimates'
 import { useTraderProfile } from '@/api/profile'
-import { AboutCard, TwoQuickQuestions } from '@/components/profile-prompts'
+import { AfterFirstSendCard, TwoQuickQuestions } from '@/components/profile-prompts'
 import { profileComplete } from '@/lib/profile'
 import { freeLeftLine } from '@/lib/credits'
 import { formatMicros } from '@/lib/pricing'
@@ -129,7 +129,6 @@ export function HomePage() {
       </div>
 
       <InstallHint />
-      {sender.kind === 'business' && sentOne && <AboutCard userId={user.id} />}
 
       <div className="flex flex-col gap-2">
         <Link to="/new" className={cn(buttonVariants(), 'h-16 w-full gap-3 text-lg')}>
@@ -140,6 +139,9 @@ export function HomePage() {
           Tap the microphone on your keyboard and talk through the job, or type it.
         </p>
       </div>
+
+      {/* Under the main action, so the next job is still the first thing he sees (finding 8). */}
+      {sender.kind === 'business' && sentOne && <AfterFirstSendCard userId={user.id} />}
 
       <History />
     </AppLayout>

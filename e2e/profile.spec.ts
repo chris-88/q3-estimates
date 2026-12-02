@@ -48,7 +48,7 @@ test('setup asks the two quick picks; attribution is written once and the tags r
   await page.goto('/?utm_source=instagram&utm_campaign=launch#/')
   await expect(page.getByRole('heading', { name: 'Do the work. Not the paperwork.' })).toBeVisible()
   await expect.poll(() => page.url()).not.toContain('utm_')
-  await page.getByRole('link', { name: 'Sign in or register' }).click()
+  await page.getByRole('link', { name: 'Start free' }).click()
   await page.getByLabel('Email').fill('trader@example.com')
   await page.getByRole('button', { name: 'Send code' }).click()
   await page.getByLabel('Six-digit code').fill(GOOD_CODE)
@@ -138,6 +138,25 @@ test('About your business: optional answers saved as given, the two ticks off by
     created_at: '2026-11-30T10:00:00Z',
     updated_at: '2026-11-30T10:00:00Z',
   })
+  await page.reload()
+  // One card at a time, under New estimate: Plan your year first.
+  const plan = page.getByRole('region', {
+    name: 'Plan your year: see what your day rate adds up to',
+  })
+  await expect(plan).toBeVisible()
+  await expect(page.getByText(/Tell us about your business/)).toHaveCount(0)
+  const below = async (el: typeof plan) => (await el.boundingBox())?.y ?? 0
+  expect(await below(plan)).toBeGreaterThan(
+    await below(page.getByRole('link', { name: 'New estimate' })),
+  )
+  await expect(plan.getByRole('link', { name: 'Plan my year' })).toHaveAttribute(
+    'href',
+    '#/account/pricing',
+  )
+  await snap(page, '41-home-plan-card', false)
+  await plan.getByRole('button', { name: 'No thanks' }).click()
+  await expect(plan).toHaveCount(0)
+  // The next visit offers the other one.
   await page.reload()
   const card = page.getByRole('region', {
     name: 'Tell us about your business: 2 minutes, all optional',

@@ -253,6 +253,14 @@ test('edits made just before leaving the estimate are kept (UX review 6, finding
   await expect(page.getByLabel('Materials (€)')).toBeVisible()
   const id = () => ew.estimates[0]?.id as string
 
+  // The optional parts are folded to one line each (finding 3) and open with a tap.
+  await expect(page.getByText('Based on (optional)')).toBeVisible()
+  await expect(page.getByText('Other costs (optional)')).toBeVisible()
+  await expect(page.getByLabel('Add a line, like Walls are sound')).toBeHidden()
+  await page.getByText('The customer supplies (optional)').click()
+  await expect(page.getByLabel('Add a line, like Tiles and grout')).toBeVisible()
+  await page.getByText('The customer supplies (optional)').click()
+
   // 1. Leaving by "Open Business details" while it still says "Saving soon…": written first.
   await page.getByLabel('Materials (€)').fill('1200')
   await expect(page.getByText('Saving soon…')).toBeVisible()

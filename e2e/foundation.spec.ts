@@ -34,7 +34,7 @@ test('landing, sign-in by code, first setup, home, and the session surviving a r
   await expectNoSidewaysScroll(page)
   await snap(page, '1-landing')
 
-  await page.getByRole('link', { name: 'Sign in or register' }).click()
+  await page.getByRole('link', { name: 'Start free' }).click()
   await expect(page.getByRole('heading', { name: 'Sign in or register' })).toBeVisible()
   await page.getByLabel('Email').fill('trader@example.com')
   await expectNoSidewaysScroll(page)

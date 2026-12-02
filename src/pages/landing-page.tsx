@@ -32,12 +32,21 @@ export function LandingPage() {
           check the scope and the price, and send your customer a clear estimate with your name on
           it.
         </p>
-        <Link
-          to="/sign-in"
-          className={cn(buttonVariants(), 'h-12 w-full px-6 text-base sm:w-auto sm:self-start')}
-        >
-          Sign in or register
-        </Link>
+        <div className="flex flex-col gap-1 sm:self-start">
+          <Link
+            to="/sign-in"
+            className={cn(buttonVariants(), 'h-12 w-full px-6 text-base sm:w-auto sm:self-start')}
+          >
+            Start free
+          </Link>
+          <p className="text-muted-foreground text-sm">Your first 3 estimates are free.</p>
+          <p>
+            Already registered?{' '}
+            <Link to="/sign-in" className="inline-flex min-h-12 items-center underline">
+              Sign in
+            </Link>
+          </p>
+        </div>
       </section>
 
       <section aria-labelledby="how-heading" className="bg-soft">
