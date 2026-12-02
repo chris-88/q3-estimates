@@ -98,7 +98,7 @@ test('dictated notes with no AI configured, through to a shared link and the cus
   await page.getByLabel('Days', { exact: true }).fill('5')
   const result = page.getByRole('region', { name: 'Price result' })
   await expect(result).toContainText('€3,712.50')
-  await expect(result).toContainText('€3,341.25 – €4,083.75')
+  await expect(result).toContainText('€3,350 – €4,100')
   await expect(result).toContainText('VAT included')
   await expectNoSidewaysScroll(page)
   await snap(page, '07-review')
@@ -108,12 +108,12 @@ test('dictated notes with no AI configured, through to a shared link and the cus
   // Single price keeps the detailed figures.
   await page.getByRole('button', { name: 'Single price' }).click()
   await page.getByLabel('Your price (€)').fill('4000')
-  await expect(result).toContainText('€3,600.00 – €4,400.00')
+  await expect(result).toContainText('€3,600 – €4,400')
   await page.getByRole('heading', { name: 'The price' }).evaluate((el) => el.scrollIntoView())
   await snap(page, '09-pricing-single', false)
   await page.getByRole('button', { name: 'Detailed costing' }).click()
   await expect(page.getByLabel('Materials (€)')).toHaveValue('1200')
-  await expect(result).toContainText('€3,341.25 – €4,083.75')
+  await expect(result).toContainText('€3,350 – €4,100')
 
   // Still needed until a way to send is chosen.
   await expect(page.getByRole('region', { name: 'Still needed before you send' })).toContainText(
@@ -126,7 +126,7 @@ test('dictated notes with no AI configured, through to a shared link and the cus
 
   await tap(page.getByRole('button', { name: 'Check and send' }).click())
   await expect(
-    page.getByRole('heading', { name: 'Send €3,341.25 – €4,083.75, VAT included?' }),
+    page.getByRole('heading', { name: 'Send €3,350 – €4,100, VAT included?' }),
   ).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Bathroom refit' })).toBeVisible()
   await expectNoSidewaysScroll(page)
@@ -135,8 +135,8 @@ test('dictated notes with no AI configured, through to a shared link and the cus
 
   await expect(page.getByRole('heading', { name: 'Your link is ready' })).toBeVisible()
   expect(ew.publishCalls[0]).toMatchObject({
-    confirmedLowerCents: 334125,
-    confirmedUpperCents: 408375,
+    confirmedLowerCents: 335000,
+    confirmedUpperCents: 410000,
     channel: 'whatsapp',
   })
   const whatsApp = page.getByRole('link', { name: 'Send on WhatsApp' })
@@ -162,7 +162,7 @@ test('dictated notes with no AI configured, through to a shared link and the cus
   await snap(page, '12-public-before')
   await page.getByRole('button', { name: 'View estimate' }).click()
   await expect(page.getByRole('heading', { name: 'Bathroom refit' })).toBeVisible()
-  await expect(page.getByText('€3,341.25 – €4,083.75')).toBeVisible()
+  await expect(page.getByText('€3,350 – €4,100')).toBeVisible()
   await expect(page.getByText('Supply of tiles')).toBeVisible()
   await expectNoSidewaysScroll(page)
   await snap(page, '13-public-after')
@@ -171,7 +171,7 @@ test('dictated notes with no AI configured, through to a shared link and the cus
   await page.goto('/#/home')
   const item = page.getByRole('link', { name: /Bathroom refit/ })
   await expect(item).toContainText('Viewed by customer')
-  await expect(item).toContainText('€3,341.25 – €4,083.75')
+  await expect(item).toContainText('€3,350 – €4,100')
   await snap(page, '14-history')
   await item.click()
   await expect(page.getByText('Sending a revised version makes a new link')).toBeVisible()

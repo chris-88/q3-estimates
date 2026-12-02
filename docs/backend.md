@@ -42,6 +42,20 @@ figure is rounded half-up to whole cents from its exact value, so lower and uppe
 derived from a rounded S. The quote carries `formulaVersion`, a normalised `input` snapshot, the
 breakdown (detailed mode only) and `centralCents`, `lowerCents`, `upperCents`.
 
+**The customer's range is rounded** (owner, 2026-12-02; round 10): `roundRangeCents` rounds each
+end to the nearest €10 while that end is under €2,000 and to the nearest €50 from €2,000 up,
+halves up, so the customer never sees cents. The low end is never €0 unless the price is 0 (it
+keeps at least €10); the ends may meet, and `formatEuroRange` then shows one figure. It is applied
+once, inside `calculatePrice`: `quote.lowerCents` and `quote.upperCents` are the rounded figures
+every preview, the publish check (`confirmedLowerCents`/`confirmedUpperCents`), the stored version
+(`lower_cents`/`upper_cents`), the customer page and the bridge's `estimate_event` use. The exact
+ends stay in the quote as `exactLowerCents`/`exactUpperCents`, and `roundingVersion`
+(`nearest-10-under-2000-else-50-v1`) records the rule in each version's `quote`, beside its
+`formula_version` (still `margin-v1`). Versions published before keep their figures (cents and
+all). `formatEuroRange` shows whole-euro ranges without cents ("€3,050 – €3,750");
+`formatEuroWhole` does the same for one amount. Example: S €3,712.50 at ±10% is €3,341.25 to
+€4,083.75 exactly, and the customer sees €3,350 – €4,100.
+
 Error codes (`PriceError.code`): `required`, `not_a_number`, `not_whole_cents`, `negative`,
 `too_large`, `too_precise`, `profit_too_high` (profit must stay below 100), `out_of_range`,
 `unknown_mode`. `field` names the input (`materialsCents`, `labour.days`, `otherCostsCents.2`,

@@ -201,7 +201,7 @@ describe('home history lines', () => {
       title: 'Bathroom refit',
       customer: 'Aoife Byrne',
       status: 'Ready to send',
-      range: '€3,341.25 – €4,083.75',
+      range: '€3,350 – €4,100',
     })
   })
 
@@ -233,7 +233,7 @@ describe('home history lines', () => {
     )
     expect(line).toMatchObject({
       status: 'Link expired',
-      range: '€1,000.00 – €1,200.00',
+      range: '€1,000 – €1,200',
       date: '1 Oct 2026',
     })
   })

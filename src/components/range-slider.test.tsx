@@ -26,11 +26,11 @@ describe('the price range slider', () => {
     expect(slider).toHaveAttribute('step', '1')
     expect(slider).toHaveAttribute(
       'aria-valuetext',
-      '10 percent: a €4,000.00 job reads €3,600.00 – €4,400.00',
+      '10 percent: a €4,000 job reads €3,600 – €4,400',
     )
     fireEvent.change(slider, { target: { value: '11' } })
     expect(saved.at(-1)).toBe(11)
-    expect(screen.getByText('€3,560.00 – €4,440.00')).toBeInTheDocument()
+    expect(screen.getByText('€3,550 – €4,450')).toBeInTheDocument()
   })
 
   it('keeps a saved value above 25% until moved, and says so', () => {

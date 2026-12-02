@@ -19,9 +19,17 @@ export function formatMicros(micros: number): string {
   return formatEuro(sign * Math.floor((Math.abs(micros) + 5_000) / 10_000))
 }
 
-/** "€3,341.25 – €4,083.75", or one amount when the range is 0%. */
+/** Whole euros without cents ("€4,000"); an amount with cents keeps them ("€12.50"). */
+export function formatEuroWhole(cents: number): string {
+  return cents % 100 === 0 ? formatEuro(cents).replace(/\.00$/, '') : formatEuro(cents)
+}
+
+/**
+ * A range: "€3,350 – €4,100" (rounded ranges are whole euros, so no cents), or one amount when the
+ * ends meet. A range published before rounding keeps its cents: "€3,341.25 – €4,083.75".
+ */
 export function formatEuroRange(lowerCents: number, upperCents: number): string {
-  return lowerCents === upperCents
-    ? formatEuro(lowerCents)
-    : `${formatEuro(lowerCents)} – ${formatEuro(upperCents)}`
+  const whole = lowerCents % 100 === 0 && upperCents % 100 === 0
+  const show = (c: number) => (whole ? formatEuro(c).replace(/\.00$/, '') : formatEuro(c))
+  return lowerCents === upperCents ? show(lowerCents) : `${show(lowerCents)} – ${show(upperCents)}`
 }

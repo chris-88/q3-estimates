@@ -123,7 +123,7 @@ test('pricing shows the year first, from the pricing library', async ({ page }) 
   await expect(page.getByText('± 11%')).toBeVisible()
   await expect(slider).toHaveAttribute(
     'aria-valuetext',
-    '11 percent: a €4,000.00 job reads €3,560.00 – €4,440.00',
+    '11 percent: a €4,000 job reads €3,550 – €4,450',
   )
   await page.keyboard.press('ArrowLeft')
   await expect(page.getByText('± 10%')).toBeVisible()
@@ -132,8 +132,8 @@ test('pricing shows the year first, from the pricing library', async ({ page }) 
 
   // VAT: three plain choices, each with how the customer reads it.
   for (const [choice, shown, name] of [
-    ['None', '€3,600.00 – €4,400.00, No VAT', 'vat-none'],
-    ['Included', '€3,600.00 – €4,400.00, VAT included', 'vat-included'],
+    ['None', '€3,600 – €4,400, No VAT', 'vat-none'],
+    ['Included', '€3,600 – €4,400, VAT included', 'vat-included'],
   ] as const) {
     await page.getByRole('radio', { name: choice }).check()
     await expect(page.getByText(shown)).toBeVisible()
@@ -143,7 +143,7 @@ test('pricing shows the year first, from the pricing library', async ({ page }) 
   await page.getByRole('radio', { name: 'Plus VAT' }).check()
   await expect(page.getByLabel('VAT rate (%)')).toHaveValue('')
   await page.getByLabel('VAT rate (%)').fill('13.5')
-  await expect(page.getByText('€3,600.00 – €4,400.00, plus VAT at 13.5%')).toBeVisible()
+  await expect(page.getByText('€3,600 – €4,400, plus VAT at 13.5%')).toBeVisible()
   await page.getByText('plus VAT at 13.5%').evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await snap(page, 'vat-plus', false)
 

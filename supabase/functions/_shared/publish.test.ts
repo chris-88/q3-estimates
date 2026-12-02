@@ -62,8 +62,8 @@ const deps = (db: FakeDb) => ({
 const request = (over: Record<string, unknown> = {}) => ({
   estimateId: ESTIMATE,
   idempotencyKey: KEY,
-  confirmedLowerCents: 334_125,
-  confirmedUpperCents: 408_375,
+  confirmedLowerCents: 335_000,
+  confirmedUpperCents: 410_000,
   channel: 'whatsapp',
   ...over,
 })
@@ -86,7 +86,7 @@ Deno.test('publish prices on the server and returns a 256-bit link once', async 
   assert(!JSON.stringify(stored).includes(token), 'the token itself is never stored')
   assertEquals(
     [stored.lowerCents, stored.centralCents, stored.upperCents],
-    [334_125, 371_250, 408_375],
+    [335_000, 371_250, 410_000],
   )
   assertEquals(stored.formulaVersion, 'margin-v1')
 })
@@ -110,7 +110,7 @@ Deno.test('the stored snapshot is the allowlist only', async () => {
     assert(!text.includes(secret), `snapshot leaks ${secret}`)
   }
   assertEquals(snapshot.taxLabel, 'plus VAT at 13.5%')
-  assertEquals(snapshot.range, { lowerCents: 334_125, upperCents: 408_375 })
+  assertEquals(snapshot.range, { lowerCents: 335_000, upperCents: 410_000 })
   assertEquals(snapshot.estimateDate, '2026-11-30')
 })
 
@@ -123,7 +123,7 @@ Deno.test('client totals are compared, never trusted', async () => {
   )
   assertEquals(res, {
     status: 409,
-    body: { lowerCents: 334_125, upperCents: 408_375, error: 'price_changed' },
+    body: { lowerCents: 335_000, upperCents: 410_000, error: 'price_changed' },
   })
   assertEquals(db.published.length, 0)
 })

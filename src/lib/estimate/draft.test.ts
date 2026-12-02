@@ -66,7 +66,7 @@ describe('canPublish', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.quote.centralCents).toBe(371_250)
-    expect(result.quote.lowerCents).toBe(334_125)
+    expect(result.quote.lowerCents).toBe(335_000)
     expect(result.taxLabel).toBe('No VAT')
   })
 
