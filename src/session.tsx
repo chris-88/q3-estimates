@@ -101,7 +101,8 @@ function Waiting({ label }: { label: string }) {
 
 /**
  * Screens that need a sender. House members (Q3 Interiors staff, per `house-status`) need no
- * business setup; everyone else goes to /setup until they have a business row. The sender is
+ * business setup; everyone else goes to /setup until they have a business row that finished
+ * onboarding. The sender is
  * handed down as outlet context. If `house-status` cannot be reached, a trader with a business
  * carries on as that business (the server decides house branding on publish anyway); without
  * one, the screen says so with Try again rather than sending staff to setup.
@@ -147,6 +148,9 @@ export function RequireSender() {
     }
     return <Navigate to="/setup" replace />
   }
+  // Onboarding not finished (null): back to the first unanswered question. A server without the
+  // column (undefined) and every account from before onboarding (backfilled) count as done.
+  if (business.data.setup_done_at === null) return <Navigate to="/setup" replace />
   const sender: Sender = { kind: 'business', business: business.data }
   return <Outlet context={sender} />
 }

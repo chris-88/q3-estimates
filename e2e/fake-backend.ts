@@ -49,6 +49,25 @@ const ROW_DEFAULTS = {
   tax_rate_pct: null,
   plan_days_per_month: 20,
   plan_weeks_off: 0,
+  setup_done_at: null,
+  default_price_mode: 'detailed',
+}
+
+/** Rows seeded by a test stand for accounts from before onboarding, which were backfilled. */
+const BACKFILLED = '2026-11-30T09:00:00.000Z'
+
+/** The table's own checks, on the row as it would be after the write. */
+function violates(row: Record<string, unknown>): string | null {
+  const name = row.name
+  if (typeof name !== 'string' || name.trim().length < 1 || name.length > 120) return 'name'
+  const days = row.plan_days_per_month
+  const weeks = row.plan_weeks_off
+  if (!Number.isInteger(days) || (days as number) < 1 || (days as number) > 31) return 'days'
+  if (!Number.isInteger(weeks) || (weeks as number) < 0 || (weeks as number) > 51) return 'weeks'
+  if (row.default_price_mode !== 'detailed' && row.default_price_mode !== 'single')
+    return 'default_price_mode'
+  if (row.tax_mode === 'plus' && row.tax_rate_pct == null) return 'tax_rate_pct'
+  return null
 }
 
 /** The columns the live `businesses` table has; PostgREST refuses any other (PGRST204). */
@@ -97,10 +116,12 @@ export async function fakeBackend(page: Page, world: World) {
     const request = route.request()
     const single = (request.headers()['accept'] ?? '').includes('vnd.pgrst.object')
     if (request.method() === 'GET') {
-      const rows = world.business ? [world.business] : []
+      const rows = world.business
+        ? [{ ...ROW_DEFAULTS, setup_done_at: BACKFILLED, ...world.business }]
+        : []
       return single ? json(route, rows.length ? 200 : 406, rows[0] ?? {}) : json(route, 200, rows)
     }
-    if (request.method() === 'POST') {
+    if (request.method() === 'POST' || request.method() === 'PATCH') {
       const body = request.postDataJSON() as Record<string, unknown>
       const unknown = Object.keys(body).find((key) => !BUSINESS_COLUMNS.has(key))
       if (unknown)
@@ -108,17 +129,22 @@ export async function fakeBackend(page: Page, world: World) {
           code: 'PGRST204',
           message: `Could not find the '${unknown}' column of 'businesses' in the schema cache`,
         })
-      const days = body.plan_days_per_month
-      const weeks = body.plan_weeks_off
-      if (
-        (days !== undefined &&
-          (!Number.isInteger(days) || (days as number) < 1 || (days as number) > 31)) ||
-        (weeks !== undefined &&
-          (!Number.isInteger(weeks) || (weeks as number) < 0 || (weeks as number) > 51))
-      )
-        return json(route, 400, { code: '23514', message: 'violates check constraint' })
-      world.business = { ...ROW_DEFAULTS, ...(world.business ?? {}), ...body }
-      return json(route, 201, single ? world.business : [world.business])
+      const upsert = (request.headers()['prefer'] ?? '').includes('merge-duplicates')
+      if (request.method() === 'POST' && world.business && !upsert)
+        return json(route, 409, { code: '23505', message: 'duplicate key value' })
+      if (request.method() === 'PATCH' && !world.business)
+        return single
+          ? json(route, 406, { code: 'PGRST116', message: 'no rows' })
+          : json(route, 200, [])
+      const current = world.business
+        ? { ...ROW_DEFAULTS, setup_done_at: BACKFILLED, ...world.business }
+        : ROW_DEFAULTS
+      const next = { ...current, ...body }
+      const broken = violates(next)
+      if (broken)
+        return json(route, 400, { code: '23514', message: `violates check constraint (${broken})` })
+      world.business = next
+      return json(route, request.method() === 'POST' ? 201 : 200, single ? next : [next])
     }
     return json(route, 405, { message: 'not faked' })
   })

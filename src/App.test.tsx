@@ -130,11 +130,53 @@ describe('sign-in', () => {
 })
 
 describe('signed in', () => {
-  it('sends a trader with no business to setup', async () => {
+  it('sends a trader with no business to the first question', async () => {
     seedSession()
-    stubFetch(({ path }) => (path.startsWith('/rest/v1/businesses') ? { json: [] } : undefined))
+    stubFetch(({ path }) =>
+      path.startsWith('/rest/v1/businesses') || path.startsWith('/rest/v1/trader_profiles')
+        ? { json: [] }
+        : undefined,
+    )
     renderAt('/home')
-    expect(await screen.findByRole('heading', { name: 'Set up your business' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: "What's your business called?" }),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("What's your business called?")).toHaveFocus()
+  })
+
+  it('sends a trader who left onboarding halfway back to the first unanswered question', async () => {
+    seedSession()
+    stubFetch(({ path }) => {
+      if (path.startsWith('/rest/v1/trader_profiles'))
+        return {
+          json: [
+            {
+              trades: ['plasterer'],
+              counties: ['dublin'],
+              q3_work_interest: false,
+              product_emails: false,
+              profile_complete: true,
+            },
+          ],
+        }
+      if (path.startsWith('/rest/v1/businesses'))
+        return {
+          json: [
+            businessRow({
+              setup_done_at: null,
+              phone: '087 123 4567',
+              tax_mode: 'unset',
+              daily_rate_cents: null,
+              company_cost_pct: null,
+              profit_pct: null,
+            }),
+          ],
+        }
+      return undefined
+    })
+    renderAt('/home')
+    expect(await screen.findByRole('heading', { name: 'Do you charge VAT?' })).toBeInTheDocument()
+    expect(screen.getByText('Welcome back. 4 of 6 done.')).toBeInTheDocument()
   })
 
   it('shows home with one main action and an empty history', async () => {
@@ -184,46 +226,5 @@ describe('signed in', () => {
     expect(screen.getByText('€72,000', { selector: 'dd' })).toBeInTheDocument()
     // A row from before the plan columns reads as 20 days and no time off.
     expect(screen.getByLabelText('Days a month')).toHaveValue(20)
-  })
-
-  it('saves setup, never prefilling a VAT rate', async () => {
-    seedSession()
-    const calls = stubFetch(({ method, path, body }) => {
-      if (path.startsWith('/rest/v1/trader_profiles'))
-        return method === 'POST' ? { status: 201, json: body } : { json: [] }
-      if (!path.startsWith('/rest/v1/businesses')) return undefined
-      if (method === 'GET') return { json: [] }
-      return { status: 201, json: { ...businessRow(), ...(body as object) } }
-    })
-    const user = userEvent.setup()
-    renderAt('/setup')
-    await user.type(await screen.findByLabelText('Business name'), 'Murphy Plastering')
-    await user.click(screen.getByRole('radio', { name: /Plus VAT/ }))
-    const rate = screen.getByLabelText('VAT rate (%)')
-    expect(rate).toHaveValue('')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByText('Enter the VAT rate you charge, like 13.5.')).toBeInTheDocument()
-
-    // The two quick picks are required too.
-    expect(screen.getByText('Pick at least one trade.')).toBeInTheDocument()
-    expect(screen.getByText('Pick at least one county.')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Plasterer' }))
-    await user.click(screen.getByRole('button', { name: 'Dublin' }))
-
-    await user.type(rate, '13.5')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByRole('heading', { name: 'Murphy Plastering' })).toBeInTheDocument()
-    expect(
-      calls.find((c) => c.method === 'POST' && c.path.startsWith('/rest/v1/trader_profiles'))?.body,
-    ).toMatchObject({ trades: ['plasterer'], counties: ['dublin'] })
-    expect(
-      calls.find((c) => c.method === 'POST' && c.path.startsWith('/rest/v1/businesses'))?.body,
-    ).toMatchObject({
-      name: 'Murphy Plastering',
-      tax_mode: 'plus',
-      tax_rate_pct: 13.5,
-      range_pct: 10,
-      daily_rate_cents: null,
-    })
   })
 })

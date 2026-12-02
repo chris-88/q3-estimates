@@ -15,8 +15,8 @@ import {
   BusinessDetailsPage,
   PricingPage,
   SettingsRedirect,
-  SetupPage,
 } from '@/pages/setup-pages'
+import { OnboardingIndex, OnboardingPage } from '@/pages/onboarding-page'
 import { SignInPage } from '@/pages/sign-in-page'
 import { RequireSender, RequireSignedIn, SessionProvider, SignedOutOnly } from '@/session'
 
@@ -50,7 +50,8 @@ export default function App() {
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/e/:token" element={<PublicEstimatePage />} />
         <Route element={<RequireSignedIn />}>
-          <Route path="/setup" element={<SetupPage />} />
+          <Route path="/setup" element={<OnboardingIndex />} />
+          <Route path="/setup/:step" element={<OnboardingPage />} />
           <Route element={<RequireSender />}>
             <Route path="/home" element={<HomePage />} />
             <Route path="/new" element={<NewEstimatePage />} />

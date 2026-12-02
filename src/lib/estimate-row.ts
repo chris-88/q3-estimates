@@ -92,7 +92,8 @@ export function businessIdentity(business: BusinessRow): BusinessIdentity {
 export function newEstimateInsert(business: BusinessRow | null, scope: ScopeDraft) {
   return {
     draft: scope,
-    price_mode: 'detailed',
+    // Set at onboarding ("I put in one price for each job"); unknown or missing reads as detailed.
+    price_mode: business?.default_price_mode === 'single' ? 'single' : 'detailed',
     detailed_inputs: {
       ...emptyDetailed(),
       labour: { kind: 'days', days: null, dailyRateCents: business?.daily_rate_cents ?? null },

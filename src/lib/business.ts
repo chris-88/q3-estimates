@@ -40,11 +40,16 @@ export const businessRowSchema = z.object({
   // Planning only (round 8): the year on the pricing screen. Never used to price an estimate.
   plan_days_per_month: z.number().int().nullable().optional(),
   plan_weeks_off: z.number().int().nullable().optional(),
+  // Onboarding (round 9): null until the trader reaches Done; existing rows were backfilled.
+  // Missing (an older server) reads as done, so nobody is sent back through setup.
+  setup_done_at: z.string().nullable().optional(),
+  // 'detailed' | 'single'; anything else reads as detailed.
+  default_price_mode: z.string().nullable().optional(),
 })
 export type BusinessRow = z.infer<typeof businessRowSchema>
 
 export const BUSINESS_COLUMNS =
-  'owner_id, name, logo_path, initials, phone, email, daily_rate_cents, company_cost_pct, profit_pct, range_pct, tax_mode, tax_rate_pct, plan_days_per_month, plan_weeks_off'
+  'owner_id, name, logo_path, initials, phone, email, daily_rate_cents, company_cost_pct, profit_pct, range_pct, tax_mode, tax_rate_pct, plan_days_per_month, plan_weeks_off, setup_done_at, default_price_mode'
 
 /** Euros as typed ("300", "€300.50", "1,200") to whole cents, or null when it is not money. */
 export function eurosToCents(input: string): number | null {

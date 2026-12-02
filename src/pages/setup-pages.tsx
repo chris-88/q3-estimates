@@ -1,109 +1,16 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronRight } from 'lucide-react'
-import { Link, Navigate, useNavigate } from 'react-router'
+import { Link, Navigate } from 'react-router'
 import { useSignOut } from '@/api/auth'
 import { useCreditSummary } from '@/api/credits'
 import { balanceLine, freeLeftLine } from '@/lib/credits'
 import type { CreditSummary } from '@/lib/estimate'
 import type { BusinessRow } from '@/lib/business'
 import { formatEuro } from '@/lib/pricing'
-import { useBusiness } from '@/api/business'
 import { BusinessForm } from '@/components/business-form'
 import { AppLayout } from '@/components/layout'
-import { ErrorBlock, LoadingBlock } from '@/components/states'
 import { Button } from '@/components/ui/button'
-import { useHouseStatus } from '@/api/house'
-import { savePicks } from '@/api/profile'
-import {
-  ProfilePicks,
-  checkPicks,
-  emptyPicks,
-  picksToWrite,
-  type PicksErrors,
-} from '@/components/profile-picks'
-import { businessErrorText, useSender, useUser } from '@/session'
-
-/** First run: no business yet. Once there is one, this screen hands over to home. */
-export function SetupPage() {
-  const user = useUser()
-  const navigate = useNavigate()
-  const business = useBusiness(user.id)
-  const house = useHouseStatus(user.id)
-  const [picks, setPicks] = useState(emptyPicks)
-  const [pickErrors, setPickErrors] = useState<PicksErrors>({})
-  const [picksFailed, setPicksFailed] = useState(false)
-
-  // The two quick picks are saved first; the business only once they are in.
-  async function savePicksFirst(): Promise<boolean> {
-    const found = checkPicks(picks)
-    setPickErrors(found)
-    if (found.trades || found.counties) return false
-    setPicksFailed(false)
-    try {
-      await savePicks(user.id, picksToWrite(picks))
-      return true
-    } catch {
-      setPicksFailed(true)
-      return false
-    }
-  }
-
-  // Q3 Interiors staff send as the house: no setup.
-  if (house.data?.status === 'house') return <Navigate to="/home" replace />
-
-  let body
-  if (business.isPending) body = <LoadingBlock label="Loading your business" />
-  else if (business.isError)
-    body = (
-      <ErrorBlock
-        message={businessErrorText(business.error)}
-        onRetry={() => void business.refetch()}
-      />
-    )
-  else if (business.data !== null) return <Navigate to="/home" replace />
-  else
-    body = (
-      <BusinessForm
-        userId={user.id}
-        business={null}
-        submitLabel="Save"
-        sections={{ identity: true, logo: false, pricing: true }}
-        beforeSave={savePicksFirst}
-        onInvalid={() => setPickErrors(checkPicks(picks))}
-        afterName={
-          <>
-            <ProfilePicks
-              value={picks}
-              onChange={(next) => {
-                setPicks(next)
-                // Once errors are showing, they follow the answers.
-                if (pickErrors.trades || pickErrors.counties) setPickErrors(checkPicks(next))
-              }}
-              errors={pickErrors}
-            />
-            {picksFailed && (
-              <p role="alert" className="text-destructive">
-                Could not save your trade and area. Check your signal and try again.
-              </p>
-            )}
-          </>
-        }
-        onSaved={() => void navigate('/home', { replace: true })}
-      />
-    )
-
-  return (
-    <AppLayout settings={false}>
-      <div className="flex flex-col gap-2 pt-2">
-        <h1 className="text-section font-medium">Set up your business</h1>
-        <p className="text-muted-foreground">
-          Your name, trade and area are needed; the rest can wait.
-        </p>
-      </div>
-      {body}
-    </AppLayout>
-  )
-}
+import { useSender, useUser } from '@/session'
 
 /** Old Settings links: pricing for traders, the account for house members. */
 export function SettingsRedirect() {
