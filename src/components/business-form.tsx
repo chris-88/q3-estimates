@@ -94,20 +94,32 @@ export function BusinessForm({
 
   useUnsavedChanges(formState.isDirty || logo.kind !== 'keep')
 
-  const [name, initials, taxMode, rangePct, dailyRate, companyCostPct, profitPct, taxRate] =
-    useWatch({
-      control,
-      name: [
-        'name',
-        'initials',
-        'taxMode',
-        'rangePct',
-        'dailyRate',
-        'companyCostPct',
-        'profitPct',
-        'taxRate',
-      ],
-    })
+  const [
+    name,
+    initials,
+    taxMode,
+    rangePct,
+    dailyRate,
+    companyCostPct,
+    profitPct,
+    taxRate,
+    planDays,
+    planWeeks,
+  ] = useWatch({
+    control,
+    name: [
+      'name',
+      'initials',
+      'taxMode',
+      'rangePct',
+      'dailyRate',
+      'companyCostPct',
+      'profitPct',
+      'taxRate',
+      'planDays',
+      'planWeeks',
+    ],
+  })
   const hasLogo =
     logo.kind === 'new' || (logo.kind === 'keep' && (business?.logo_path ?? null) !== null)
   const logoSrc = logo.kind === 'new' ? logo.previewUrl : hasLogo ? (storedLogo.data ?? null) : null
@@ -262,10 +274,12 @@ export function BusinessForm({
           register={register}
           errors={errors}
           taxMode={taxMode}
-          values={{ dailyRate, companyCostPct, profitPct, rangePct, taxRate }}
+          values={{ dailyRate, companyCostPct, profitPct, rangePct, taxRate, planDays, planWeeks }}
           onRange={(value) =>
             setValue('rangePct', String(value), { shouldDirty: true, shouldValidate: true })
           }
+          onPlanDays={(value) => setValue('planDays', value, { shouldDirty: true })}
+          onPlanWeeks={(value) => setValue('planWeeks', value, { shouldDirty: true })}
         />
       )}
 

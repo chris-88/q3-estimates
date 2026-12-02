@@ -275,8 +275,8 @@ function TradersList() {
   return (
     <AppLayout>
       <div className="flex flex-col gap-1 pt-2">
-        <Link to="/settings" className="inline-flex min-h-12 items-center underline">
-          Back to Settings
+        <Link to="/account" className="inline-flex min-h-12 items-center underline">
+          Back to your account
         </Link>
         <h1 className="text-section font-medium">Tradesmen</h1>
         <p className="text-sm">Self-declared answers are not checked.</p>

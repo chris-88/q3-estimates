@@ -1,4 +1,12 @@
 import { z } from 'zod'
+import {
+  DEFAULT_DAYS_A_MONTH,
+  DEFAULT_WEEKS_OFF,
+  MAX_DAYS_A_MONTH,
+  MAX_WEEKS_OFF,
+  MIN_DAYS_A_MONTH,
+  MIN_WEEKS_OFF,
+} from './worked-figures'
 import { isKnown, openEnum, type Open } from './tolerant'
 
 /*
@@ -29,11 +37,14 @@ export const businessRowSchema = z.object({
   range_pct: numeric.nullable(),
   tax_mode: openEnum(TAX_MODES),
   tax_rate_pct: numeric.nullable(),
+  // Planning only (round 8): the year on the pricing screen. Never used to price an estimate.
+  plan_days_per_month: z.number().int().nullable().optional(),
+  plan_weeks_off: z.number().int().nullable().optional(),
 })
 export type BusinessRow = z.infer<typeof businessRowSchema>
 
 export const BUSINESS_COLUMNS =
-  'owner_id, name, logo_path, initials, phone, email, daily_rate_cents, company_cost_pct, profit_pct, range_pct, tax_mode, tax_rate_pct'
+  'owner_id, name, logo_path, initials, phone, email, daily_rate_cents, company_cost_pct, profit_pct, range_pct, tax_mode, tax_rate_pct, plan_days_per_month, plan_weeks_off'
 
 /** Euros as typed ("300", "€300.50", "1,200") to whole cents, or null when it is not money. */
 export function eurosToCents(input: string): number | null {
@@ -106,6 +117,16 @@ export const businessFormSchema = z
     rangePct: optional(percentIn(0, 100), 'Enter a percentage from 0 to 100.'),
     taxMode: z.string(),
     taxRate: z.string(),
+    planDays: z
+      .number()
+      .int()
+      .min(MIN_DAYS_A_MONTH, 'Between 1 and 31 days.')
+      .max(MAX_DAYS_A_MONTH, 'Between 1 and 31 days.'),
+    planWeeks: z
+      .number()
+      .int()
+      .min(MIN_WEEKS_OFF, 'Between 0 and 51 weeks.')
+      .max(MAX_WEEKS_OFF, 'Between 0 and 51 weeks.'),
   })
   .superRefine((values, ctx) => {
     if (values.taxMode !== 'plus') return
@@ -133,6 +154,8 @@ export function emptyBusinessForm(): BusinessFormValues {
     rangePct: '',
     taxMode: 'unset',
     taxRate: '',
+    planDays: DEFAULT_DAYS_A_MONTH,
+    planWeeks: DEFAULT_WEEKS_OFF,
   }
 }
 
@@ -149,6 +172,8 @@ export function rowToForm(row: BusinessRow): BusinessFormValues {
     rangePct: pct(row.range_pct),
     taxMode: row.tax_mode,
     taxRate: pct(row.tax_rate_pct),
+    planDays: row.plan_days_per_month ?? DEFAULT_DAYS_A_MONTH,
+    planWeeks: row.plan_weeks_off ?? DEFAULT_WEEKS_OFF,
   }
 }
 
@@ -165,6 +190,8 @@ export type BusinessWrite = {
   /** Left out when the stored mode is one this version does not know, so it is kept. */
   tax_mode?: TaxMode
   tax_rate_pct?: number | null
+  plan_days_per_month: number
+  plan_weeks_off: number
 }
 
 /** Validated form values to the columns to write. Blank optional fields become null. */
@@ -180,6 +207,8 @@ export function formToWrite(values: BusinessFormValues): BusinessWrite {
     company_cost_pct: pct(values.companyCostPct),
     profit_pct: pct(values.profitPct),
     range_pct: pct(values.rangePct),
+    plan_days_per_month: values.planDays,
+    plan_weeks_off: values.planWeeks,
   }
   const mode: Open<TaxMode> = values.taxMode
   if (isKnown(TAX_MODES, mode)) {

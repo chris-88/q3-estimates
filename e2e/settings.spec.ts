@@ -39,41 +39,82 @@ async function signIn(page: Page) {
   await page.getByLabel('Six-digit code').fill(GOOD_CODE)
 }
 
-test('the account sits behind the user icon', async ({ page }) => {
+test('the header has only the account button, which holds everything', async ({ page }) => {
+  world.business = { ...BUSINESS, daily_rate_cents: 60000 }
+  await signIn(page)
+  await expect(page.getByRole('link', { name: 'New estimate' })).toBeVisible()
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Settings' })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Your account', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible()
+  const rows = page.getByRole('main').getByRole('listitem')
+  await expect(rows).toHaveCount(4)
+  await expect(rows.nth(0)).toContainText('Credit')
+  await expect(rows.nth(0)).toContainText(/free estimates? left|enough for/)
+  await expect(rows.nth(1)).toContainText('Your usual pricing')
+  await expect(rows.nth(1)).toContainText('€600 a day · ± 10%')
+  await expect(rows.nth(2)).toContainText('Business details')
+  await expect(rows.nth(3)).toContainText('About your business')
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+  await expectNoSidewaysScroll(page)
+  await snap(page, 'account')
+
+  // An old Settings address lands on the pricing.
+  await page.goto('/#/settings')
+  await expect(page).toHaveURL(/#\/account\/pricing$/)
+  await expect(page.getByRole('region', { name: 'Your year' })).toBeVisible()
+})
+
+test('pricing shows the year first, from the pricing library', async ({ page }) => {
   world.business = { ...BUSINESS }
   await signIn(page)
   await expect(page.getByRole('link', { name: 'New estimate' })).toBeVisible()
   await page.getByRole('link', { name: 'Your account', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible()
-  await expect(page.getByRole('link', { name: /Business details/ })).toBeVisible()
-  await expect(page.getByRole('link', { name: /About your business/ })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
-  await expectNoSidewaysScroll(page)
-  await snap(page, 'account')
-})
-
-test('pricing shows what the figures add up to, from the pricing library', async ({ page }) => {
-  world.business = { ...BUSINESS }
-  await signIn(page)
-  await expect(page.getByRole('link', { name: 'New estimate' })).toBeVisible()
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await page.getByRole('link', { name: /Your usual pricing/ }).click()
+  const year = page.getByRole('region', { name: 'Your year' })
+  await expect(year).toContainText('Put in your daily pay')
   await page.getByLabel('Your daily pay (€)').fill('600')
-  await expect(page.getByText(/€12,000 a month \(20 days\)/)).toBeVisible()
   await expect(page.getByText('€144,000 a year')).toBeVisible()
-  await expect(page.getByText(/a month off is €12,000 less/)).toBeVisible()
   await page.getByLabel('Running costs (%)').fill('30')
   await expect(page.getByText('€43,200 a year')).toBeVisible()
   await page.getByLabel('Profit (%)').fill('20')
-  await expect(page.getByText('€46,800 profit a year.')).toBeVisible()
-  const year = page.getByRole('region', { name: 'Your year' })
-  await expect(year).toContainText('You take home in pay€144,000')
+  await expect(page.getByText('€46,800 a year')).toBeVisible()
+  await expect(year).toContainText('At €600 a day, 20 days a month:')
+  await expect(year).toContainText('You pay yourself€144,000')
   await expect(year).toContainText('Set aside to run the business€43,200')
   await expect(year).toContainText('The business keeps as profit€46,800')
   await expect(year).toContainText('Your work brings in€234,000')
   await expect(year).toContainText('before tax')
   await expect(year).not.toContainText(/margin|overhead/i)
+  await expect(page.getByRole('button', { name: /Time off: none/ })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  )
+  await expect(page.getByRole('spinbutton', { name: 'Weeks off a year' })).toHaveCount(0)
+  // The steppers' buttons are full-size targets.
+  const minus = await page.getByRole('button', { name: 'Fewer days a month' }).boundingBox()
+  expect(minus?.height ?? 0).toBeGreaterThanOrEqual(44)
+  expect(minus?.width ?? 0).toBeGreaterThanOrEqual(44)
   await expectNoSidewaysScroll(page)
-  await snap(page, 'pricing')
+  await snap(page, 'pricing-defaults')
+
+  // Days a month and time off: steps and typing, with the year following.
+  await page.getByRole('button', { name: 'Fewer days a month' }).click()
+  await page.getByRole('button', { name: 'Fewer days a month' }).click()
+  await expect(page.getByRole('spinbutton', { name: 'Days a month' })).toHaveValue('18')
+  await expect(year).toContainText('At €600 a day, 18 days a month:')
+  await expect(year).toContainText('You pay yourself€129,600')
+  await page.getByRole('button', { name: /Time off: none/ }).click()
+  await page.getByRole('spinbutton', { name: 'Weeks off a year' }).fill('4')
+  await expect(page.getByRole('button', { name: /Time off: 4 weeks/ })).toBeVisible()
+  await expect(year).toContainText('At €600 a day, 18 days a month, 4 weeks off:')
+  await expect(year).toContainText('You pay yourself€119,631')
+  await expect(year).toContainText('Your work brings in€194,400')
+  await page.getByRole('spinbutton', { name: 'Days a month' }).fill('40')
+  await expect(year).toContainText('18 days a month')
+  await page.getByRole('spinbutton', { name: 'Days a month' }).blur()
+  await expect(page.getByRole('spinbutton', { name: 'Days a month' })).toHaveValue('18')
+  await page.evaluate(() => window.scrollTo({ top: 0 }))
+  await snap(page, 'pricing-plan')
 
   // The slider: a keyboard moves it a step at a time, with the example range.
   const slider = page.getByRole('slider', { name: 'Price range' })
@@ -117,14 +158,21 @@ test('pricing shows what the figures add up to, from the pricing library', async
     tax_rate_pct: 13.5,
     name: 'Murphy Plastering',
     email: 'office@example.com',
+    plan_days_per_month: 18,
+    plan_weeks_off: 4,
   })
+
+  // Saved: the plan comes back on reload, time off open since it is set.
+  await page.reload()
+  await expect(page.getByRole('spinbutton', { name: 'Days a month' })).toHaveValue('18')
+  await expect(page.getByRole('spinbutton', { name: 'Weeks off a year' })).toHaveValue('4')
 })
 
 test('a saved range above 25% is kept until he moves the slider', async ({ page }) => {
   world.business = { ...BUSINESS, range_pct: 30, tax_mode: 'none' }
   await signIn(page)
   await expect(page.getByRole('link', { name: 'New estimate' })).toBeVisible()
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await page.goto('/#/account/pricing')
   await expect(page.getByText('± 30%')).toBeVisible()
   await expect(page.getByText(/Your saved range is 30%/)).toBeVisible()
   await page.getByRole('button', { name: 'Save' }).click()
@@ -137,6 +185,9 @@ test('setup for a new account is short, with the same parts', async ({ page }) =
   await expect(page.getByRole('heading', { name: 'Set up your business' })).toBeVisible()
   await expect(page.getByText('± 10%')).toBeVisible()
   await expect(page.locator('input[type=file]')).toHaveCount(0)
+  await expect(page.getByRole('spinbutton', { name: 'Days a month' })).toHaveValue('20')
+  await expect(page.getByRole('button', { name: /Time off: none/ })).toBeVisible()
+  await expect(page.getByRole('spinbutton', { name: 'Weeks off a year' })).toHaveCount(0)
   await expectNoSidewaysScroll(page)
   await snap(page, 'setup')
 })
