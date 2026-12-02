@@ -109,8 +109,20 @@ function Credits() {
           <h2 id="balance-heading" className="text-muted-foreground text-sm font-normal">
             Available
           </h2>
-          <p className="text-title font-medium">{balanceLine(s)}</p>
-          {freeLeftLine(s) && <p className="text-sm">{freeLeftLine(s)}.</p>}
+          {/* What he can do first: free estimates while he has them (UX review 6, finding 4). */}
+          {freeLeftLine(s) && s.freeDraftsRemaining > 0 ? (
+            <>
+              <p className="text-title font-medium">{freeLeftLine(s)}</p>
+              <p className="text-sm">
+                Balance {s.availableMicros > 0 ? balanceLine(s) : formatMicros(s.availableMicros)}
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-title font-medium">{balanceLine(s)}</p>
+              {freeLeftLine(s) && <p className="text-sm">{freeLeftLine(s)}.</p>}
+            </>
+          )}
           {s.reservedMicros > 0 && (
             <p className="text-sm">
               {formatMicros(s.reservedMicros)} held for estimates sent but not opened yet.

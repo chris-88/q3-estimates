@@ -59,8 +59,9 @@ test('credits with payments off: top-ups open soon, nothing dead left on screen'
   await balance.click()
 
   await expect(page.getByRole('heading', { name: 'Credit' })).toBeVisible()
-  await expect(page.getByText('€2.50: enough for 2 estimates')).toBeVisible()
-  await expect(page.getByText('3 free estimates left.')).toBeVisible()
+  // It leads with what he can do: the free estimates, then the balance.
+  await expect(page.getByText('3 free estimates left', { exact: true })).toBeVisible()
+  await expect(page.getByText('Balance €2.50: enough for 2 estimates')).toBeVisible()
   await expect(
     page.getByText(
       'Your first 3 estimates are free. After that, €1 per estimate, charged only when your customer opens it. Put €10 in and we add €10: that is 20 estimates. No subscription.',
@@ -80,9 +81,11 @@ test('credits with payments off: top-ups open soon, nothing dead left on screen'
   // Back from Stripe: a message, then the summary is polled; the page itself adds nothing.
   await page.goto('/#/credits?checkout=success')
   await expect(page.getByText('Payment received. Your balance updates in a moment.')).toBeVisible()
-  await expect(page.getByText('€2.50: enough for 2 estimates')).toBeVisible()
+  await expect(page.getByText('Balance €2.50: enough for 2 estimates')).toBeVisible()
   ew.credits.availableMicros = 22_500_000
-  await expect(page.getByText('€22.50: enough for 22 estimates')).toBeVisible({ timeout: 8000 })
+  await expect(page.getByText('Balance €22.50: enough for 22 estimates')).toBeVisible({
+    timeout: 8000,
+  })
   await page.goto('/#/credits?checkout=cancelled')
   await expect(page.getByText('Payment cancelled. Nothing was charged.')).toBeVisible()
 })
