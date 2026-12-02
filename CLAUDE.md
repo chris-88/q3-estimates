@@ -170,6 +170,14 @@ Gates (`src/session.tsx`): signed-in routes without a session go to `/#/sign-in`
   - "Start free" opens `/#/sign-in?start=1`, titled "Start with your email".
   - Home shows one card at a time under New estimate. The install card goes first (once per phone, never in the installed app), then "Plan your year" after the first send, then "Tell us about your business".
 
+## Sign-in email as the business email (round 10, 2026-12-02)
+
+- **New traders** (Chris): the email he confirmed with the sign-in code is saved as the business email in the same write that creates the row (onboarding's first Next). The contact question then asks only "What number can customers ring?", with "Your estimates also show <email>" (Change opens an email box) and "Skip, email only". "You're set up" lists the phone and the email together, with one Change.
+- **Resume rule**: the contact counts as answered with a phone, or with the email once VAT is answered; "Skip, email only" saves nothing new, so VAT may open straight after the contact question when an email is saved (`canOpen`).
+- **Existing accounts with no business email**: nothing is written for them. Business details shows the sign-in email in the Email box, unsaved, with "The email you sign in with. It will show on your estimates once you tap Save."; it is written only when he taps Save.
+- **Privacy page** says the account email is also the contact email on estimates unless he changes or removes it. The customer page and preview show it as any typed email (`buildPublicSnapshot`, unchanged).
+- The e2e fake checks the live `email` (null, or at most 254 with an @) and `phone` (1 to 40) constraints.
+
 ## Brand
 
 The Q3 Interiors website brand guide v2.0 (black and white wordmark, kept outside the repo) is applied, as in the sister app `~/code/q3-interiors`, through the existing Tailwind/shadcn tokens in `src/index.css`; its `q3-web.css` is not imported.

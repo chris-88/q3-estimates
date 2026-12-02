@@ -76,15 +76,17 @@ export async function onboard(page: Page, a: Answers = ANSWERS, shots?: string) 
   await shot('area')
   await next(page)
 
+  // The sign-in email is already the business email: the phone, or "Skip, email only".
+  await expect(page.getByLabel('What number can customers ring?')).toBeFocused()
+  await expect(page.getByText(/Your estimates also show/)).toBeVisible()
   if (a.email) {
-    await page.getByRole('button', { name: /^Use .* instead$/ }).click()
-    await expect(page.getByLabel('What email can customers use?')).toBeFocused()
+    await shot('contact')
+    await page.getByRole('button', { name: 'Skip, email only' }).click()
   } else {
-    await expect(page.getByLabel('What number can customers ring?')).toBeFocused()
     await page.getByLabel('What number can customers ring?').fill(a.phone ?? '087 765 4321')
+    await shot('contact')
+    await page.keyboard.press('Enter')
   }
-  await shot('contact')
-  await page.keyboard.press('Enter')
 
   await expect(page.getByRole('heading', { name: 'Do you charge VAT?' })).toBeFocused()
   if (a.vat === 'none') await page.getByRole('radio', { name: /^No\b/ }).check()

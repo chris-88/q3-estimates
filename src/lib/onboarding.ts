@@ -69,7 +69,9 @@ function answered(step: Step, known: Known): boolean {
     case 'area':
       return known.counties.length > 0
     case 'contact':
-      return b !== null && (b.phone !== null || b.email !== null)
+      // The sign-in email is saved with the name, before the phone question is asked: an email
+      // alone counts once he has moved past that question ("Skip, email only" leads to VAT).
+      return b !== null && (b.phone !== null || (b.email !== null && b.tax_mode !== 'unset'))
     case 'vat':
       // A mode this build does not know was set by a newer one: answered.
       return b !== null && b.tax_mode !== 'unset'
@@ -97,13 +99,16 @@ export function fixedDone(known: Known): number {
 }
 
 /**
- * Steps after the first unanswered one cannot be opened yet. One exception: "Days, materials…"
- * saves 'detailed', which is also the column default, so the day-rate question opens straight
- * after the pricing question even though that answer cannot be told apart once saved.
+ * Steps after the first unanswered one cannot be opened yet. Two exceptions, for answers that
+ * cannot be told apart once saved: "Days, materials…" saves 'detailed', also the column default,
+ * so the day-rate question opens straight after pricing; and "Skip, email only" keeps the email
+ * saved with the name, so VAT opens straight after the contact question.
  */
 export function canOpen(step: Step, known: Known): boolean {
   const first = firstUnanswered(known)
   if (step === 'day-rate' && first === 'pricing') return priceModeOf(known) === 'detailed'
+  // "Skip, email only" saves nothing new (the email is already there), so VAT opens next.
+  if (step === 'vat' && first === 'contact') return known.business?.email != null
   return STEPS.indexOf(step) <= STEPS.indexOf(first)
 }
 

@@ -34,7 +34,11 @@ export function PrivacyPage() {
 
       <h2>What we collect</h2>
       <ul>
-        <li>Your account email, used to send your sign-in codes and to identify your account.</li>
+        <li>
+          Your account email, used to send your sign-in codes and to identify your account. It is
+          also the contact email on your estimates unless you change or remove it in Business
+          details.
+        </li>
         <li>
           Your business details: business name, logo or initials, phone, email, and the pricing
           defaults you choose to save.
