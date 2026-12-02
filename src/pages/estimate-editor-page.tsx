@@ -693,8 +693,8 @@ function Editor({ initial, id }: { initial: EditorState; id: string }) {
           </ul>
         )}
         {!house && !check.ok && check.missing.some((m) => m.code.startsWith('business_')) && (
-          <Link to="/settings" className="inline-flex min-h-12 items-center underline">
-            Open Settings
+          <Link to="/account/business" className="inline-flex min-h-12 items-center underline">
+            Open Business details
           </Link>
         )}
       </section>

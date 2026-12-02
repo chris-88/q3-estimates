@@ -75,7 +75,7 @@ export function PrivacyPage() {
       <p>
         Q3 Interiors never looks at your costs, your pay, your margin, your prices or your
         customers. Q3 Interiors contacts you about work only if you ticked &quot;Tell me about work
-        through Q3 Interiors.&quot;, and you can untick it any time in Settings, under About your
+        through Q3 Interiors.&quot;, and you can untick it any time under Your account, About your
         business.
       </p>
 

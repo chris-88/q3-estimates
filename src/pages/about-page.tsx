@@ -125,7 +125,7 @@ export function AboutPage() {
   const sender = useSender()
   const user = useUser()
   const profile = useTraderProfile(user.id, sender.kind === 'business')
-  if (sender.kind === 'house') return <Navigate to="/settings" replace />
+  if (sender.kind === 'house') return <Navigate to="/account" replace />
   let body
   if (profile.isPending) body = <LoadingBlock label="Loading your answers" />
   else if (profile.isError)
@@ -140,8 +140,8 @@ export function AboutPage() {
   return (
     <AppLayout>
       <div className="flex flex-col gap-1 pt-2">
-        <Link to="/settings" className="inline-flex min-h-12 items-center underline">
-          Back to Settings
+        <Link to="/account" className="inline-flex min-h-12 items-center underline">
+          Back to your account
         </Link>
         <h1 className="text-section font-medium">About your business</h1>
         <p className="text-muted-foreground">

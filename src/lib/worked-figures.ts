@@ -1,69 +1,102 @@
 import { calculatePrice } from '@/lib/pricing'
 
 /*
- * The worked figures beside the pricing defaults: what a daily pay, running costs % and profit %
- * add up to over a month and a year. Every figure comes from `calculatePrice`, the same formula an
- * estimate uses, on labour alone (no materials), so the two can never disagree. A guide, before
- * tax; 20 days a month and 12 months a year are fixed in this version.
+ * The worked figures on the pricing screen: what a daily pay, the days he plans to work and the
+ * weeks off add up to over a year, and what running costs % and profit % make of that. The pay
+ * figure is worked out in whole cents here (one rule, below), then given to `calculatePrice` as
+ * the labour total, so running costs, profit and the total come from the same formula an estimate
+ * uses. Labour alone, before tax, a guide. These planning numbers never change an estimate.
  */
 
-export const DAYS_A_MONTH = 20
+export const DEFAULT_DAYS_A_MONTH = 20
+export const MIN_DAYS_A_MONTH = 1
+export const MAX_DAYS_A_MONTH = 31
+export const DEFAULT_WEEKS_OFF = 0
+export const MIN_WEEKS_OFF = 0
+export const MAX_WEEKS_OFF = 51
 export const MONTHS_A_YEAR = 12
-export const DAYS_A_YEAR = DAYS_A_MONTH * MONTHS_A_YEAR
+export const WEEKS_A_YEAR = 52
+
+export type Plan = { daysPerMonth: number; weeksOff: number }
+
+export const DEFAULT_PLAN: Plan = {
+  daysPerMonth: DEFAULT_DAYS_A_MONTH,
+  weeksOff: DEFAULT_WEEKS_OFF,
+}
+
+/** Keep a plan inside its bounds, whole numbers only. */
+export function clampPlan(plan: { daysPerMonth: number; weeksOff: number }): Plan {
+  const whole = (n: number, min: number, max: number, fallback: number) =>
+    Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback
+  return {
+    daysPerMonth: whole(
+      plan.daysPerMonth,
+      MIN_DAYS_A_MONTH,
+      MAX_DAYS_A_MONTH,
+      DEFAULT_DAYS_A_MONTH,
+    ),
+    weeksOff: whole(plan.weeksOff, MIN_WEEKS_OFF, MAX_WEEKS_OFF, DEFAULT_WEEKS_OFF),
+  }
+}
+
+/**
+ * A year's pay in whole cents: daily pay × days a month × 12 × (52 − weeks off) / 52, done in
+ * integers and rounded half-up once at the end.
+ */
+export function yearPayCents(dailyRateCents: number, plan: Plan): number {
+  const { daysPerMonth, weeksOff } = clampPlan(plan)
+  const numerator =
+    BigInt(Math.round(dailyRateCents)) *
+    BigInt(daysPerMonth) *
+    BigInt(MONTHS_A_YEAR) *
+    BigInt(WEEKS_A_YEAR - weeksOff)
+  const denominator = BigInt(WEEKS_A_YEAR)
+  return Number((2n * numerator + denominator) / (2n * denominator))
+}
 
 export type YearFigures = {
-  monthPayCents: number
+  plan: Plan
   yearPayCents: number
+  /** What the weeks off cost in pay, against working the whole year. */
+  timeOffCents: number
   /** Null until a running costs % is given. */
   runningCostsCents: number | null
   /** Null until a profit % is given. */
   profitCents: number | null
-  /** What the year's labour is charged at: pay + running costs + profit. */
+  /** What the year's work brings in: pay + running costs + profit. */
   chargedCents: number | null
-}
-
-function labourOnly(
-  days: number,
-  dailyRateCents: number,
-  companyCostPct: number,
-  profitPct: number,
-) {
-  const result = calculatePrice({
-    mode: 'detailed',
-    detailed: {
-      materialsCents: 0,
-      labour: { kind: 'days', days, dailyRateCents },
-      otherCostsCents: [],
-      companyCostPct,
-      profitPct,
-    },
-    rangePct: 0,
-  })
-  return result.ok && result.quote.breakdown
-    ? { ...result.quote.breakdown, central: result.quote.centralCents }
-    : null
 }
 
 export function yearFigures(input: {
   dailyRateCents: number | null
   companyCostPct: number | null
   profitPct: number | null
+  plan?: Plan
 }): YearFigures | null {
   if (input.dailyRateCents === null || input.dailyRateCents <= 0) return null
-  const month = labourOnly(DAYS_A_MONTH, input.dailyRateCents, 0, 0)
-  const year = labourOnly(
-    DAYS_A_YEAR,
-    input.dailyRateCents,
-    input.companyCostPct ?? 0,
-    input.profitPct ?? 0,
-  )
-  if (!month || !year) return null
+  const plan = clampPlan(input.plan ?? DEFAULT_PLAN)
+  const pay = yearPayCents(input.dailyRateCents, plan)
+  const result = calculatePrice({
+    mode: 'detailed',
+    detailed: {
+      materialsCents: 0,
+      labour: { kind: 'total', totalCents: pay },
+      otherCostsCents: [],
+      companyCostPct: input.companyCostPct ?? 0,
+      profitPct: input.profitPct ?? 0,
+    },
+    rangePct: 0,
+  })
+  if (!result.ok || !result.quote.breakdown) return null
+  const b = result.quote.breakdown
   return {
-    monthPayCents: month.labourCents,
-    yearPayCents: year.labourCents,
-    runningCostsCents: input.companyCostPct === null ? null : year.companyCostCents,
-    profitCents: input.profitPct === null ? null : year.profitCents,
-    chargedCents: input.companyCostPct === null || input.profitPct === null ? null : year.central,
+    plan,
+    yearPayCents: b.labourCents,
+    timeOffCents: yearPayCents(input.dailyRateCents, { ...plan, weeksOff: 0 }) - pay,
+    runningCostsCents: input.companyCostPct === null ? null : b.companyCostCents,
+    profitCents: input.profitPct === null ? null : b.profitCents,
+    chargedCents:
+      input.companyCostPct === null || input.profitPct === null ? null : result.quote.centralCents,
   }
 }
 

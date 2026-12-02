@@ -151,7 +151,8 @@ describe('signed in', () => {
     expect(screen.getByRole('link', { name: 'New estimate' })).toHaveAttribute('href', '/new')
     expect(screen.queryByRole('link', { name: /Record|Type it/ })).not.toBeInTheDocument()
     expect(await screen.findByText('No estimates yet')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Your account' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument()
   })
 
   it('shows an error with Try again when the business cannot load', async () => {
@@ -174,13 +175,15 @@ describe('signed in', () => {
         : undefined,
     )
     renderAt('/settings')
-    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Your usual pricing' })).toBeInTheDocument()
     expect(screen.getByText(/set by a newer version of Q3 Estimates/)).toBeInTheDocument()
     expect(screen.queryByLabelText('Business name')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Your daily pay (€)')).toHaveValue('300')
-    // €300 a day, worked out by the pricing library: 20 days and 12 months.
-    expect(screen.getByText(/€6,000 a month/)).toBeInTheDocument()
-    expect(screen.getByText('€72,000 a year')).toBeInTheDocument()
+    // €300 a day, worked out by the pricing library: 20 days a month, no time off.
+    expect(screen.getByText('At €300 a day, 20 days a month:')).toBeInTheDocument()
+    expect(screen.getByText('€72,000', { selector: 'dd' })).toBeInTheDocument()
+    // A row from before the plan columns reads as 20 days and no time off.
+    expect(screen.getByLabelText('Days a month')).toHaveValue(20)
   })
 
   it('saves setup, never prefilling a VAT rate', async () => {

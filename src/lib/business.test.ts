@@ -105,7 +105,15 @@ describe('the business form', () => {
       range_pct: null,
       tax_mode: 'none',
       tax_rate_pct: null,
+      plan_days_per_month: 20,
+      plan_weeks_off: 0,
     })
+    expect(formToWrite(filled({ planDays: 18, planWeeks: 4 }))).toMatchObject({
+      plan_days_per_month: 18,
+      plan_weeks_off: 4,
+    })
+    expect(businessFormSchema.safeParse(filled({ planDays: 32 })).success).toBe(false)
+    expect(businessFormSchema.safeParse(filled({ planWeeks: 52 })).success).toBe(false)
     expect(formToWrite(filled({ taxMode: 'plus', taxRate: '13.5' }))).toMatchObject({
       tax_mode: 'plus',
       tax_rate_pct: 13.5,

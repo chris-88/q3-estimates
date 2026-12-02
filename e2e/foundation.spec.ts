@@ -135,7 +135,8 @@ test('settings edits the business, and sign out returns to the landing page', as
   await page.getByLabel('Six-digit code').fill(GOOD_CODE)
   await expect(page.getByRole('heading', { name: 'Murphy Plastering' })).toBeVisible()
 
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await page.getByRole('link', { name: 'Your account', exact: true }).click()
+  await page.getByRole('link', { name: /Your usual pricing/ }).click()
   await expect(page.getByLabel('Your daily pay (€)')).toHaveValue('300')
   await expect(page.getByLabel('Phone')).toHaveCount(0)
   await page.getByLabel('Running costs (%)').fill('abc')

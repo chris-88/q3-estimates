@@ -141,9 +141,9 @@ export function missingText(
 ): string {
   switch (missing.code) {
     case 'business_name':
-      return 'Your business name (in Settings)'
+      return 'Your business name (Your account, Business details)'
     case 'business_contact':
-      return 'A phone number or email for your business, so the customer can reach you (in Settings)'
+      return 'A phone number or email for your business, so the customer can reach you (Your account, Business details)'
     case 'title':
       return 'A job title'
     case 'inclusion':

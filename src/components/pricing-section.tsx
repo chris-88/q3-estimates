@@ -1,15 +1,26 @@
+import { useId, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
 import type { FieldErrors, UseFormRegister } from 'react-hook-form'
 import { FormField } from '@/components/form-field'
 import { RangeSlider } from '@/components/range-slider'
+import { Stepper } from '@/components/stepper'
 import { TAX_MODES, eurosToCents, parsePercent, type BusinessFormValues } from '@/lib/business'
 import { formatEuro, formatEuroRange, taxLabel } from '@/lib/pricing'
 import { isKnown } from '@/lib/tolerant'
-import { DAYS_A_MONTH, MONTHS_A_YEAR, exampleRange, yearFigures } from '@/lib/worked-figures'
+import {
+  MAX_DAYS_A_MONTH,
+  MAX_WEEKS_OFF,
+  MIN_DAYS_A_MONTH,
+  MIN_WEEKS_OFF,
+  exampleRange,
+  yearFigures,
+} from '@/lib/worked-figures'
 
 /*
- * The trader's usual pricing, with what each figure adds up to as he types. Every figure is
- * worked out by the pricing library on labour alone (src/lib/worked-figures.ts), so it matches
- * what an estimate would produce. A guide, before tax.
+ * The trader's usual pricing. "Your year" comes first, as the answer, and moves as he types; the
+ * inputs below are what he can change, each with its yearly figure beside it. Every figure is
+ * worked out on labour alone (src/lib/worked-figures.ts) by the same formula as an estimate. The
+ * days a month and weeks off are for planning only and never change an estimate's price.
  */
 
 const TAX_CHOICES = [
@@ -19,10 +30,19 @@ const TAX_CHOICES = [
 ] as const
 
 /** Whole euro for the yearly lines: "€144,000". */
-const euro = (cents: number) => formatEuro(cents).replace(/\.00$/, '')
+const euro = (cents: number) => formatEuro(Math.round(cents / 100) * 100).replace(/\.00$/, '')
 
 const parseOrNull = (text: string, parse: (t: string) => number | null) =>
   text.trim() === '' ? null : parse(text.trim())
+
+function Yearly({ cents, suffix = 'a year' }: { cents: number | null; suffix?: string }) {
+  if (cents === null) return null
+  return (
+    <span className="text-sm tabular-nums">
+      <span className="font-medium">{euro(cents)}</span> {suffix}
+    </span>
+  )
+}
 
 export function PricingSection({
   id,
@@ -31,6 +51,8 @@ export function PricingSection({
   taxMode,
   values,
   onRange,
+  onPlanDays,
+  onPlanWeeks,
 }: {
   id: string
   register: UseFormRegister<BusinessFormValues>
@@ -42,24 +64,39 @@ export function PricingSection({
     profitPct: string
     rangePct: string
     taxRate: string
+    planDays: number
+    planWeeks: number
   }
   onRange: (value: number) => void
+  onPlanDays: (value: number) => void
+  onPlanWeeks: (value: number) => void
 }) {
+  const local = useId()
+  const [timeOffOpen, setTimeOffOpen] = useState(values.planWeeks > 0)
   const daily = parseOrNull(values.dailyRate, eurosToCents)
   const costs = parseOrNull(values.companyCostPct, parsePercent)
   const profit = parseOrNull(values.profitPct, parsePercent)
-  const usableProfit = profit !== null && profit < 100 ? profit : null
   const figures = yearFigures({
     dailyRateCents: daily,
     companyCostPct: costs !== null && costs <= 100 ? costs : null,
-    profitPct: usableProfit,
+    profitPct: profit !== null && profit < 100 ? profit : null,
+    plan: { daysPerMonth: values.planDays, weeksOff: values.planWeeks },
   })
   const range = parseOrNull(values.rangePct, parsePercent)
   const example = exampleRange(range ?? 10)
   const label = taxLabel(taxMode, parseOrNull(values.taxRate, parsePercent))
+  const weeks = values.planWeeks
+  const timeOffText =
+    weeks === 0 ? 'Time off: none' : `Time off: ${weeks} ${weeks === 1 ? 'week' : 'weeks'}`
+  const basis =
+    daily === null
+      ? null
+      : `At ${euro(daily)} a day, ${values.planDays} ${values.planDays === 1 ? 'day' : 'days'} a month${
+          weeks > 0 ? `, ${weeks} ${weeks === 1 ? 'week' : 'weeks'} off` : ''
+        }:`
 
   return (
-    <section aria-labelledby={`${id}-defaults`} className="flex flex-col gap-6">
+    <section aria-labelledby={`${id}-defaults`} className="flex flex-col gap-5">
       <div className="flex flex-col gap-1">
         <h2 id={`${id}-defaults`} className="text-title font-medium">
           Your usual pricing
@@ -69,96 +106,122 @@ export function PricingSection({
         </p>
       </div>
 
+      <section
+        aria-labelledby={`${id}-year`}
+        aria-live="polite"
+        className="border-primary flex flex-col gap-1.5 rounded-md border p-4"
+      >
+        <h3 id={`${id}-year`} className="font-medium">
+          Your year
+        </h3>
+        {figures && basis ? (
+          <>
+            <p className="text-muted-foreground text-sm">{basis}</p>
+            <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 tabular-nums">
+              <dt>You pay yourself</dt>
+              <dd className="text-right">{euro(figures.yearPayCents)}</dd>
+              {figures.runningCostsCents !== null && (
+                <>
+                  <dt>Set aside to run the business</dt>
+                  <dd className="text-right">{euro(figures.runningCostsCents)}</dd>
+                </>
+              )}
+              {figures.profitCents !== null && (
+                <>
+                  <dt>The business keeps as profit</dt>
+                  <dd className="text-right">{euro(figures.profitCents)}</dd>
+                </>
+              )}
+              {figures.chargedCents !== null && (
+                <>
+                  <dt className="border-rule border-t pt-1 font-medium">Your work brings in</dt>
+                  <dd className="border-rule border-t pt-1 text-right font-medium">
+                    {euro(figures.chargedCents)}
+                  </dd>
+                </>
+              )}
+            </dl>
+            <p className="text-muted-foreground text-xs">
+              Your labour only, before tax; materials add to it. A guide for planning.
+            </p>
+          </>
+        ) : (
+          <p className="text-muted-foreground text-sm">
+            Put in your daily pay below to see what your year adds up to.
+          </p>
+        )}
+      </section>
+
       <div className="flex flex-col gap-2">
         <FormField
           id={`${id}-daily`}
           label="Your daily pay (€)"
-          hint="What you pay yourself for a day, before running costs and profit."
+          hint="For a day's work, before running costs and profit."
           inputMode="decimal"
-          className="w-40"
+          className="w-32"
           error={errors.dailyRate?.message}
+          after={<Yearly cents={figures?.yearPayCents ?? null} />}
           {...register('dailyRate')}
         />
-        {figures && (
-          <output htmlFor={`${id}-daily`} className="bg-soft block rounded-md p-3 text-sm">
-            {euro(figures.monthPayCents)} a month ({DAYS_A_MONTH} days),{' '}
-            <span className="font-medium">{euro(figures.yearPayCents)} a year</span> (
-            {MONTHS_A_YEAR} months). Holidays are not taken out: a month off is{' '}
-            {euro(figures.monthPayCents)} less.
-          </output>
-        )}
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <FormField
-          id={`${id}-costs`}
-          label="Running costs (%)"
-          hint="Van, insurance, phones, tools: added on top of your pay and materials."
-          inputMode="decimal"
-          className="w-28"
-          error={errors.companyCostPct?.message}
-          {...register('companyCostPct')}
+        <Stepper
+          id={`${local}-days`}
+          label="Days a month"
+          unit="days a month"
+          value={values.planDays}
+          min={MIN_DAYS_A_MONTH}
+          max={MAX_DAYS_A_MONTH}
+          onChange={onPlanDays}
         />
-        {figures?.runningCostsCents != null && (
-          <output htmlFor={`${id}-costs`} className="bg-soft block rounded-md p-3 text-sm">
-            Gives you <span className="font-medium">{euro(figures.runningCostsCents)} a year</span>{' '}
-            for the van, insurance, phones, tools and the rest.
-          </output>
+        <button
+          type="button"
+          aria-expanded={timeOffOpen}
+          aria-controls={`${local}-timeoff`}
+          onClick={() => setTimeOffOpen(!timeOffOpen)}
+          className="text-muted-foreground flex min-h-12 items-center gap-1 self-start underline-offset-4 hover:underline"
+        >
+          {timeOffText}
+          {weeks > 0 && figures ? ` (${euro(figures.timeOffCents)} less pay)` : ''}
+          <ChevronDown
+            aria-hidden="true"
+            className={timeOffOpen ? 'size-4 rotate-180' : 'size-4'}
+          />
+        </button>
+        {timeOffOpen && (
+          <div id={`${local}-timeoff`}>
+            <Stepper
+              id={`${local}-weeks`}
+              label="Weeks off a year"
+              unit="weeks off a year"
+              value={values.planWeeks}
+              min={MIN_WEEKS_OFF}
+              max={MAX_WEEKS_OFF}
+              onChange={onPlanWeeks}
+            />
+          </div>
         )}
       </div>
 
-      <div className="flex flex-col gap-2">
-        <FormField
-          id={`${id}-profit`}
-          label="Profit (%)"
-          hint="The share of every job's price that is profit: at 20%, €20 in every €100."
-          inputMode="decimal"
-          className="w-28"
-          error={errors.profitPct?.message}
-          {...register('profitPct')}
-        />
-        {figures?.profitCents != null && (
-          <output htmlFor={`${id}-profit`} className="bg-soft block rounded-md p-3 text-sm">
-            <span className="font-medium">{euro(figures.profitCents)} profit a year.</span>
-          </output>
-        )}
-      </div>
+      <FormField
+        id={`${id}-costs`}
+        label="Running costs (%)"
+        hint="Van, insurance, phones, tools."
+        inputMode="decimal"
+        className="w-24"
+        error={errors.companyCostPct?.message}
+        after={<Yearly cents={figures?.runningCostsCents ?? null} />}
+        {...register('companyCostPct')}
+      />
 
-      {figures?.chargedCents != null &&
-        figures.runningCostsCents != null &&
-        figures.profitCents != null && (
-          <section
-            aria-labelledby={`${id}-year`}
-            className="border-primary flex flex-col gap-2 rounded-md border p-4"
-          >
-            <h3 id={`${id}-year`} className="font-medium">
-              Your year
-            </h3>
-            <p className="text-sm">
-              At {euro(daily ?? 0)} a day, {DAYS_A_MONTH} days a month, {MONTHS_A_YEAR} months a
-              year:
-            </p>
-            <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 tabular-nums">
-              <dt>You take home in pay</dt>
-              <dd className="text-right">{euro(figures.yearPayCents)}</dd>
-              <dt>Set aside to run the business</dt>
-              <dd className="text-right">{euro(figures.runningCostsCents)}</dd>
-              <dt>The business keeps as profit</dt>
-              <dd className="text-right">{euro(figures.profitCents)}</dd>
-              <dt className="border-rule border-t pt-1 font-medium">Your work brings in</dt>
-              <dd className="border-rule border-t pt-1 text-right font-medium">
-                {euro(figures.chargedCents)}
-              </dd>
-            </dl>
-            <p className="text-sm">
-              Get the day rate and these two numbers right, and a full year of work pays you, runs
-              the business and leaves a profit.
-            </p>
-            <p className="text-muted-foreground text-xs">
-              Your labour only, before tax: materials add to it. A guide, not accounts.
-            </p>
-          </section>
-        )}
+      <FormField
+        id={`${id}-profit`}
+        label="Profit (%)"
+        hint="The share of every job's price that is profit: at 20%, €20 in every €100."
+        inputMode="decimal"
+        className="w-24"
+        error={errors.profitPct?.message}
+        after={<Yearly cents={figures?.profitCents ?? null} />}
+        {...register('profitPct')}
+      />
 
       <RangeSlider value={range} onChange={onRange} />
 
@@ -191,7 +254,7 @@ export function PricingSection({
             label="VAT rate (%)"
             hint="The rate you charge on this work."
             inputMode="decimal"
-            className="w-28"
+            className="w-24"
             error={errors.taxRate?.message}
             {...register('taxRate')}
           />

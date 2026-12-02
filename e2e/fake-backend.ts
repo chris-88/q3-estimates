@@ -47,7 +47,18 @@ const ROW_DEFAULTS = {
   range_pct: null,
   tax_mode: 'unset',
   tax_rate_pct: null,
+  plan_days_per_month: 20,
+  plan_weeks_off: 0,
 }
+
+/** The columns the live `businesses` table has; PostgREST refuses any other (PGRST204). */
+const BUSINESS_COLUMNS = new Set([
+  'owner_id',
+  'name',
+  ...Object.keys(ROW_DEFAULTS),
+  'created_at',
+  'updated_at',
+])
 
 export async function fakeBackend(page: Page, world: World) {
   await page.route('**/auth/v1/**', async (route) => {
@@ -91,6 +102,21 @@ export async function fakeBackend(page: Page, world: World) {
     }
     if (request.method() === 'POST') {
       const body = request.postDataJSON() as Record<string, unknown>
+      const unknown = Object.keys(body).find((key) => !BUSINESS_COLUMNS.has(key))
+      if (unknown)
+        return json(route, 400, {
+          code: 'PGRST204',
+          message: `Could not find the '${unknown}' column of 'businesses' in the schema cache`,
+        })
+      const days = body.plan_days_per_month
+      const weeks = body.plan_weeks_off
+      if (
+        (days !== undefined &&
+          (!Number.isInteger(days) || (days as number) < 1 || (days as number) > 31)) ||
+        (weeks !== undefined &&
+          (!Number.isInteger(weeks) || (weeks as number) < 0 || (weeks as number) > 51))
+      )
+        return json(route, 400, { code: '23514', message: 'violates check constraint' })
       world.business = { ...ROW_DEFAULTS, ...(world.business ?? {}), ...body }
       return json(route, 201, single ? world.business : [world.business])
     }

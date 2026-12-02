@@ -33,27 +33,16 @@ function HouseBadge() {
   )
 }
 
-/** Settings (pricing and credit; traders only) and the account behind the user icon. */
+/** The one header button: the account (credit, pricing, business, sign out). */
 function HeaderLinks() {
-  const house = useContext(HouseContext)
   return (
-    <nav aria-label="Account and settings" className="flex items-center gap-1">
-      {!house && (
-        <Link
-          to="/settings"
-          className="inline-flex min-h-12 items-center px-2 font-medium underline-offset-4 hover:underline"
-        >
-          Settings
-        </Link>
-      )}
-      <Link
-        to="/account"
-        aria-label="Your account"
-        className="border-rule inline-flex size-12 items-center justify-center rounded-full border"
-      >
-        <UserRound aria-hidden="true" className="size-5" />
-      </Link>
-    </nav>
+    <Link
+      to="/account"
+      aria-label="Your account"
+      className="border-rule inline-flex size-12 items-center justify-center rounded-full border"
+    >
+      <UserRound aria-hidden="true" className="size-5" />
+    </Link>
   )
 }
 
@@ -80,7 +69,7 @@ export function PublicLayout({ children }: { children: ReactNode }) {
   )
 }
 
-/** The signed-in app: wordmark and Settings on top, one narrow column below. */
+/** The signed-in app: wordmark and the account button on top, one narrow column below. */
 export function AppLayout({
   children,
   settings = true,
