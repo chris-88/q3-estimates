@@ -36,6 +36,18 @@ describe('onboarding steps', () => {
     expect(fixedDone(four)).toBe(4)
   })
 
+  it('asks the phone question even though the sign-in email was saved with the name', () => {
+    const base = { trades: ['plumber'], counties: ['dublin'] }
+    const named = business({ email: 'pat@example.com' })
+    expect(firstUnanswered({ ...base, business: named })).toBe('contact')
+    expect(fixedDone({ ...base, business: named })).toBe(3)
+    expect(canOpen('vat', { ...base, business: named })).toBe(true)
+    expect(canOpen('pricing', { ...base, business: named })).toBe(false)
+    expect(canOpen('vat', { ...base, business: business() })).toBe(false)
+    // "Skip, email only", then VAT answered: the contact counts.
+    expect(firstUnanswered({ ...base, business: { ...named, tax_mode: 'none' } })).toBe('pricing')
+  })
+
   it('treats the pricing question as answered only when it can be told from the default', () => {
     const base = { trades: ['plumber'], counties: ['dublin'] }
     const vatDone = business({ email: 'pat@example.com', tax_mode: 'none' })

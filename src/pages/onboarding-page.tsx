@@ -407,6 +407,9 @@ function NameStep(props: StepProps) {
             ? {
                 name: value,
                 initials: initialsFrom(value).slice(0, 3) || null,
+                // The email he confirmed with the sign-in code: his contact on estimates until he
+                // changes or clears it in Business details (round 10).
+                email: usableEmail(props.email),
                 range_pct: 10,
                 setup_done_at: null,
               }
@@ -532,77 +535,118 @@ function AreaStep(props: StepProps) {
 
 const PHONE = /^\+?[\d\s()-]{6,20}$/
 
+/** The sign-in email as the business email, when the table will take it. */
+function usableEmail(email: string | null): string | null {
+  const value = email?.trim() ?? ''
+  return value.length <= 254 && z.email().safeParse(value).success ? value : null
+}
+
 function ContactStep(props: StepProps) {
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
+  useFocusOnMount(input)
   const b = props.business
-  const [mode, setMode] = useState<'phone' | 'email'>(
-    b?.phone ? 'phone' : b?.email ? 'email' : 'phone',
-  )
   const [phone, setPhone] = useState(b?.phone ?? '')
-  const [email, setEmail] = useState(b?.email ?? props.email ?? '')
+  // The email is already saved (from the sign-in); it can be changed here or in Business details.
+  const [email, setEmail] = useState(b?.email ?? '')
+  const [editingEmail, setEditingEmail] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [emailError, setEmailError] = useState<string | null>(null)
   const { save, busy, failed } = useStepSave(props)
-  useEffect(() => {
-    input.current?.focus({ preventScroll: true })
-  }, [mode])
-  const value = mode === 'phone' ? phone : email
+  const savedEmail = b?.email ?? null
+  const hasEmail = email.trim() !== ''
+
+  function next(skipPhone: boolean) {
+    const p = skipPhone ? '' : phone.trim()
+    const e = email.trim()
+    if (e !== '' && !z.email().safeParse(e).success) {
+      setEmailError('Enter an email address, like you@example.com.')
+      return
+    }
+    setEmailError(null)
+    if (p !== '' && !PHONE.test(p)) {
+      setError('Enter a phone number, like 087 123 4567.')
+      return input.current?.focus()
+    }
+    if (p === '' && (!skipPhone || e === '')) {
+      setError(
+        savedEmail || hasEmail
+          ? 'Enter a phone number, or tap Skip, email only.'
+          : 'Enter a phone number, so customers can reach you.',
+      )
+      return input.current?.focus()
+    }
+    setError(null)
+    void save({ phone: p === '' ? null : p, email: e === '' ? null : e })
+  }
+
   return (
-    <StepForm
-      ready={value.trim() !== ''}
-      busy={busy}
-      failed={failed}
-      onNext={() => {
-        const v = value.trim()
-        const refuse = (message: string) => {
-          setError(message)
-          input.current?.focus()
-        }
-        if (mode === 'phone' && !PHONE.test(v))
-          return refuse('Enter a phone number, like 087 123 4567.')
-        if (mode === 'email' && !z.email().safeParse(v).success)
-          return refuse('Enter an email address, like you@example.com.')
-        setError(null)
-        void save(mode === 'phone' ? { phone: v } : { email: v })
-      }}
-    >
+    <StepForm ready={phone.trim() !== ''} busy={busy} failed={failed} onNext={() => next(false)}>
       <Question>
-        <label htmlFor={`${id}-${mode}`}>
-          {mode === 'phone' ? 'What number can customers ring?' : 'What email can customers use?'}
-        </label>
+        <label htmlFor={`${id}-phone`}>What number can customers ring?</label>
       </Question>
       <p id={`${id}-hint`} className="text-muted-foreground">
         It goes on your estimates, so they can reach you.
       </p>
       <Input
-        key={mode}
         ref={input}
-        id={`${id}-${mode}`}
-        type={mode === 'phone' ? 'tel' : 'email'}
-        inputMode={mode === 'phone' ? 'tel' : 'email'}
-        autoComplete={mode === 'phone' ? 'tel' : 'email'}
+        id={`${id}-phone`}
+        type="tel"
+        inputMode="tel"
+        autoComplete="tel"
         enterKeyHint="next"
-        value={value}
-        onChange={(e) => (mode === 'phone' ? setPhone : setEmail)(e.target.value)}
+        value={phone}
+        onChange={(e) => setPhone(e.target.value)}
         aria-invalid={error ? true : undefined}
         aria-describedby={[`${id}-hint`, error ? `${id}-error` : ''].filter(Boolean).join(' ')}
         className="h-12 text-base"
       />
       <FieldError id={`${id}-error`} message={error} />
-      <button
-        type="button"
-        className="inline-flex min-h-12 items-center self-start text-left underline"
-        onClick={() => {
-          setError(null)
-          setMode(mode === 'phone' ? 'email' : 'phone')
-        }}
-      >
-        {mode === 'phone'
-          ? props.email
-            ? `Use ${props.email} instead`
-            : 'Use an email instead'
-          : 'Use a phone number instead'}
-      </button>
+      {editingEmail ? (
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={`${id}-email`} className="font-medium">
+            Email on your estimates
+          </label>
+          <Input
+            id={`${id}-email`}
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            enterKeyHint="next"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            aria-invalid={emailError ? true : undefined}
+            className="h-12 text-base"
+          />
+          <FieldError id={`${id}-email-error`} message={emailError} />
+        </div>
+      ) : (
+        hasEmail && (
+          <p className="flex flex-wrap items-center gap-x-2">
+            <span>
+              Your estimates also show <span className="font-medium break-all">{email}</span>
+            </span>
+            <button
+              type="button"
+              className="inline-flex min-h-12 items-center underline"
+              aria-label="Change the email on your estimates"
+              onClick={() => setEditingEmail(true)}
+            >
+              Change
+            </button>
+          </p>
+        )
+      )}
+      {hasEmail && (
+        <button
+          type="button"
+          className="border-input inline-flex min-h-12 items-center justify-center self-start rounded-md border px-4 font-medium"
+          onClick={() => next(true)}
+          disabled={busy}
+        >
+          Skip, email only
+        </button>
+      )}
     </StepForm>
   )
 }
@@ -1016,7 +1060,8 @@ function DoneStep(props: StepProps) {
     { label: 'Where you work', value: counties, step: 'area', change: 'Change where you work' },
     {
       label: 'Customers reach you on',
-      value: b.phone ?? b.email ?? '',
+      // Both, one under the other: the phone (if any) and the email (if any).
+      value: [b.phone, b.email].filter(Boolean).join('\n'),
       step: 'contact',
       change: 'Change how customers reach you',
     },
@@ -1045,7 +1090,7 @@ function DoneStep(props: StepProps) {
           <div key={row.step} className="flex items-start gap-3 px-4 py-2">
             <div className="flex min-w-0 flex-1 flex-col">
               <dt className="text-muted-foreground text-sm">{row.label}</dt>
-              <dd className="break-words">{row.value}</dd>
+              <dd className="break-words whitespace-pre-line">{row.value}</dd>
             </div>
             <Link
               to={`/setup/${row.step}?change=1`}

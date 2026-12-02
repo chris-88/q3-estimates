@@ -38,6 +38,7 @@ test('a new trader on day rates: one question a screen, saved at each Next', asy
     name: 'Pat Sample Plumbing',
     initials: 'PSP',
     phone: '087 765 4321',
+    email: 'pat@example.com',
     tax_mode: 'included',
     tax_rate_pct: null,
     default_price_mode: 'detailed',
@@ -74,6 +75,10 @@ test('a new trader on day rates: one question a screen, saved at each Next', asy
 
   const answers = page.getByRole('definition')
   await expect(answers.nth(0)).toHaveText('Pat Sample Plumbing')
+  // Both ways to reach him, one under the other.
+  await expect(answers.nth(3)).toHaveText('087 765 4321\npat@example.com')
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+  await snap(page, 'set-up', false)
   await expect(answers.nth(1)).toHaveText('Plumber, Heating / gas engineer')
   await expect(answers.nth(2)).toHaveText('Dublin, Meath')
   await expect(answers.nth(4)).toHaveText('VAT included')
@@ -220,6 +225,8 @@ test('leaving after the trade resumes at the area, with the trade counted', asyn
   await page.reload()
   await expect(page).toHaveURL(/#\/setup\/area$/)
   await expect(page.getByText('Welcome back. 2 of 6 done.')).toBeVisible()
+  // The sign-in email went in with the name.
+  expect(world.business).toMatchObject({ email: 'pat@example.com', phone: null })
   await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
   await snap(page, 'fixes/resume-after-trade', false)
 })
@@ -244,4 +251,82 @@ test('an existing account never sees onboarding', async ({ page }) => {
   await expect(page).toHaveURL(/#\/home$/)
   await page.goto('/#/setup')
   await expect(page).toHaveURL(/#\/home$/)
+})
+
+test('the sign-in email is the business email from the first answer (round 10)', async ({
+  page,
+}) => {
+  await signIn(page)
+  await page.getByLabel("What's your business called?").fill('Pat Sample Plumbing')
+  await next(page)
+  expect(world.business).toMatchObject({ name: 'Pat Sample Plumbing', email: 'pat@example.com' })
+  await page.getByRole('button', { name: 'Plumber', exact: true }).click()
+  await next(page)
+  await page.getByLabel('Find a county').fill('dub')
+  await page.getByRole('button', { name: 'Dublin', exact: true }).click()
+  await next(page)
+
+  // The phone question, with the email he already gave; no "use email instead".
+  await expect(page.getByLabel('What number can customers ring?')).toBeFocused()
+  await expect(page.getByText('Your estimates also show pat@example.com')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Skip, email only' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /instead/ })).toHaveCount(0)
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+  await snap(page, 'contact-question', false)
+  await next(page)
+  await expect(page.getByText('Enter a phone number, or tap Skip, email only.')).toBeVisible()
+  // He can put another email on his estimates here.
+  await page.getByRole('button', { name: 'Change the email on your estimates' }).click()
+  await page.getByLabel('Email on your estimates').fill('office@example.com')
+  await page.getByLabel('What number can customers ring?').fill('087 765 4321')
+  await page.getByLabel('What number can customers ring?').press('Enter')
+  await expect(page.getByRole('heading', { name: 'Do you charge VAT?' })).toBeVisible()
+  expect(world.business).toMatchObject({ phone: '087 765 4321', email: 'office@example.com' })
+
+  await page.getByRole('radio', { name: /^No\b/ }).check()
+  await next(page)
+  await page.getByRole('radio', { name: /^I put in one price/ }).check()
+  await next(page)
+  await page.getByRole('button', { name: 'Write your first estimate' }).click()
+  await expect(page).toHaveURL(/#\/new$/)
+
+  // Business details straight after: the email is there, saved.
+  await page.goto('/#/account/business')
+  await expect(page.getByLabel('Email')).toHaveValue('office@example.com')
+  await expect(page.getByText(/The email you sign in with/)).toHaveCount(0)
+  await page.getByLabel('Email').scrollIntoViewIfNeeded()
+  await snap(page, 'business-details-new', false)
+})
+
+test('an existing account with no business email: shown, not saved until Save', async ({
+  page,
+}) => {
+  world.business = {
+    owner_id: '00000000-0000-4000-8000-0000000000e1',
+    name: 'Murphy Plastering',
+    phone: '087 123 4567',
+    email: null,
+    tax_mode: 'none',
+  }
+  ew.profile = {
+    trades: ['plasterer'],
+    trade_other: null,
+    counties: ['dublin'],
+    q3_work_interest: false,
+    product_emails: false,
+    profile_complete: true,
+  }
+  await signIn(page)
+  await expect(page.getByRole('heading', { name: 'Murphy Plastering' })).toBeVisible()
+  await page.goto('/#/account/business')
+  await expect(page.getByLabel('Email')).toHaveValue('pat@example.com')
+  await expect(
+    page.getByText('The email you sign in with. It will show on your estimates once you tap Save.'),
+  ).toBeVisible()
+  expect(world.business?.email).toBeNull()
+  await page.getByLabel('Email').scrollIntoViewIfNeeded()
+  await snap(page, 'business-details-existing', false)
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible()
+  expect(world.business?.email).toBe('pat@example.com')
 })

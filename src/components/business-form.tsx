@@ -49,21 +49,29 @@ export function BusinessForm({
   submitLabel,
   onSaved,
   sections = { identity: true, logo: true, pricing: true },
+  signInEmail = null,
 }: {
   userId: string
   business: BusinessRow | null
   submitLabel: string
   onSaved: (row: BusinessRow) => void
+  /**
+   * The email he signs in with. An account with no business email sees it in the Email box, not
+   * yet saved: it reaches his customers, so it is written only when he taps Save (round 10).
+   */
+  signInEmail?: string | null
   /** Which parts to show. Hidden parts keep their saved values and are written back unchanged. */
   sections?: { identity: boolean; logo: boolean; pricing: boolean }
 }) {
   const id = useId()
   const save = useSaveBusiness(userId)
+  const prefillEmail = business !== null && business.email === null && !!signInEmail
   const form = useForm<BusinessFormValues, unknown, Output>({
     resolver: zodResolver(businessFormSchema),
     // No range saved yet: start at the slider's 10%, which the screen shows and a save keeps.
     defaultValues: (() => {
       const values = business ? rowToForm(business) : emptyBusinessForm()
+      if (prefillEmail) values.email = signInEmail ?? ''
       return values.rangePct.trim() === '' ? { ...values, rangePct: String(RANGE_DEFAULT) } : values
     })(),
   })
@@ -96,6 +104,7 @@ export function BusinessForm({
     taxRate,
     planDays,
     planWeeks,
+    email,
   ] = useWatch({
     control,
     name: [
@@ -109,6 +118,7 @@ export function BusinessForm({
       'taxRate',
       'planDays',
       'planWeeks',
+      'email',
     ],
   })
   const hasLogo =
@@ -241,7 +251,11 @@ export function BusinessForm({
           <FormField
             id={`${id}-email`}
             label="Email"
-            hint="On your estimates. Needed to send: a phone or an email."
+            hint={
+              prefillEmail && email === signInEmail
+                ? 'The email you sign in with. It will show on your estimates once you tap Save.'
+                : 'On your estimates. Needed to send: a phone or an email.'
+            }
             type="email"
             autoComplete="email"
             inputMode="email"

@@ -72,6 +72,7 @@ export function BusinessDetailsPage() {
         business={sender.business}
         submitLabel="Save"
         sections={{ identity: true, logo: true, pricing: false }}
+        signInEmail={user.email ?? null}
         onSaved={() => {
           setSaved(true)
           window.scrollTo({ top: 0 })
