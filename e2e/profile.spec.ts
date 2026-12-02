@@ -244,7 +244,7 @@ test('the tradesmen list for a Q3 admin: filters, a card opened, tolerant of new
   ]
   await signIn(page)
   await expect(page.getByRole('link', { name: 'New estimate' })).toBeVisible()
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await page.getByRole('link', { name: 'Your account', exact: true }).click()
   await page.getByRole('link', { name: 'Tradesmen list' }).click()
   await expect(page.getByRole('heading', { name: 'Tradesmen' })).toBeVisible()
   await expect(page.getByText('Self-declared answers are not checked.')).toBeVisible()
@@ -277,9 +277,9 @@ test('a house member who is not an admin, and a trader, are sent home from the l
   await expect(page.getByRole('link', { name: 'New estimate' })).toBeVisible()
   await page.goto('/#/admin/traders')
   await expect(page).toHaveURL(/#\/home$/)
-  await page.getByRole('link', { name: 'Settings' }).click()
+  await page.getByRole('link', { name: 'Your account', exact: true }).click()
   await expect(page.getByRole('link', { name: 'Tradesmen list' })).toHaveCount(0)
-  await expect(page.getByRole('link', { name: 'About your business' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /About your business/ })).toHaveCount(0)
 })
 
 test('a trader is sent home from the list too', async ({ page }) => {

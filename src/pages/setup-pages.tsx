@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { ChevronRight } from 'lucide-react'
 import { Link, Navigate, useNavigate } from 'react-router'
 import { useSignOut } from '@/api/auth'
 import { useBusiness } from '@/api/business'
@@ -61,6 +62,7 @@ export function SetupPage() {
         userId={user.id}
         business={null}
         submitLabel="Save"
+        sections={{ identity: true, logo: false, pricing: true }}
         beforeSave={savePicksFirst}
         onInvalid={() => setPickErrors(checkPicks(picks))}
         afterName={
@@ -90,8 +92,7 @@ export function SetupPage() {
       <div className="flex flex-col gap-2 pt-2">
         <h1 className="text-section font-medium">Set up your business</h1>
         <p className="text-muted-foreground">
-          This is what your customers see on every estimate. The name, your trade and where you work
-          are needed now; you can change everything later in Settings.
+          Your name, trade and area are needed; the rest can wait.
         </p>
       </div>
       {body}
@@ -99,92 +100,141 @@ export function SetupPage() {
   )
 }
 
-/** Settings: the same business form, and signing out. */
+/** Settings: the pricing defaults and credit. Account matters live behind the user icon. */
 export function SettingsPage() {
   const user = useUser()
   const sender = useSender()
-  const signOut = useSignOut()
   const [saved, setSaved] = useState(false)
+  // Q3 Interiors staff have no pricing defaults of their own to set here.
+  if (sender.kind === 'house') return <Navigate to="/account" replace />
 
   return (
-    <AppLayout settings={false}>
-      <div className="flex flex-col gap-2 pt-2">
-        <h1 className="text-section font-medium">Settings</h1>
-        <p className="text-muted-foreground">
-          Signed in as <strong className="text-foreground">{user.email}</strong>
-        </p>
-      </div>
+    <AppLayout>
+      <h1 className="text-section pt-2 font-medium">Settings</h1>
+      <Link
+        to="/credits"
+        className="border-rule flex min-h-14 items-center justify-between rounded-md border px-4 font-medium"
+      >
+        Credit
+        <ChevronRight aria-hidden="true" className="size-5" />
+      </Link>
       {saved && (
         <output className="bg-soft block rounded-md p-3">
-          Saved. New estimates use these details.
+          Saved. New estimates start with these figures.
         </output>
       )}
+      <BusinessForm
+        userId={user.id}
+        business={sender.business}
+        submitLabel="Save"
+        sections={{ identity: false, logo: false, pricing: true }}
+        onSaved={() => {
+          setSaved(true)
+          window.scrollTo({ top: 0 })
+        }}
+      />
+    </AppLayout>
+  )
+}
+
+/** Business details: name, logo or initials, phone and email (what customers see). */
+export function BusinessDetailsPage() {
+  const user = useUser()
+  const sender = useSender()
+  const [saved, setSaved] = useState(false)
+  if (sender.kind === 'house') return <Navigate to="/account" replace />
+  return (
+    <AppLayout>
+      <div className="flex flex-col gap-1 pt-2">
+        <Link to="/account" className="inline-flex min-h-12 items-center underline">
+          Back to your account
+        </Link>
+        <h1 className="text-section font-medium">Business details</h1>
+      </div>
+      {saved && <output className="bg-soft block rounded-md p-3">Saved.</output>}
+      <BusinessForm
+        userId={user.id}
+        business={sender.business}
+        submitLabel="Save"
+        sections={{ identity: true, logo: true, pricing: false }}
+        onSaved={() => {
+          setSaved(true)
+          window.scrollTo({ top: 0 })
+        }}
+      />
+    </AppLayout>
+  )
+}
+
+function AccountLink({ to, children, note }: { to: string; children: ReactNode; note?: string }) {
+  return (
+    <li>
+      <Link
+        to={to}
+        className="flex min-h-14 items-center justify-between gap-3 px-4 py-2 font-medium"
+      >
+        <span className="flex flex-col">
+          {children}
+          {note && <span className="text-muted-foreground text-sm font-normal">{note}</span>}
+        </span>
+        <ChevronRight aria-hidden="true" className="size-5 shrink-0" />
+      </Link>
+    </li>
+  )
+}
+
+/** The account, behind the user icon: who you are and how you appear, and signing out. */
+export function AccountPage() {
+  const user = useUser()
+  const sender = useSender()
+  const signOut = useSignOut()
+  return (
+    <AppLayout>
+      <div className="flex flex-col gap-1 pt-2">
+        <h1 className="text-section font-medium">Your account</h1>
+        <p className="text-muted-foreground break-all">{user.email}</p>
+      </div>
       {sender.kind === 'house' ? (
-        <section aria-labelledby="house-heading" className="flex flex-col gap-3">
+        <section aria-labelledby="house-heading" className="flex flex-col gap-2">
           <h2 id="house-heading" className="text-title font-medium">
             Sending as {sender.house.name}
           </h2>
-          <dl className="bg-soft grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-md p-4">
-            <dt className="text-muted-foreground">Name</dt>
-            <dd>{sender.house.name}</dd>
-            <dt className="text-muted-foreground">Phone</dt>
-            <dd>{sender.house.phone ?? 'Not set'}</dd>
-            <dt className="text-muted-foreground">Email</dt>
-            <dd className="break-all">{sender.house.email ?? 'Not set'}</dd>
-            <dt className="text-muted-foreground">VAT</dt>
-            <dd>VAT included</dd>
-          </dl>
+          <p className="text-sm">
+            {[sender.house.phone, sender.house.email].filter(Boolean).join(' · ') ||
+              'No contact details set'}
+            {' · VAT included'}
+          </p>
           <p className="text-muted-foreground text-sm">Managed in the Q3 staff console.</p>
         </section>
-      ) : (
-        <BusinessForm
-          userId={user.id}
-          business={sender.business}
-          submitLabel="Save"
-          onSaved={() => {
-            setSaved(true)
-            window.scrollTo({ top: 0 })
-          }}
-        />
-      )}
-      {sender.kind === 'business' && (
-        <Link
-          to="/settings/about"
-          className="border-rule flex min-h-14 items-center justify-between rounded-md border px-4 font-medium"
-        >
-          About your business
-          <span className="text-muted-foreground text-sm font-normal">Optional</span>
-        </Link>
-      )}
-      {sender.kind === 'house' && sender.admin && (
-        <Link
-          to="/admin/traders"
-          className="border-rule flex min-h-14 items-center rounded-md border px-4 font-medium"
-        >
-          Tradesmen list
-        </Link>
-      )}
-      <section
-        aria-labelledby="account-heading"
-        className="border-rule flex flex-col gap-3 border-t pt-6"
-      >
-        <h2 id="account-heading" className="text-title font-medium">
-          Account
-        </h2>
-        {signOut.isError && (
-          <p role="alert" className="text-destructive">
-            Could not sign out. Try again.
-          </p>
+      ) : null}
+      <ul className="divide-rule border-rule divide-y rounded-md border">
+        {sender.kind === 'business' && (
+          <>
+            <AccountLink to="/account/business" note={sender.business.name}>
+              Business details
+            </AccountLink>
+            <AccountLink to="/settings/about" note="Optional">
+              About your business
+            </AccountLink>
+          </>
         )}
-        <Button
-          variant="outline"
-          className="h-12 w-full text-base"
-          disabled={signOut.isPending}
-          onClick={() => signOut.mutate()}
-        >
-          {signOut.isPending ? 'Signing out…' : 'Sign out'}
-        </Button>
-      </section>
+        {sender.kind === 'house' && sender.admin && (
+          <AccountLink to="/admin/traders">Tradesmen list</AccountLink>
+        )}
+      </ul>
+      {signOut.isError && (
+        <p role="alert" className="text-destructive">
+          Could not sign out. Try again.
+        </p>
+      )}
+      <Button
+        variant="outline"
+        className="h-12 w-full text-base"
+        disabled={signOut.isPending}
+        onClick={() => signOut.mutate()}
+      >
+        {signOut.isPending ? 'Signing out…' : 'Sign out'}
+      </Button>
     </AppLayout>
   )
 }

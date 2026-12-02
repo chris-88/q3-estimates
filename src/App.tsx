@@ -10,7 +10,7 @@ import { PublicEstimatePage } from '@/pages/public-estimate-page'
 import { SendPage } from '@/pages/send-page'
 import { LandingPage } from '@/pages/landing-page'
 import { PrivacyPage, TermsPage } from '@/pages/legal-pages'
-import { SettingsPage, SetupPage } from '@/pages/setup-pages'
+import { AccountPage, BusinessDetailsPage, SettingsPage, SetupPage } from '@/pages/setup-pages'
 import { SignInPage } from '@/pages/sign-in-page'
 import { RequireSender, RequireSignedIn, SessionProvider, SignedOutOnly } from '@/session'
 
@@ -57,6 +57,8 @@ export default function App() {
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/credits" element={<CreditsRoute />} />
             <Route path="/settings/about" element={<AboutPage />} />
+            <Route path="/account" element={<AccountPage />} />
+            <Route path="/account/business" element={<BusinessDetailsPage />} />
             <Route path="/admin/traders" element={<AdminTradersPage />} />
           </Route>
         </Route>

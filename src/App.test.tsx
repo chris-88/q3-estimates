@@ -176,8 +176,11 @@ describe('signed in', () => {
     renderAt('/settings')
     expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument()
     expect(screen.getByText(/set by a newer version of Q3 Estimates/)).toBeInTheDocument()
-    expect(screen.getByLabelText('Business name')).toHaveValue('Murphy Plastering')
+    expect(screen.queryByLabelText('Business name')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Your daily pay (€)')).toHaveValue('300')
+    // €300 a day, worked out by the pricing library: 20 days and 12 months.
+    expect(screen.getByText(/€6,000 a month/)).toBeInTheDocument()
+    expect(screen.getByText('€72,000 a year')).toBeInTheDocument()
   })
 
   it('saves setup, never prefilling a VAT rate', async () => {
@@ -205,7 +208,6 @@ describe('signed in', () => {
     await user.click(screen.getByRole('button', { name: 'Dublin' }))
 
     await user.type(rate, '13.5')
-    await user.click(screen.getByRole('button', { name: '10%' }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByRole('heading', { name: 'Murphy Plastering' })).toBeInTheDocument()
     expect(
