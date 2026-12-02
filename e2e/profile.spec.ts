@@ -111,6 +111,48 @@ test('an account from before: Two quick questions once on Home, then never again
   await expect(page.getByRole('heading', { name: 'Two quick questions' })).toHaveCount(0)
 })
 
+const SENT = {
+  id: '22222222-2222-4222-8222-222222222222',
+  state: 'shared',
+  customer_name: null,
+  customer_email: null,
+  customer_phone: null,
+  channel: 'share',
+  draft: { title: 'Kitchen' },
+  price_mode: 'single',
+  detailed_inputs: {},
+  single_inputs: { centralCents: 100000 },
+  range_pct: 10,
+  tax_mode: null,
+  tax_rate_pct: null,
+  current_version_id: 'v1',
+  published_at: '2026-11-30T10:00:00Z',
+  created_at: '2026-11-30T10:00:00Z',
+  updated_at: '2026-11-30T10:00:00Z',
+}
+
+test('first Home after the first send: one card at a time, under New estimate', async ({
+  page,
+}) => {
+  world.business = { ...BUSINESS }
+  ew.estimates.push({ ...SENT })
+  await signIn(page)
+  const newEstimate = page.getByRole('link', { name: 'New estimate' })
+  await expect(newEstimate).toBeVisible()
+  const install = page.getByRole('region', { name: 'Add to your home screen' })
+  await expect(install).toBeVisible()
+  const top = async (l: typeof install) => (await l.boundingBox())?.y ?? 0
+  expect(await top(install)).toBeGreaterThan(await top(newEstimate))
+  await expect(page.getByText(/Plan your year|Tell us about your business/)).toHaveCount(0)
+  await snap(page, 'fixes/home-after-first-send', false)
+  // The next Home: the install card has had its turn, so Plan your year.
+  await page.reload()
+  await expect(page.getByRole('region', { name: /Plan your year/ })).toBeVisible()
+  await expect(install).toHaveCount(0)
+  await expect(page.getByText(/Tell us about your business/)).toHaveCount(0)
+  await snap(page, 'fixes/home-after-first-send-next', false)
+})
+
 test('About your business: optional answers saved as given, the two ticks off by default', async ({
   page,
 }) => {

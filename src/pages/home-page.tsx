@@ -1,6 +1,7 @@
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { FileText, Plus } from 'lucide-react'
-import { InstallHint } from '@/components/install-hint'
+import { InstallHint, installHintDue } from '@/components/install-hint'
 import { AppLayout } from '@/components/layout'
 import { buttonVariants } from '@/components/ui/button'
 import { useCreditSummary } from '@/api/credits'
@@ -102,6 +103,8 @@ function History() {
 export function HomePage() {
   const sender = useSender()
   const user = useUser()
+  // Decided once per visit: the card that shows stays put while this Home is open.
+  const [installDue] = useState(installHintDue)
   const profile = useTraderProfile(user.id, sender.kind === 'business')
   const history = useEstimateHistory(user.id)
   const needsPicks =
@@ -128,8 +131,6 @@ export function HomePage() {
         {sender.kind === 'business' && <BalanceSlot />}
       </div>
 
-      <InstallHint />
-
       <div className="flex flex-col gap-2">
         <Link to="/new" className={cn(buttonVariants(), 'h-16 w-full gap-3 text-lg')}>
           <Plus aria-hidden="true" className="size-6" />
@@ -140,8 +141,16 @@ export function HomePage() {
         </p>
       </div>
 
-      {/* Under the main action, so the next job is still the first thing he sees (finding 8). */}
-      {sender.kind === 'business' && sentOne && <AfterFirstSendCard userId={user.id} />}
+      {/*
+       * Under the main action, so the next job is still the first thing he sees, and one card at
+       * a time: the install card (once per phone), else after the first send "Plan your year",
+       * then "Tell us about your business" (UX review 6, findings 8 and grade 4).
+       */}
+      {installDue ? (
+        <InstallHint />
+      ) : (
+        sender.kind === 'business' && sentOne && <AfterFirstSendCard userId={user.id} />
+      )}
 
       <History />
     </AppLayout>

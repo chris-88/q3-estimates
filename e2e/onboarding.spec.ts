@@ -52,6 +52,26 @@ test('a new trader on day rates: one question a screen, saved at each Next', asy
     counties: ['dublin', 'meath'],
   })
 
+  // Each Change link reads as a sentence; a question opened from it says Save and comes back.
+  for (const name of [
+    'Change business name',
+    'Change your trade',
+    'Change where you work',
+    'Change how customers reach you',
+    'Change VAT',
+    'Change how you price a job',
+  ])
+    await expect(page.getByRole('link', { name, exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Change VAT', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Do you charge VAT?' })).toBeFocused()
+  await page.getByRole('radio', { name: /^No\b/ }).check()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('heading', { name: "You're set up" })).toBeVisible()
+  await expect(page.getByRole('definition').nth(4)).toHaveText('No VAT')
+  await page.getByRole('link', { name: 'Change VAT', exact: true }).click()
+  await page.getByRole('radio', { name: /^Yes, included in my prices/ }).check()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+
   const answers = page.getByRole('definition')
   await expect(answers.nth(0)).toHaveText('Pat Sample Plumbing')
   await expect(answers.nth(1)).toHaveText('Plumber, Heating / gas engineer')
@@ -182,6 +202,26 @@ test('leaving halfway and coming back resumes at the first unanswered question',
   expect(
     await page.evaluate(() => Object.keys(localStorage).filter((k) => /setup/i.test(k))),
   ).toEqual([])
+})
+
+test('leaving after the trade resumes at the area, with the trade counted', async ({ page }) => {
+  await signIn(page)
+  await expect(page.getByText(/Your first 3 estimates are free\./)).toBeVisible()
+  await page.getByLabel("What's your business called?").fill('Pat Sample Plumbing')
+  await next(page)
+  await page.getByRole('button', { name: 'Plumber', exact: true }).click()
+  await next(page)
+  await expect(page.getByRole('heading', { name: 'Where do you take work?' })).toBeVisible()
+  // Saved with no area yet: the table takes no counties (null), never an empty list.
+  expect(ew.profile).toMatchObject({ trades: ['plumber'] })
+  expect(ew.profile?.counties ?? null).toBeNull()
+
+  await page.goto('/#/home')
+  await page.reload()
+  await expect(page).toHaveURL(/#\/setup\/area$/)
+  await expect(page.getByText('Welcome back. 2 of 6 done.')).toBeVisible()
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+  await snap(page, 'fixes/resume-after-trade', false)
 })
 
 test('no slide under reduced motion', async ({ page }) => {

@@ -256,7 +256,15 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
     if (request.method() === 'POST' && ew.profile)
       return json(route, 409, { code: '23505', message: 'duplicate key' })
     const body = request.postDataJSON() as Record<string, unknown>
+    // As the live checks: trades and counties are null or 1 to 40 keys, never an empty list.
+    for (const list of ['trades', 'counties'])
+      if (Array.isArray(body[list]) && (body[list] as unknown[]).length === 0)
+        return json(route, 400, { code: '23514', message: `violates check constraint (${list})` })
+    // Every column comes back, null when unset, as select=* does on the live table.
     const merged: Record<string, unknown> = {
+      trades: null,
+      trade_other: null,
+      counties: null,
       q3_work_interest: false,
       product_emails: false,
       ...(ew.profile ?? {}),

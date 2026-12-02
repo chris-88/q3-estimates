@@ -34,7 +34,7 @@ export function LandingPage() {
         </p>
         <div className="flex flex-col gap-1 sm:self-start">
           <Link
-            to="/sign-in"
+            to="/sign-in?start=1"
             className={cn(buttonVariants(), 'h-12 w-full px-6 text-base sm:w-auto sm:self-start')}
           >
             Start free
