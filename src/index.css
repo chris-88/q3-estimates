@@ -197,3 +197,26 @@
 [tabindex='-1']:focus-visible {
   outline: none;
 }
+
+/*
+ * Onboarding (round 9): the next question slides in 24px with a 200 ms fade. Under reduced
+ * motion there is no slide and no delay (WCAG 2.2, 2.3.3).
+ */
+@keyframes onboarding-step-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.onboarding-step {
+  animation: onboarding-step-in 200ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .onboarding-step {
+    animation: none;
+  }
+}

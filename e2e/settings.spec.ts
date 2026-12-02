@@ -179,15 +179,3 @@ test('a saved range above 25% is kept until he moves the slider', async ({ page 
   await expect(page.getByText('Saved. New estimates start with these figures.')).toBeVisible()
   expect(world.business).toMatchObject({ range_pct: 30 })
 })
-
-test('setup for a new account is short, with the same parts', async ({ page }) => {
-  await signIn(page)
-  await expect(page.getByRole('heading', { name: 'Set up your business' })).toBeVisible()
-  await expect(page.getByText('± 10%')).toBeVisible()
-  await expect(page.locator('input[type=file]')).toHaveCount(0)
-  await expect(page.getByRole('spinbutton', { name: 'Days a month' })).toHaveValue('20')
-  await expect(page.getByRole('button', { name: /Time off: none/ })).toBeVisible()
-  await expect(page.getByRole('spinbutton', { name: 'Weeks off a year' })).toHaveCount(0)
-  await expectNoSidewaysScroll(page)
-  await snap(page, 'setup')
-})

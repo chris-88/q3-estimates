@@ -29,6 +29,47 @@ export function useBusiness(userId: string) {
   })
 }
 
+/** Columns onboarding writes one question at a time. */
+export type BusinessPatch = Partial<{
+  name: string
+  initials: string | null
+  phone: string | null
+  email: string | null
+  tax_mode: 'none' | 'included' | 'plus'
+  tax_rate_pct: number | null
+  default_price_mode: 'detailed' | 'single'
+  daily_rate_cents: number | null
+  company_cost_pct: number | null
+  profit_pct: number | null
+  range_pct: number | null
+  setup_done_at: string | null
+}>
+
+/**
+ * Onboarding's save on Next: creates the row at the first answer (the name), then updates only
+ * the columns that step asked about. Not an upsert, which would need every required column.
+ */
+export function useBusinessPatch(userId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      patch,
+      create,
+    }: {
+      patch: BusinessPatch
+      create: boolean
+    }): Promise<BusinessRow> => {
+      const query = create
+        ? supabase.from('businesses').insert({ ...patch, owner_id: userId })
+        : supabase.from('businesses').update(patch).eq('owner_id', userId)
+      const { data, error } = await query.select(BUSINESS_COLUMNS).single()
+      if (error) throw toApiError(error)
+      return parseOne(businessRowSchema, data, 'your business')
+    },
+    onSuccess: (row) => queryClient.setQueryData(businessKey(userId), row),
+  })
+}
+
 export type LogoChange = { kind: 'keep' } | { kind: 'remove' } | { kind: 'new'; logo: PreparedLogo }
 
 /** Uploads a new logo when there is one, then creates or updates the business row. */

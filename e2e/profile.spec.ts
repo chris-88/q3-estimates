@@ -53,28 +53,34 @@ test('setup asks the two quick picks; attribution is written once and the tags r
   await page.getByRole('button', { name: 'Send code' }).click()
   await page.getByLabel('Six-digit code').fill(GOOD_CODE)
 
-  await expect(page.getByRole('heading', { name: 'Set up your business' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: "What's your business called?" })).toBeVisible()
   await expect.poll(() => ew.attributionCalls.length).toBe(1)
   expect(ew.attributionCalls[0]).toMatchObject({
     p_utm_source: 'instagram',
     p_utm_campaign: 'launch',
     p_landing_path: '/#/',
   })
-  await page.getByLabel('Business name').fill('Murphy Plastering')
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByLabel("What's your business called?").fill('Murphy Plastering')
+  await page.getByRole('button', { name: 'Next' }).click()
+  await page.getByRole('button', { name: 'Next' }).click()
   await expect(page.getByText('Pick at least one trade.')).toBeVisible()
   await page.getByRole('button', { name: 'Plasterer' }).click()
   await page.getByRole('button', { name: 'Other', exact: true }).click()
+  await page.getByRole('button', { name: 'Next' }).click()
+  await expect(page.getByText('Say which trade, in a few words.')).toBeVisible()
   await page.getByLabel('Your other trade').fill('Lime render')
+  await expectNoSidewaysScroll(page)
+  await snap(page, '40-setup-picks', false)
+  await page.getByRole('button', { name: 'Next' }).click()
+  await page.getByRole('button', { name: 'Next' }).click()
+  await expect(page.getByText('Pick at least one county.')).toBeVisible()
   await page.getByLabel('Find a county').fill('dub')
   await page.getByRole('button', { name: 'Dublin' }).click()
-  await page.getByLabel('Find a county').fill('')
+  await page.getByLabel('Find a county').fill('kild')
   await page.getByRole('button', { name: 'Kildare' }).click()
-  await expectNoSidewaysScroll(page)
-  await page.getByRole('group', { name: 'Your trade' }).evaluate((el) => el.scrollIntoView())
-  await snap(page, '40-setup-picks', false)
-  await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByRole('heading', { name: 'Murphy Plastering' })).toBeVisible()
+  await expect(page.getByText('Picked: Dublin, Kildare')).toBeVisible()
+  await page.getByRole('button', { name: 'Next' }).click()
+  await expect(page.getByLabel('What number can customers ring?')).toBeVisible()
   expect(ew.profile).toMatchObject({
     trades: ['plasterer', 'other'],
     trade_other: 'Lime render',
@@ -82,7 +88,7 @@ test('setup asks the two quick picks; attribution is written once and the tags r
   })
   // A later sign-in in the same tab sends nothing again.
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Murphy Plastering' })).toBeVisible()
+  await expect(page.getByLabel('What number can customers ring?')).toBeVisible()
   expect(ew.attributionCalls).toHaveLength(1)
 })
 

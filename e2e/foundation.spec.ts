@@ -8,6 +8,7 @@ import {
   type World,
 } from './fake-backend'
 import { fakeEstimates, newEstimatesWorld } from './fake-estimates'
+import { ANSWERS, onboard } from './onboarding-steps'
 
 // A 2x2 black PNG, standing in for a trader's logo.
 const LOGO_PNG = Buffer.from(
@@ -51,23 +52,21 @@ test('landing, sign-in by code, first setup, home, and the session surviving a r
   await expect(page.getByText(/That code did not work/)).toBeVisible()
   await page.getByLabel('Six-digit code').fill(GOOD_CODE)
 
-  // First run: no business yet.
-  await expect(page.getByRole('heading', { name: 'Set up your business' })).toBeVisible()
-  await expect(page).toHaveURL(/#\/setup$/)
-  await page.getByLabel('Business name').fill('Murphy Plastering')
-  await page.getByRole('button', { name: 'Plasterer' }).click()
-  await page.getByRole('button', { name: 'Dublin' }).click()
-  await expect(page.locator('input[type=file]')).toHaveCount(0)
-  await page.getByLabel('Your daily pay (€)').fill('300')
-  await page.getByLabel('Profit (%)').fill('20')
-  await expect(page.getByText('± 10%')).toBeVisible()
-  await page.getByRole('slider', { name: 'Price range' }).fill('15')
-  await page.getByRole('radio', { name: /Plus VAT/ }).check()
-  await expect(page.getByLabel('VAT rate (%)')).toHaveValue('')
-  await page.getByLabel('VAT rate (%)').fill('13.5')
-  await expectNoSidewaysScroll(page)
-  await snap(page, '4-setup')
-  await page.getByRole('button', { name: 'Save' }).click()
+  // First run: no business yet, so one question a screen (e2e/onboarding.spec.ts has the rest).
+  await expect(page).toHaveURL(/#\/setup\/name$/)
+  await onboard(page, {
+    ...ANSWERS,
+    name: 'Murphy Plastering',
+    trades: ['Plasterer'],
+    counties: [{ search: 'dub', label: 'Dublin' }],
+    vat: { plus: '13.5' },
+    dayRate: '300',
+    profit: '20',
+  })
+  await snap(page, '4-setup-done', false)
+  await page.getByRole('button', { name: 'Write your first estimate' }).click()
+  await expect(page).toHaveURL(/#\/new$/)
+  await page.getByRole('link', { name: 'Q3 Estimates home' }).click()
 
   await expect(page.getByRole('heading', { name: 'Murphy Plastering' })).toBeVisible()
   await expect(page).toHaveURL(/#\/home$/)
@@ -79,7 +78,7 @@ test('landing, sign-in by code, first setup, home, and the session surviving a r
     name: 'Murphy Plastering',
     daily_rate_cents: 30000,
     profit_pct: 20,
-    range_pct: 15,
+    range_pct: 10,
     tax_mode: 'plus',
     tax_rate_pct: 13.5,
   })
@@ -97,7 +96,7 @@ test('landing, sign-in by code, first setup, home, and the session surviving a r
   await expect(page.getByText('Saved.', { exact: true })).toBeVisible()
   expect(String(world.business?.logo_path)).toMatch(/^[0-9a-f-]{36}\/logo-\d+\.png$/)
   expect(world.logos.size).toBe(1)
-  expect(world.business).toMatchObject({ range_pct: 15, tax_rate_pct: 13.5 })
+  expect(world.business).toMatchObject({ range_pct: 10, tax_rate_pct: 13.5 })
   await page.goto('/#/home')
 
   // Home: one filled action, the alternative and an empty history.

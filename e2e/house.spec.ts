@@ -50,6 +50,8 @@ test('a house member skips setup, sees no credits, and has read-only house detai
 
   await page.goto('/#/setup')
   await expect(page).toHaveURL(/#\/home$/)
+  await page.goto('/#/setup/name')
+  await expect(page).toHaveURL(/#\/home$/)
   await page.goto('/#/credits')
   await expect(page).toHaveURL(/#\/home$/)
   await expect(page.getByRole('link', { name: 'Settings' })).toHaveCount(0)
