@@ -20,13 +20,16 @@ function markSeen() {
   }
 }
 
+/** Whether the install card is due on this Home: once per device, never in the installed app. */
+export const installHintDue = () => !isStandalone() && !seenBefore()
+
 /**
  * "Add to Home Screen", shown once: on the first home screen after the first sign-in on this
  * device, until dismissed or the app is reopened. Nothing when already running as the app.
  */
 export function InstallHint() {
   const { canPrompt, prompt } = useInstallPrompt()
-  const [visible] = useState(() => !isStandalone() && !seenBefore())
+  const [visible] = useState(installHintDue)
   const [dismissed, setDismissed] = useState(false)
   useEffect(() => {
     if (visible) markSeen()

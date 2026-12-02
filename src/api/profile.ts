@@ -72,6 +72,28 @@ export async function savePicks(userId: string, picks: Picks) {
   if (error) throw toApiError(error)
 }
 
+const TradesSchema = TraderProfileWriteSchema.pick({ trades: true, trade_other: true })
+
+/**
+ * Onboarding's trade question on its own, before the area is known: the table takes a profile
+ * with no counties yet (null, never an empty list), so leaving after this step resumes at the area.
+ */
+export async function saveTrades(
+  userId: string,
+  picks: { trades: string[]; trade_other: string | null },
+) {
+  const value = TradesSchema.parse(picks)
+  const updated = await supabase
+    .from('trader_profiles')
+    .update(value)
+    .eq('owner_id', userId)
+    .select('owner_id')
+  if (updated.error) throw toApiError(updated.error)
+  if ((updated.data ?? []).length > 0) return
+  const { error } = await supabase.from('trader_profiles').insert({ owner_id: userId, ...value })
+  if (error) throw toApiError(error)
+}
+
 const AboutSchema = TraderProfileWriteSchema.omit({ trades: true, counties: true }).partial()
 export type AboutPatch = z.infer<typeof AboutSchema>
 

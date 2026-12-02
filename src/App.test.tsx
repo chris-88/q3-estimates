@@ -35,7 +35,10 @@ describe('signed out', () => {
     ).toBeInTheDocument()
     expect(screen.queryByText(/opening soon|open soon/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/usage|token/i)).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Start free' })).toHaveAttribute('href', '/sign-in')
+    expect(screen.getByRole('link', { name: 'Start free' })).toHaveAttribute(
+      'href',
+      '/sign-in?start=1',
+    )
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/sign-in')
     expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy')
     expect(screen.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms')

@@ -258,6 +258,16 @@ test('edits made just before leaving the estimate are kept (UX review 6, finding
   await expect(page.getByText('Other costs (optional)')).toBeVisible()
   await expect(page.getByLabel('Add a line, like Walls are sound')).toBeHidden()
   await page.getByText('The customer supplies (optional)').click()
+
+  // Range and VAT set from the saved defaults: one line, opened in place by Change.
+  const terms = page.getByText('± 10% · VAT included')
+  await expect(terms).toBeVisible()
+  await expect(page.getByRole('slider', { name: 'Price range' })).toHaveCount(0)
+  await terms.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await snap(page, 'fixes/review-folded-line', false)
+  await page.getByRole('button', { name: 'Change the price range and VAT' }).click()
+  await expect(page.getByRole('slider', { name: 'Price range' })).toBeVisible()
+  await expect(page.getByRole('radio', { name: /VAT included/ })).toBeChecked()
   await expect(page.getByLabel('Add a line, like Tiles and grout')).toBeVisible()
   await page.getByText('The customer supplies (optional)').click()
 

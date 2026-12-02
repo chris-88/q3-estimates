@@ -162,6 +162,9 @@ function Editor({ initial: opened, id }: { initial: EditorState; id: string }) {
   const price = calculatePrice(activePriceInput(state.pricing))
   const tax = effectiveTax(editorForPublish(state), identity)
   const label = taxLabel(tax.mode, tax.ratePct)
+  // Range and VAT already set (from the saved defaults or this estimate): one line with Change,
+  // which opens the slider and the VAT choice in place. Either unset: open, as before.
+  const [termsOpen, setTermsOpen] = useState(() => !(state.pricing.rangePct !== null && label.ok))
   const { pricing } = state
   const detailed = pricing.detailed
   const labour = detailed.labour
@@ -593,22 +596,27 @@ function Editor({ initial: opened, id }: { initial: EditorState; id: string }) {
           </div>
         )}
 
-        <RangeSlider
-          value={pricing.rangePct}
-          showUnset
-          onChange={(rangePct) => setPricing((p) => ({ ...p, rangePct }))}
-        />
-
-        {house ? (
-          <div className="flex flex-col gap-1">
-            <p className="text-base font-medium">VAT line</p>
-            <p>VAT included. Q3 Interiors estimates always include VAT.</p>
+        {!termsOpen && pricing.rangePct !== null && label.ok ? (
+          <div className="border-input flex min-h-12 items-center justify-between gap-3 rounded-md border px-4 py-1">
+            <p>
+              <span className="font-medium">± {pricing.rangePct}%</span> · {label.label}
+            </p>
+            <button
+              type="button"
+              className="inline-flex min-h-12 items-center underline"
+              aria-label="Change the price range and VAT"
+              onClick={() => setTermsOpen(true)}
+            >
+              Change
+            </button>
           </div>
         ) : (
-          <TaxChoice
-            mode={tax.mode}
-            ratePct={tax.ratePct}
-            onChange={(taxMode, taxRatePct) => update((s) => ({ ...s, taxMode, taxRatePct }))}
+          <RangeAndVat
+            house={house}
+            rangePct={pricing.rangePct}
+            onRange={(rangePct) => setPricing((p) => ({ ...p, rangePct }))}
+            tax={tax}
+            onTax={(taxMode, taxRatePct) => update((s) => ({ ...s, taxMode, taxRatePct }))}
           />
         )}
 
@@ -749,6 +757,35 @@ function Editor({ initial: opened, id }: { initial: EditorState; id: string }) {
         </Button>
       </div>
     </AppLayout>
+  )
+}
+
+/** The price range slider and the VAT line, shown open. */
+function RangeAndVat({
+  house,
+  rangePct,
+  onRange,
+  tax,
+  onTax,
+}: {
+  house: boolean
+  rangePct: number | null
+  onRange: (rangePct: number) => void
+  tax: { mode: string | null; ratePct: number | null }
+  onTax: (mode: string, ratePct: number | null) => void
+}) {
+  return (
+    <>
+      <RangeSlider value={rangePct} showUnset onChange={onRange} />
+      {house ? (
+        <div className="flex flex-col gap-1">
+          <p className="text-base font-medium">VAT line</p>
+          <p>VAT included. Q3 Interiors estimates always include VAT.</p>
+        </div>
+      ) : (
+        <TaxChoice mode={tax.mode} ratePct={tax.ratePct} onChange={onTax} />
+      )}
+    </>
   )
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { afterSignInPath } from '@/lib/sender'
 import { captureOnce } from '@/lib/attribution'
 import { useForm } from 'react-hook-form'
@@ -40,6 +40,9 @@ function Problem({ problem }: { problem: SignInProblem | null }) {
 }
 
 function EmailStep({ onSent }: { onSent: (pending: PendingSignIn) => void }) {
+  // From the landing's "Start free" (?start=1) he has no account yet: the same code sets one up.
+  const [searchParams] = useSearchParams()
+  const starting = searchParams.get('start') !== null
   const send = useSendCode()
   const [problem, setProblem] = useState<SignInProblem | null>(null)
   const form = useForm<z.input<typeof emailSchema>, unknown, z.output<typeof emailSchema>>({
@@ -56,7 +59,9 @@ function EmailStep({ onSent }: { onSent: (pending: PendingSignIn) => void }) {
   return (
     <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
       <div className="flex flex-col gap-2">
-        <h1 className="text-section font-medium">Sign in or register</h1>
+        <h1 className="text-section font-medium">
+          {starting ? 'Start with your email' : 'Sign in or register'}
+        </h1>
         <p className="text-muted-foreground">
           Enter your email and we will send you a six-digit code. No password needed. New here? The
           same code sets up your account.

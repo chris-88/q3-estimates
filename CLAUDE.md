@@ -162,6 +162,13 @@ Gates (`src/session.tsx`): signed-in routes without a session go to `/#/sign-in`
 - **Landing** (finding 6): the button is "Start free" with "Your first 3 estimates are free." and "Already registered? Sign in" under it; both open the same sign-in by code.
 - **Home after the first send** (finding 8 and section 3): one card at a time under New estimate: "Plan your year: see what your day rate adds up to" (to `/#/account/pricing`; localStorage `q3.estimates.planCardDismissed.<user>`), then on a later visit "Tell us about your business".
 - **Held for Chris**: rounding the customer's range (finding 5) is not done.
+- **Grade fixes (round 9, review 8)**:
+  - Review: when the range and the VAT line both have values (the saved defaults, or this estimate's), they show as one line, "± 10% · VAT included · Change", and Change opens the slider and the VAT choice in place. Either unset: open as before. Send is unchanged.
+  - Onboarding saves the trade on its own step (`saveTrades`: `counties` stays null, which the live check allows; an empty list it does not), so leaving there resumes at the area with "2 of 6 done".
+  - Done's Change links read as sentences ("Change VAT", "Change how customers reach you"), and a question opened from them says "Save".
+  - The first question says "Your first 3 estimates are free.".
+  - "Start free" opens `/#/sign-in?start=1`, titled "Start with your email".
+  - Home shows one card at a time under New estimate. The install card goes first (once per phone, never in the installed app), then "Plan your year" after the first send, then "Tell us about your business".
 
 ## Brand
 

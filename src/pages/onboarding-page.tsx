@@ -12,7 +12,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { useBusiness, useBusinessPatch, type BusinessPatch } from '@/api/business'
 import { useHouseStatus } from '@/api/house'
-import { profileKey, savePicks, useTraderProfile, type ProfileRow } from '@/api/profile'
+import { profileKey, savePicks, saveTrades, useTraderProfile, type ProfileRow } from '@/api/profile'
 import {
   CountyPicks,
   TradePicks,
@@ -264,7 +264,7 @@ function StepForm({
   busy,
   failed,
   onNext,
-  nextLabel = 'Next',
+  nextLabel,
   children,
 }: {
   ready: boolean
@@ -275,6 +275,9 @@ function StepForm({
   children: ReactNode
 }) {
   const inset = useSyncExternalStore(subscribeViewport, keyboardInset, () => 0)
+  // Opened from Done's Change link, the question goes back to Done: "Save", not "Next".
+  const [searchParams] = useSearchParams()
+  const label = nextLabel ?? (searchParams.get('change') ? 'Save' : 'Next')
   return (
     <form
       noValidate
@@ -303,7 +306,7 @@ function StepForm({
               !ready && 'bg-muted text-muted-foreground hover:bg-muted',
             )}
           >
-            {busy ? 'Saving…' : nextLabel}
+            {busy ? 'Saving…' : label}
           </Button>
         </div>
       </div>
@@ -431,7 +434,7 @@ function NameStep(props: StepProps) {
       />
       <FieldError id={`${id}-error`} message={error} />
       <p className="text-muted-foreground text-sm">
-        A few quick questions, then your first estimate.
+        A few quick questions, then your first estimate. Your first 3 estimates are free.
       </p>
     </StepForm>
   )
@@ -458,11 +461,14 @@ function TradeStep(props: StepProps) {
       onNext={() => {
         if (problem) return setError(problem)
         setError(null)
-        if (props.picks.counties.length === 0) return void save(null)
         setBusy(true)
-        storePicks(props.userId, props.picks, () =>
-          queryClient.invalidateQueries({ queryKey: profileKey(props.userId) }),
-        )
+        // Saved now, so leaving here resumes at the area; with the counties when they are known.
+        const write =
+          props.picks.counties.length > 0
+            ? savePicks(props.userId, picksToWrite(props.picks))
+            : saveTrades(props.userId, picksToWrite(props.picks))
+        write
+          .then(() => queryClient.invalidateQueries({ queryKey: profileKey(props.userId) }))
           .then(() => save(null))
           .catch(() => {
             setFailed(true)
@@ -1003,13 +1009,19 @@ function DoneStep(props: StepProps) {
       ]
         .filter(Boolean)
         .join(' · ')
-  const rows: { label: string; value: string; step: Step }[] = [
-    { label: 'Business', value: b.name, step: 'name' },
-    { label: 'Trade', value: trades, step: 'trade' },
-    { label: 'Where you work', value: counties, step: 'area' },
-    { label: 'Customers reach you on', value: b.phone ?? b.email ?? '', step: 'contact' },
-    { label: 'VAT', value: vat.ok ? vat.label : 'Not set', step: 'vat' },
-    { label: 'Pricing', value: pricing, step: 'pricing' },
+  // `change` is each link's name as it reads aloud: "Change how customers reach you".
+  const rows: { label: string; value: string; step: Step; change: string }[] = [
+    { label: 'Business', value: b.name, step: 'name', change: 'Change business name' },
+    { label: 'Trade', value: trades, step: 'trade', change: 'Change your trade' },
+    { label: 'Where you work', value: counties, step: 'area', change: 'Change where you work' },
+    {
+      label: 'Customers reach you on',
+      value: b.phone ?? b.email ?? '',
+      step: 'contact',
+      change: 'Change how customers reach you',
+    },
+    { label: 'VAT', value: vat.ok ? vat.label : 'Not set', step: 'vat', change: 'Change VAT' },
+    { label: 'Pricing', value: pricing, step: 'pricing', change: 'Change how you price a job' },
   ]
   return (
     <StepForm
@@ -1038,7 +1050,7 @@ function DoneStep(props: StepProps) {
             <Link
               to={`/setup/${row.step}?change=1`}
               className="inline-flex min-h-12 shrink-0 items-center underline"
-              aria-label={`Change ${row.label.toLowerCase()}`}
+              aria-label={row.change}
             >
               Change
             </Link>
