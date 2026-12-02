@@ -60,6 +60,14 @@ test('a new trader on day rates: one question a screen, saved at each Next', asy
   await expect(answers.nth(5)).toHaveText('€300 a day · 20% running costs · 15% profit')
   await page.getByRole('button', { name: 'Write your first estimate' }).click()
   await expect(page).toHaveURL(/#\/new$/)
+
+  // Nothing he was told could wait is now missing: the job's own details only.
+  await page.getByLabel('The job').fill('Replace a radiator valve in the kitchen.')
+  await page.getByRole('button', { name: 'Read my notes' }).click()
+  await expect(page.getByLabel('Daily pay (€)')).toHaveValue('300')
+  const missing = page.getByRole('region', { name: 'Still needed before you send' })
+  await expect(missing).toBeVisible()
+  await expect(missing).not.toContainText(/Business details|VAT|Running costs|Profit|Daily pay/)
 })
 
 test('the yearly lines come from the pricing library', async ({ page }) => {

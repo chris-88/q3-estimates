@@ -3,9 +3,10 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   estimateKey,
-  saveEstimate,
+  saveEstimateDraft,
   saveServerNotes,
   useEstimate,
+  useEstimateWriting,
   useServerNotes,
 } from '@/api/estimates'
 import { useAutosave, type SaveStatus } from '@/api/use-autosave'
@@ -69,6 +70,15 @@ const SAVE_TEXT: Record<SaveStatus, string> = {
 export function EstimateEditorPage() {
   const { id = '' } = useParams()
   const estimate = useEstimate(id)
+  // Changes made just before leaving may still be on their way: open on them, not before them.
+  const writing = useEstimateWriting(id)
+  if (writing) {
+    return (
+      <AppLayout>
+        <LoadingBlock label="Saving your last changes" />
+      </AppLayout>
+    )
+  }
   if (estimate.isPending) {
     return (
       <AppLayout>
@@ -100,12 +110,15 @@ export function EstimateEditorPage() {
   return <Editor key={estimate.data.id} initial={editorFromRow(estimate.data)} id={id} />
 }
 
-function Editor({ initial, id }: { initial: EditorState; id: string }) {
+function Editor({ initial: opened, id }: { initial: EditorState; id: string }) {
   const sender = useSender()
   const house = sender.kind === 'house'
   const navigate = useNavigate()
   const location = useLocation()
   const queryClient = useQueryClient()
+  // The row as it was when the editor opened. Each save refreshes the cached row, which would hand
+  // down a new `initial`; only the first one counts.
+  const [initial] = useState(opened)
   const [state, setState] = useState(initial)
   const [reading] = useState(() => readingFrom(location.state))
   const [figuresKey, setFiguresKey] = useState(0)
@@ -121,7 +134,7 @@ function Editor({ initial, id }: { initial: EditorState; id: string }) {
 
   const save = useCallback(
     async (value: EditorState) => {
-      await saveEstimate(id, editorToPatch(value))
+      await saveEstimateDraft(queryClient, id, editorToPatch(value))
       void queryClient.invalidateQueries({ queryKey: ['estimates'] })
     },
     [id, queryClient],
@@ -693,7 +706,17 @@ function Editor({ initial, id }: { initial: EditorState; id: string }) {
           </ul>
         )}
         {!house && !check.ok && check.missing.some((m) => m.code.startsWith('business_')) && (
-          <Link to="/account/business" className="inline-flex min-h-12 items-center underline">
+          <Link
+            to="/account/business"
+            className="inline-flex min-h-12 items-center underline"
+            onClick={(event) => {
+              // Write any pending change first, then go (UX review 6, finding 2).
+              event.preventDefault()
+              void autosave.flush().then((saved) => {
+                if (saved) void navigate('/account/business')
+              })
+            }}
+          >
             Open Business details
           </Link>
         )}

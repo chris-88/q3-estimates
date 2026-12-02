@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSyncExternalStore } from 'react'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import {
   ProcessResponseSchema,
@@ -118,10 +119,63 @@ export function useEstimateHistory(userId: string) {
 
 export const estimateKey = (id: string) => ['estimate', id] as const
 
+/*
+ * Writes from the editor still on their way to the server, per estimate. Leaving the editor
+ * writes what is pending in the background (use-autosave); coming back must not read, or start
+ * from, the row as it was before that write (UX review 6, finding 2: the edits looked lost, and
+ * the next edit then overwrote them with the old values).
+ */
+const inFlight = new Map<string, Promise<unknown>>()
+const writeListeners = new Set<() => void>()
+const subscribeWrites = (listener: () => void) => {
+  writeListeners.add(listener)
+  return () => void writeListeners.delete(listener)
+}
+
+/** True while an editor write for this estimate is on its way. */
+export function useEstimateWriting(id: string): boolean {
+  return useSyncExternalStore(
+    subscribeWrites,
+    () => inFlight.has(id),
+    () => false,
+  )
+}
+
+/**
+ * The editor's save: writes the patch, then puts the row the server now holds into the cache, so
+ * the editor opened again starts from what was saved. Tracked while on its way.
+ */
+export async function saveEstimateDraft(
+  queryClient: QueryClient,
+  id: string,
+  patch: EstimatePatch,
+): Promise<void> {
+  const write = (async () => {
+    const { data, error } = await supabase
+      .from('estimates')
+      .update(patch)
+      .eq('id', id)
+      .select(ESTIMATE_COLUMNS)
+      .single()
+    if (error) throw toApiError(error)
+    queryClient.setQueryData(estimateKey(id), parseOne(estimateRowSchema, data, 'this estimate'))
+  })()
+  inFlight.set(id, write)
+  writeListeners.forEach((listener) => listener())
+  try {
+    await write
+  } finally {
+    if (inFlight.get(id) === write) inFlight.delete(id)
+    writeListeners.forEach((listener) => listener())
+  }
+}
+
 export function useEstimate(id: string) {
   return useQuery({
     queryKey: estimateKey(id),
     queryFn: async (): Promise<EstimateRow | null> => {
+      // Read after any write on its way, never before it.
+      await inFlight.get(id)?.catch(() => undefined)
       const { data, error } = await supabase
         .from('estimates')
         .select(ESTIMATE_COLUMNS)

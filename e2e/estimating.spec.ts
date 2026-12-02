@@ -240,3 +240,45 @@ test('nothing in the app asks for the microphone', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'New estimate' })).toBeVisible()
   expect(await page.evaluate(() => (window as unknown as { micAsked: number }).micAsked)).toBe(0)
 })
+
+test('edits made just before leaving the estimate are kept (UX review 6, finding 2)', async ({
+  page,
+}) => {
+  // As a new trader who skipped the contact: "Still needed" offers Business details.
+  world.business = { ...BUSINESS, phone: null, email: null }
+  await signIn(page)
+  await page.getByRole('link', { name: 'New estimate' }).click()
+  await page.getByLabel('The job').fill('Replace the bathroom suite in Phibsboro.')
+  await page.getByRole('button', { name: 'Read my notes' }).click()
+  await expect(page.getByLabel('Materials (€)')).toBeVisible()
+  const id = () => ew.estimates[0]?.id as string
+
+  // 1. Leaving by "Open Business details" while it still says "Saving soon…": written first.
+  await page.getByLabel('Materials (€)').fill('1200')
+  await expect(page.getByText('Saving soon…')).toBeVisible()
+  await page.getByRole('link', { name: 'Open Business details' }).click()
+  await expect(page.getByLabel('Business name')).toBeVisible()
+  expect((ew.estimates[0]?.detailed_inputs as { materialsCents: number }).materialsCents).toBe(
+    120000,
+  )
+  await page.goBack()
+  await expect(page.getByLabel('Materials (€)')).toHaveValue('1200')
+
+  // 2. Leaving by any other link on a slow connection: written in the background, and the
+  // estimate opened again waits for it rather than starting from the row before it.
+  ew.slowWritesMs = 1500
+  await page.getByLabel('Days', { exact: true }).fill('5')
+  await page.getByRole('link', { name: 'Your account', exact: true }).click()
+  await page.goto(`/#/estimates/${id()}/edit`)
+  await expect(page.getByLabel('Days', { exact: true })).toHaveValue('5')
+  await expect(page.getByLabel('Materials (€)')).toHaveValue('1200')
+  ew.slowWritesMs = 0
+
+  // 3. The next edit keeps both.
+  await page.getByLabel('Job title').fill('Bathroom refit')
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  expect(ew.estimates[0]?.detailed_inputs).toMatchObject({
+    materialsCents: 120000,
+    labour: { kind: 'days', days: 5 },
+  })
+})

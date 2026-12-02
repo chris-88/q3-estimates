@@ -231,7 +231,7 @@ export function BusinessForm({
           <FormField
             id={`${id}-phone`}
             label="Phone"
-            hint="Optional. On your estimates."
+            hint="On your estimates. Needed to send: a phone or an email."
             type="tel"
             autoComplete="tel"
             inputMode="tel"
@@ -241,7 +241,7 @@ export function BusinessForm({
           <FormField
             id={`${id}-email`}
             label="Email"
-            hint="Optional. On your estimates."
+            hint="On your estimates. Needed to send: a phone or an email."
             type="email"
             autoComplete="email"
             inputMode="email"
