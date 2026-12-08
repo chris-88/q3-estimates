@@ -43,10 +43,10 @@ describe('the customer answer, in words', () => {
     )
     expect(customerNextLine('wants_quote', 'Pat Sample Plumbing')).toMatch(/one exact price/)
     expect(customerNextLine('declined', 'Pat Sample Plumbing')).toBeNull()
-    expect(answerExplainer('Pat Sample Plumbing', false)).toMatch(
-      /^An estimate is a price range\. .*Pat Sample Plumbing will go through.*not a booking/,
+    // Two sentences: a range against one exact price, and asking is neither a booking nor a price.
+    expect(answerExplainer()).toBe(
+      'An estimate is a price range; a quote is one exact price. Asking for a quote is not a booking and does not agree a price.',
     )
-    expect(answerExplainer('Q3 Interiors', true)).toMatch(/we'll go through the details/)
   })
 
   it('never guesses a gender on the tradesman side', () => {

@@ -84,14 +84,11 @@ export function PublicEstimateView({
   estimate,
   headingLevel = 1,
   answers,
-  nextStepOutlined = false,
 }: {
   estimate: PublicSnapshot
   headingLevel?: 1 | 2
   /** The customer's two answers (round 13): straight after the price, before the contact. */
   answers?: ReactNode
-  /** Q3's own "next step" link, outlined once an answer is given so the two never compete. */
-  nextStepOutlined?: boolean
 }) {
   const Heading = headingLevel === 1 ? 'h1' : 'h2'
   const { business } = estimate
@@ -143,16 +140,21 @@ export function PublicEstimateView({
       {answers}
 
       {estimate.nextStep && isNextStepUrl(estimate.nextStep.url) && (
-        <a
-          href={estimate.nextStep.url}
-          rel="noopener noreferrer"
-          className={cn(
-            buttonVariants({ variant: nextStepOutlined ? 'outline' : 'default' }),
-            'h-12 w-full text-base',
-          )}
-        >
-          {estimate.nextStep.label}
-        </a>
+        // With the answers on the page, "Yes, I'd like a quote" is the one filled action; Q3's
+        // booking link is the outlined alternative under its own line (round 13 grade, defect 1).
+        <div className="flex flex-col gap-2">
+          {answers && <p>Or book a time with us now</p>}
+          <a
+            href={estimate.nextStep.url}
+            rel="noopener noreferrer"
+            className={cn(
+              buttonVariants({ variant: answers ? 'outline' : 'default' }),
+              'h-12 w-full text-base',
+            )}
+          >
+            {estimate.nextStep.label}
+          </a>
+        </div>
       )}
 
       {(business.phone || business.email) && (

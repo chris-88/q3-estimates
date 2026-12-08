@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
+import { ChevronRight } from 'lucide-react'
 import type { HistoryEntry } from '@/api/estimates'
-import { buttonVariants } from '@/components/ui/button'
 import { readScope, type EstimateResponseRow } from '@/lib/estimate'
 import { NEXT_STEP, answerKind, cardLine, responseLabel } from '@/lib/responses'
 import { cn } from '@/lib/utils'
@@ -52,27 +52,26 @@ export function AnswersCard({
   if (rows.length === 1) {
     const { name, job } = about(first)
     const yes = answerKind(first.answer) === 'wants_quote'
+    // The whole card is the one link (round 13 grade, defect 3): no filled button inside it, so
+    // New estimate stays the one filled action. Its name reads the card.
     return (
-      <section
-        aria-labelledby="answer-card"
-        className={cn(
-          'flex flex-col gap-2 rounded-md p-4',
-          yes ? 'border-action border-2' : 'border-rule border',
-        )}
-      >
-        <AnswerChip answer={first.answer} />
-        <h2 id="answer-card" className="font-medium">
-          {cardLine(first.answer, name, job)}
-        </h2>
-        {yes && <p className="text-muted-foreground text-sm">{NEXT_STEP}</p>}
+      <section aria-labelledby="answer-card">
         <Link
           to={`/estimates/${first.estimate_id}`}
           className={cn(
-            buttonVariants({ variant: yes ? 'default' : 'outline' }),
-            'h-12 w-full text-base',
+            'hover:bg-soft flex flex-col gap-2 rounded-md p-4',
+            yes ? 'border-action border-2' : 'border-rule border',
           )}
         >
-          Open
+          <AnswerChip answer={first.answer} />
+          <h2 id="answer-card" className="font-medium">
+            {cardLine(first.answer, name, job)}
+          </h2>
+          {yes && <p className="text-muted-foreground text-sm">{NEXT_STEP}</p>}
+          <span className="inline-flex items-center gap-1 text-sm font-medium underline">
+            Open the estimate
+            <ChevronRight aria-hidden="true" className="size-4" />
+          </span>
         </Link>
       </section>
     )

@@ -109,7 +109,9 @@ test('a yes with a message: the customer, then the tradesman, then the card clea
 
   await openAsCustomer(page, token)
   await expect(
-    page.getByText(/An estimate is a price range\. .*send a quote: one exact price/),
+    page.getByText(
+      'An estimate is a price range; a quote is one exact price. Asking for a quote is not a booking and does not agree a price.',
+    ),
   ).toBeVisible()
   await expect(page.getByRole('button', { name: "Yes, I'd like a quote" })).toBeVisible()
   await expectNoSidewaysScroll(page)
@@ -123,10 +125,22 @@ test('a yes with a message: the customer, then the tradesman, then the card clea
   ).toBeFocused()
   await page.getByLabel('Anything to add? (optional)').fill('<b>please</b>\nAny day after 4')
   await expect(page.getByText('29 of 500')).toBeVisible()
+  // The counter is tied to the box, not read out at every keystroke; only near the limit.
+  const messageBox = page.getByLabel('Anything to add? (optional)')
+  const counterId = await messageBox.getAttribute('aria-describedby')
+  await expect(page.locator(`[id="${counterId}"]`)).not.toHaveAttribute('aria-live', /.*/)
+  const live = page.locator('main [aria-live="polite"]')
+  await expect(live).toHaveText('')
+  await messageBox.fill('x'.repeat(455))
+  await expect(live).toHaveText('45 characters left')
+  await messageBox.fill('<b>please</b>\nAny day after 4')
+  await expect(live).toHaveText('')
   await settle(page)
   await snap(page, 'customer-confirm-yes', false)
   await page.getByRole('button', { name: "Send: yes, I'd like a quote" }).click()
   await expect(page.getByText(/^You asked for a quote on \d+ \w+ at \d\d:\d\d\.$/)).toBeVisible()
+  // Focus moves to the answer, never lost to the page.
+  await expect(page.locator('output').filter({ hasText: 'You asked for a quote on' })).toBeFocused()
   await expect(page.getByText(/Your message: “<b>please<\/b>/)).toBeVisible()
   await expect(page.locator('main b')).toHaveCount(0)
   expect(ew.respondCalls).toHaveLength(1)
@@ -152,7 +166,10 @@ test('a yes with a message: the customer, then the tradesman, then the card clea
   await settle(page)
   await snap(page, 'trader-home-card', false)
 
-  await card.getByRole('link', { name: 'Open' }).click()
+  // The whole card is one link, named by the card; no button inside it.
+  await expect(card.getByRole('link')).toHaveCount(1)
+  await expect(card.getByRole('button')).toHaveCount(0)
+  await card.getByRole('link').click()
   const box = page.getByRole('region', { name: /^Aoife asked for a quote on/ })
   await expect(box).toBeVisible()
   await expect(box).toContainText('<b>please</b>')
@@ -198,7 +215,10 @@ test('a no: quieter, no filled action, and it still says the answer', async ({ p
   expect(await top(card)).toBeGreaterThan(
     await top(page.getByRole('link', { name: 'New estimate' })),
   )
-  await card.getByRole('link', { name: 'Open' }).click()
+  // The whole card is one link, named by the card; no button inside it.
+  await expect(card.getByRole('link')).toHaveCount(1)
+  await expect(card.getByRole('button')).toHaveCount(0)
+  await card.getByRole('link').click()
   const box = page.getByRole('region', { name: /^Liam said no on/ })
   await expect(box).toBeVisible()
   // A no has no filled action.
@@ -304,6 +324,7 @@ test('a different answer given first is shown, not overwritten', async ({ page }
   await page.getByRole('button', { name: "Yes, I'd like a quote" }).click()
   await page.getByRole('button', { name: "Send: yes, I'd like a quote" }).click()
   await expect(page.getByText('This estimate was already answered.')).toBeVisible()
+  await expect(page.locator('output').filter({ hasText: "won't go ahead" })).toBeFocused()
   await expect(
     page.getByText(/^You told Pat Sample Plumbing you won't go ahead on 8 Dec/),
   ).toBeVisible()
@@ -319,7 +340,13 @@ test("Q3's own estimate: the next step stays, outlined once the customer has ans
   await openAsCustomer(page, token)
   const next = page.getByRole('link', { name: 'Get my quote' })
   await expect(next).toBeVisible()
-  await expect(page.getByText(/we'll go through the details with you/)).toBeVisible()
+  // One filled action before an answer: Yes. Get my quote is the outlined alternative.
+  await expect(page.getByText('Or book a time with us now')).toBeVisible()
+  await expect(next).not.toHaveCSS('background-color', 'rgb(0, 0, 0)')
+  await expect(page.getByRole('button', { name: "Yes, I'd like a quote" })).toHaveCSS(
+    'background-color',
+    'rgb(0, 0, 0)',
+  )
   await page.getByRole('heading', { name: 'What would you like to do?' }).scrollIntoViewIfNeeded()
   await settle(page)
   await snap(page, 'house-before-answer', false)

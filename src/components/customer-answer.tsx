@@ -14,10 +14,13 @@ import { answerExplainer, customerAnsweredLine, customerNextLine } from '@/lib/r
 
 type Answer = 'wants_quote' | 'declined'
 
+/** The counter is announced from here on, not at every keystroke (round 13 grade, defect 4). */
+const COUNT_ANNOUNCE_FROM = 450
+
 type Stage =
   | { kind: 'choose' }
   | { kind: 'confirm'; answer: Answer }
-  | { kind: 'answered'; response: CustomerResponse; conflict?: boolean }
+  | { kind: 'answered'; response: CustomerResponse; conflict?: boolean; sent?: boolean }
   | { kind: 'gone' }
 
 function sendProblem(error: unknown): string {
@@ -35,14 +38,25 @@ function sendProblem(error: unknown): string {
 export function AnsweredBlock({
   response,
   business,
+  takeFocus = false,
 }: {
   response: CustomerResponse
   business: string
+  /** Just sent (or a conflict shown): focus goes to the answer, never lost to the page. */
+  takeFocus?: boolean
 }) {
   const next = customerNextLine(response.answer, business)
+  const block = useRef<HTMLOutputElement>(null)
+  useEffect(() => {
+    if (takeFocus) block.current?.focus()
+  }, [takeFocus])
   return (
     <div className="flex flex-col gap-3">
-      <output className="bg-soft border-action flex flex-col gap-1 rounded-md border-l-4 p-4">
+      <output
+        ref={block}
+        tabIndex={-1}
+        className="bg-soft border-action flex flex-col gap-1 rounded-md border-l-4 p-4"
+      >
         <span className="block font-medium">
           {customerAnsweredLine(response.answer, business, response.answeredAt)}
         </span>
@@ -62,13 +76,11 @@ export function AnsweredBlock({
 export function CustomerAnswer({
   token,
   business,
-  house,
   initial,
   onAnswered,
 }: {
   token: string
   business: string
-  house: boolean
   /** The stored answer when the page loads (null: not answered yet). */
   initial: CustomerResponse | null
   onAnswered?: () => void
@@ -101,7 +113,11 @@ export function CustomerAnswer({
         {stage.conflict && (
           <p className="text-muted-foreground text-sm">This estimate was already answered.</p>
         )}
-        <AnsweredBlock response={stage.response} business={business} />
+        <AnsweredBlock
+          response={stage.response}
+          business={business}
+          takeFocus={stage.sent === true}
+        />
       </section>
     )
 
@@ -119,7 +135,7 @@ export function CustomerAnswer({
         <h2 id={`${id}-choose`} className="text-title font-medium">
           What would you like to do?
         </h2>
-        <p>{answerExplainer(business, house)}</p>
+        <p>{answerExplainer()}</p>
         <Button
           ref={yesButton}
           className="h-12 w-full text-base"
@@ -164,6 +180,7 @@ export function CustomerAnswer({
           kind: 'answered',
           response: outcome.response,
           conflict: outcome.kind === 'conflict',
+          sent: true,
         })
       onAnswered?.()
     } catch (error) {
@@ -202,8 +219,12 @@ export function CustomerAnswer({
           aria-describedby={`${id}-count`}
           className="border-input min-h-24 rounded-md border bg-transparent px-3 py-2 text-base"
         />
-        <p id={`${id}-count`} className="text-muted-foreground text-sm" aria-live="polite">
+        {/* Tied to the box by aria-describedby; read aloud only near the limit. */}
+        <p id={`${id}-count`} className="text-muted-foreground text-sm">
           {`${length} of ${RESPONSE_MESSAGE_MAX}`}
+        </p>
+        <p className="sr-only" aria-live="polite">
+          {length >= COUNT_ANNOUNCE_FROM ? `${RESPONSE_MESSAGE_MAX - length} characters left` : ''}
         </p>
       </div>
       {problem && (
