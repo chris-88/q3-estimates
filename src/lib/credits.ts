@@ -72,6 +72,32 @@ export function sendCost(summary: CreditSummary, estimateId: string): SendCost {
   return { kind: 'charge', priceMicros: price, availableMicros: summary.availableMicros, enough }
 }
 
+export type NewEstimateGate = { kind: 'open' } | { kind: 'top_up'; reason: string }
+
+/**
+ * Whether a trader may start another estimate (round 11a, Chris): not once the free estimates are
+ * used and the credit is under the price of one. The same test as Send for an estimate not sent
+ * yet (`sendCost`), so the two never disagree. Never a lock-out with no way to pay: no summary
+ * (loading, failed, or a shape this build cannot read) or top-ups not on (`salesEnabled` false, or
+ * not said by an older server) keeps "New estimate".
+ */
+export function newEstimateGate(
+  summary: (CreditSummary & { salesEnabled: boolean | null }) | null | undefined,
+): NewEstimateGate {
+  if (!summary || summary.salesEnabled !== true) return { kind: 'open' }
+  const cost = sendCost(summary, '')
+  if (cost.kind !== 'charge' || cost.enough) return { kind: 'open' }
+  // `freeAllowanceApplies` only says whether free ones remain (live `credit_summary`), so the
+  // wording rests on the limit: he had free estimates, they are used, and there is no credit.
+  const usedFree = summary.freeDraftLimit > 0 && summary.availableMicros <= 0
+  return {
+    kind: 'top_up',
+    reason: usedFree
+      ? `You have used your ${summary.freeDraftLimit} free estimates. Add credit to write another.`
+      : 'You do not have enough credit for another estimate. Add credit to write another.',
+  }
+}
+
 /** "€20.00: enough for 20 estimates", or the amount alone when the server gives no count. */
 export function balanceLine(summary: CreditSummary): string {
   const amount = formatMicros(summary.availableMicros)

@@ -1,4 +1,11 @@
-import { balanceLine, freeLeftLine, ledgerText, salesOpen, sendCost } from './credits'
+import {
+  balanceLine,
+  freeLeftLine,
+  ledgerText,
+  newEstimateGate,
+  salesOpen,
+  sendCost,
+} from './credits'
 import { safeBack } from '@/pages/credits-page'
 import { HELD_POLL_MS, summaryPollMs } from '@/api/credits'
 
@@ -94,5 +101,53 @@ describe('refreshing the credit summary', () => {
     expect(summaryPollMs({ reservedMicros: 0 }, false)).toBe(false)
     expect(summaryPollMs(undefined, undefined)).toBe(false)
     expect(summaryPollMs({ reservedMicros: 0 }, 2000)).toBe(2000)
+  })
+})
+
+describe('whether another estimate can be started (round 11a)', () => {
+  const state = (over: Record<string, unknown> = {}) => ({
+    ...summary([], 0),
+    // As live: false once the free ones are used.
+    freeAllowanceApplies: false,
+    freeDraftsRemaining: 0,
+    pricePerEstimateMicros: 1_000_000,
+    salesEnabled: true as boolean | null,
+    ...over,
+  })
+
+  it('stays open with free estimates left, or credit for one more', () => {
+    expect(newEstimateGate(state({ freeDraftsRemaining: 1 }))).toEqual({ kind: 'open' })
+    expect(newEstimateGate(state({ availableMicros: 1_000_000 }))).toEqual({ kind: 'open' })
+  })
+
+  it('asks for credit once the free ones are used and there is none', () => {
+    expect(newEstimateGate(state())).toEqual({
+      kind: 'top_up',
+      reason: 'You have used your 3 free estimates. Add credit to write another.',
+    })
+    // Some credit, but under the price of one estimate.
+    expect(newEstimateGate(state({ availableMicros: 500_000 }))).toEqual({
+      kind: 'top_up',
+      reason: 'You do not have enough credit for another estimate. Add credit to write another.',
+    })
+  })
+
+  it('agrees with Send for an estimate not sent yet', () => {
+    for (const s of [
+      state(),
+      state({ availableMicros: 999_999 }),
+      state({ freeDraftsRemaining: 2 }),
+    ]) {
+      const cost = sendCost(s, 'not-sent-yet')
+      const blocked = cost.kind === 'charge' && !cost.enough
+      expect(newEstimateGate(s).kind === 'top_up').toBe(blocked)
+    }
+  })
+
+  it('never shuts the door with no way to pay, or without a summary', () => {
+    expect(newEstimateGate(state({ salesEnabled: false }))).toEqual({ kind: 'open' })
+    expect(newEstimateGate(state({ salesEnabled: null }))).toEqual({ kind: 'open' })
+    expect(newEstimateGate(undefined)).toEqual({ kind: 'open' })
+    expect(newEstimateGate(null)).toEqual({ kind: 'open' })
   })
 })

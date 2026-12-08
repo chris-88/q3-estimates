@@ -1,3 +1,4 @@
+import { AddCreditAction, useNewEstimateGate } from '@/components/add-credit'
 import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
@@ -51,8 +52,21 @@ export function NewEstimatePage() {
   const [params] = useSearchParams()
   const raw = params.get('enquiry')
   const enquiryId = sender.kind === 'house' ? readEnquiryId(raw) : null
+  const gate = useNewEstimateGate(sender)
   useEffect(() => clearPendingEnquiry(), [])
   if (raw !== null && enquiryId === null) return <Navigate to="/new" replace />
+  // No free estimates and not enough credit: the same prompt as Home, in place of the notes box.
+  // Notes already saved on the phone stay where they are for when he has topped up.
+  if (gate.kind === 'top_up')
+    return (
+      <AppLayout>
+        <h1 className="text-section pt-2 font-medium">New estimate</h1>
+        <AddCreditAction reason={gate.reason} />
+        <Link to="/home" className="inline-flex min-h-12 items-center underline">
+          Back to your estimates
+        </Link>
+      </AppLayout>
+    )
   return <NewEstimate key={enquiryId ?? 'none'} enquiryId={enquiryId} />
 }
 
