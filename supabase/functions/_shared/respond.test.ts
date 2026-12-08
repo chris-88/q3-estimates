@@ -502,3 +502,43 @@ Deno.test(
     assert(!db.emailErrors.get(id)!.includes(token))
   },
 )
+
+Deno.test(
+  '13d: a dead link with an answer says so with the contact; unanswered and unknown read as before',
+  async () => {
+    const { token, tokenHash, db, deps } = await setup()
+    const garbage = (await handlePublicEstimate(req(), { token: 'not-a-token' }, deps)).body
+    const unknown = (await handlePublicEstimate(req(), { token: randomToken() }, deps)).body
+    db.links.get(tokenHash)!.revoked = true
+    const unanswered = (await handlePublicEstimate(req(), { token }, deps)).body
+    assertEquals(JSON.stringify(unanswered), JSON.stringify({ status: 'not_available' }))
+    assertEquals(JSON.stringify(unknown), JSON.stringify(unanswered))
+    assertEquals(JSON.stringify(garbage), JSON.stringify(unanswered))
+    const answered = {
+      answer: 'wants_quote',
+      answeredAt: '2026-12-08T12:00:00.000Z',
+      business: { name: 'Doyle Plumbing', phone: '01 555 0100', email: 'office@example.com' },
+    }
+    db.deadAnswers.set(tokenHash, answered)
+    assertEquals((await handlePublicEstimate(req(), { token }, deps)).body, {
+      status: 'not_available',
+      answered,
+    })
+    // The view never adds it: a dead link is not available there, as before.
+    assertEquals((await handlePublicView(req(), { token }, deps)).body, { status: 'not_available' })
+  },
+)
+
+Deno.test('13d: the view carries an earlier version answer only when there is one', async () => {
+  const { token, db, deps } = await setup()
+  const plain = (await handlePublicView(req(), { token }, deps)).body as Record<string, unknown>
+  assert(!('earlierResponse' in plain))
+  db.earlier.set(ESTIMATE, { answer: 'declined', answeredAt: '2026-12-07T09:00:00.000Z' })
+  const view = (await handlePublicView(req(), { token }, deps)).body as Record<string, unknown>
+  assertEquals(view.earlierResponse, { answer: 'declined', answeredAt: '2026-12-07T09:00:00.000Z' })
+  const landing = (await handlePublicEstimate(req(), { token }, deps)).body as Record<
+    string,
+    unknown
+  >
+  assert(!('earlierResponse' in landing), 'not on the landing')
+})

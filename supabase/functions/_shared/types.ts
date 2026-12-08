@@ -107,6 +107,13 @@ export type RespondOutcome =
   | { outcome: 'not_viewed' }
   | { outcome: 'not_available' }
 
+/** Round 13d: what a withdrawn, expired or replaced link that was answered may still show. */
+export type AnsweredDeadLink = {
+  answer: string
+  answeredAt: string
+  business: { name: string; phone: string | null; email: string | null }
+}
+
 /** What the answer email needs (claimed at most once per answer). */
 export type ResponseEmail = {
   to: string
@@ -158,6 +165,10 @@ export interface Db {
   respondToLink(tokenHash: string, answer: string, message: string | null): Promise<RespondOutcome>
   /** Round 13: the stored answer for a link, or null. */
   linkResponse(linkId: string): Promise<StoredResponse | null>
+  /** Round 13d: the latest answer on an earlier version of this link's estimate, or null. */
+  earlierResponse(linkId: string): Promise<{ answer: string; answeredAt: string } | null>
+  /** Round 13d: a dead link's answer and sender contact, or null (live, unanswered, unknown). */
+  answeredDeadLink(tokenHash: string): Promise<AnsweredDeadLink | null>
   /** Round 13: claim the answer's email (once); null when claimed, no email, or house. */
   claimResponseEmail(responseId: string): Promise<ResponseEmail | null>
   /** Round 13: why the answer's email was not sent (masked server reply). */

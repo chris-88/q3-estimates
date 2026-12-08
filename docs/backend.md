@@ -470,6 +470,35 @@ default null)` (signed in; marks one estimate's answers, or all, and returns how
 - Nothing about the answer goes into the link preview (`link`); it never reads answers.
 - The privacy draft should say the answer and message are stored and shown to the tradesman.
 
+### Answer context on the customer page (round 13d)
+
+For UX review 7, section 4 and mock 9 (migration `20261208180000`, read-only, no money effect,
+same rate limits):
+
+- **`earlierResponse`** on `public-estimate-view` (after the view, never on the landing): when
+  this live link's estimate holds an answer on an earlier version, the most recent one,
+  `{ answer, answeredAt }`. No message, no version number. Absent when there is none.
+- **`answered`** on `public-estimate`'s `not_available`: only when the token is valid but the link
+  is withdrawn, expired or replaced, and that link holds an answer:
+  `{ answer, answeredAt, business: { name, phone, email } }`, the sender's contact from the sent
+  snapshot (the house identity for a house estimate). No price, scope, message or logo. A dead
+  link with no answer, an unknown token and a malformed token still answer exactly
+  `{ "status": "not_available" }`, so guessing tokens learns nothing new. `public-estimate-view`
+  is unchanged for dead links.
+
+### For the app builder (round 13d)
+
+- Both fields are optional in `PublicViewResponseSchema` and `NotAvailableSchema`
+  (`src/lib/estimate/api.ts`); `answer` is any string (use `responseLabel`; an unknown one reads
+  "Answered"). Bundles from before parse these answers with plain objects, which drop unknown keys,
+  so they show what they show today.
+- Revised link: with `earlierResponse` and no `response`, add the line above the answers ("You
+  asked for a quote on the earlier version on 8 Dec.") and still offer both answers.
+- Dead link: with `answered`, mock 9 (the reason line cannot tell withdrawn, expired and replaced
+  apart from this field; say "This estimate is no longer available" unless the reviewer wants a
+  reason, which would need one more field), the answer line and the contact block from
+  `answered.business`. Without it, today's "not available".
+
 ## States
 
 `ESTIMATE_STATES` (`src/lib/estimate/state.ts`, mirrored by `private.next_state` in SQL):

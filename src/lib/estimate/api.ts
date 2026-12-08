@@ -284,8 +284,25 @@ export const RevokeResponseSchema = z.object({
 
 export const PublicRequestSchema = z.object({ token: TokenSchema })
 
-/** Invalid, expired and revoked tokens all look exactly like this. */
-export const NotAvailableSchema = z.object({ status: z.literal('not_available') })
+/**
+ * Invalid, expired and revoked tokens all look exactly like this. Round 13d: `public-estimate` adds
+ * `answered` only for a withdrawn, expired or replaced link that holds an answer (the answer,
+ * when, and the sender's contact); never for an unknown token or an unanswered link.
+ */
+export const NotAvailableSchema = z.object({
+  status: z.literal('not_available'),
+  answered: z
+    .object({
+      answer: z.string(),
+      answeredAt: z.string(),
+      business: z.object({
+        name: z.string(),
+        phone: z.string().nullable(),
+        email: z.string().nullable(),
+      }),
+    })
+    .optional(),
+})
 
 /** Before the customer taps "View estimate": the sender only, no scope, no price. */
 export const PublicLandingSchema = z.object({
@@ -320,6 +337,8 @@ export const PublicViewResponseSchema = z.discriminatedUnion('status', [
       .object({ answer: z.string(), message: z.string().nullable(), answeredAt: z.string() })
       .nullable()
       .optional(),
+    /** Round 13d: the latest answer on an earlier version of this estimate (no message). */
+    earlierResponse: z.object({ answer: z.string(), answeredAt: z.string() }).optional(),
   }),
   NotAvailableSchema,
 ])

@@ -69,8 +69,14 @@ export async function handlePublicEstimate(
   if (await limited(req, deps, 'public_read')) return fail('rate_limited', 429)
   const parsed = PublicRequestSchema.safeParse(body)
   if (!parsed.success) return ok(NOT_AVAILABLE)
-  const link = await deps.db.resolveLink(await sha256Hex(parsed.data.token))
-  if (!link) return ok(NOT_AVAILABLE)
+  const tokenHash = await sha256Hex(parsed.data.token)
+  const link = await deps.db.resolveLink(tokenHash)
+  if (!link) {
+    // Round 13d: a dead link that was answered says so, with the sender's contact. A dead link
+    // with no answer, and any unknown token, read exactly as before.
+    const answered = await deps.db.answeredDeadLink(tokenHash).catch(() => null)
+    return ok(answered ? { ...NOT_AVAILABLE, answered } : NOT_AVAILABLE)
+  }
   const snapshot = allowlisted(link.snapshot, null)
   if (!snapshot) return ok(NOT_AVAILABLE)
   return ok({
@@ -101,9 +107,12 @@ export async function handlePublicView(
   // The next step lives beside the immutable snapshot; its host is checked again on the way out.
   const next = link.linkId ? await deps.db.nextStepForLink(link.linkId).catch(() => null) : null
   const response = await storedResponse(link, deps)
+  // Round 13d: the latest answer on an earlier version, only when there is one.
+  const earlier = link.linkId ? await deps.db.earlierResponse(link.linkId).catch(() => null) : null
+  const extra = earlier ? { earlierResponse: earlier } : {}
   if (next && isNextStepUrl(next.url) && next.label.length <= 60)
-    return ok({ status: 'viewed', estimate: { ...estimate, nextStep: next }, response })
-  return ok({ status: 'viewed', estimate, response })
+    return ok({ status: 'viewed', estimate: { ...estimate, nextStep: next }, response, ...extra })
+  return ok({ status: 'viewed', estimate, response, ...extra })
 }
 
 /**
