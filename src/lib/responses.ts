@@ -40,10 +40,12 @@ export function answeredAt(iso: string): string {
 // The customer's page
 // ------------------------------------------------------------------------------------------
 
-/** The paragraph above the two answers: estimate first, then a quote. */
-export function answerExplainer(business: string, house: boolean): string {
-  const who = house ? "we'll" : `${business} will`
-  return `An estimate is a price range. If you'd like to go further, ${who} go through the details with you and send a quote: one exact price for the work. Asking for a quote is not a booking and does not agree a price.`
+/**
+ * The two sentences above the answers (round 13 grade, defect 5): an estimate is a range, a
+ * quote one exact price, and asking for one is not a booking and agrees no price.
+ */
+export function answerExplainer(): string {
+  return 'An estimate is a price range; a quote is one exact price. Asking for a quote is not a booking and does not agree a price.'
 }
 
 /** "You asked for a quote on 8 Dec at 14:20." and the like. */

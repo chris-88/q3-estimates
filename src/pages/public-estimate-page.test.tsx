@@ -151,6 +151,10 @@ describe('the customer answers (round 13)', () => {
     expect(screen.getByText('21 of 500')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: "Send: yes, I'd like a quote" }))
     expect(await screen.findByText('You asked for a quote on 8 Dec at 14:20.')).toBeInTheDocument()
+    // Focus moves to the answer once sent, never left on the page.
+    expect(
+      screen.getByText('You asked for a quote on 8 Dec at 14:20.').closest('output'),
+    ).toHaveFocus()
     expect(calls.filter((c) => c.path.endsWith('-respond'))).toHaveLength(1)
     expect(calls.find((c) => c.path.endsWith('-respond'))?.body).toEqual({
       token: TOKEN,

@@ -87,8 +87,6 @@ function PublicEstimate({ token }: { token: string }) {
   useNoIndex()
   const valid = TokenSchema.safeParse(token).success
   const [tapped, setTapped] = useState(false)
-  // Answered on this visit (the stored answer counts too, from the view's `response`).
-  const [answeredNow, setAnswered] = useState(false)
 
   const landing = useQuery({
     queryKey: ['public-estimate', token],
@@ -101,8 +99,6 @@ function PublicEstimate({ token }: { token: string }) {
     mutationFn: () =>
       callPublicFunction('public-estimate-view', { token }, PublicViewResponseSchema),
   })
-  const answered =
-    answeredNow || (view.data?.status === 'viewed' && (view.data.response ?? null) !== null)
 
   if (!valid) {
     return (
@@ -118,14 +114,11 @@ function PublicEstimate({ token }: { token: string }) {
       <Shell>
         <PublicEstimateView
           estimate={estimate}
-          nextStepOutlined={answered}
           answers={
             <CustomerAnswer
               token={token}
               business={estimate.business.name}
-              house={estimate.house === true}
               initial={view.data.response ?? null}
-              onAnswered={() => setAnswered(true)}
             />
           }
         />
