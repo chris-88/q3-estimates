@@ -328,3 +328,116 @@ describe('an earlier answer, and a dead link that was answered (round 13e)', () 
     expect(screen.queryByText(/has your answer/)).not.toBeInTheDocument()
   })
 })
+
+describe('three options (round 15)', () => {
+  const options = [
+    {
+      key: 'basic',
+      name: 'Standard',
+      summary: 'A sound job',
+      points: ['Good fittings'],
+      priceCents: 950000,
+    },
+    {
+      key: 'middle',
+      name: 'Upgraded',
+      summary: 'Better fittings',
+      points: ['<b>more</b>'],
+      priceCents: 1000000,
+    },
+    { key: 'top', name: 'Premium', summary: 'Our best', points: ['Best'], priceCents: 1045000 },
+  ]
+  const landing = {
+    json: {
+      status: 'available',
+      business: { name: 'Murphy Plastering', logoUrl: null, initials: 'MP' },
+    },
+  }
+
+  it('offers three equal choices, cheapest first; the confirm names the price and the deposit', async () => {
+    const calls = stubFetch(({ path }) => {
+      if (path.endsWith('/functions/v1/public-estimate')) return landing
+      if (path.endsWith('/functions/v1/public-estimate-view'))
+        return {
+          json: {
+            status: 'viewed',
+            estimate: { ...snapshot, range: { lowerCents: 950000, upperCents: 1045000 } },
+            presentation: 'options',
+            options: [options[2], options[0], options[1]],
+            newer: { field: true },
+          },
+        }
+      if (path.endsWith('/functions/v1/public-estimate-choose'))
+        return { status: 429, json: { error: 'rate_limited' } }
+    })
+    const user = userEvent.setup()
+    renderAt(`/e/${TOKEN}`)
+    await user.click(await screen.findByRole('button', { name: 'View estimate' }))
+    expect(await screen.findByRole('heading', { name: 'Choose an option' })).toBeInTheDocument()
+    expect(screen.queryByText('€9,500 – €10,450')).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/Choosing one gets you a quote at that price\. Prices include VAT\./),
+    ).toBeInTheDocument()
+    const buttons = screen.getAllByRole('button', { name: /^Choose / })
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      'Choose Standard',
+      'Choose Upgraded',
+      'Choose Premium',
+    ])
+    expect(screen.queryByText(/popular|recommended/i)).not.toBeInTheDocument()
+    // Free text is text: the markup shows as typed.
+    expect(screen.getByText('<b>more</b>')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Choose Upgraded' }))
+    const heading = screen.getByRole('heading', { name: 'Choose Upgraded for €10,000?' })
+    expect(heading).toHaveFocus()
+    expect(
+      screen.getByText('A 10% deposit of €1,000 is required to get a start date.'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('The work is agreed between you and Murphy Plastering.'),
+    ).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Anything to add? (optional)'), 'Mornings')
+    await user.click(screen.getByRole('button', { name: 'Send: I choose Upgraded' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Too many tries/)
+    expect(screen.getByLabelText('Anything to add? (optional)')).toHaveValue('Mornings')
+    const sent = calls.filter((c) => c.path.endsWith('-choose'))
+    expect(sent).toHaveLength(1)
+    expect(sent[0]?.body).toEqual({ token: TOKEN, choice: 'middle', message: 'Mornings' })
+
+    await user.click(screen.getByRole('button', { name: 'Go back' }))
+    expect(screen.getByRole('button', { name: 'Choose Upgraded' })).toHaveFocus()
+  })
+
+  it('an unknown presentation reads as the range the snapshot carries', async () => {
+    stubFetch(({ path }) => {
+      if (path.endsWith('/functions/v1/public-estimate')) return landing
+      if (path.endsWith('/functions/v1/public-estimate-view'))
+        return { json: { status: 'viewed', estimate: snapshot, presentation: 'tiers', options } }
+    })
+    const user = userEvent.setup()
+    renderAt(`/e/${TOKEN}`)
+    await user.click(await screen.findByRole('button', { name: 'View estimate' }))
+    expect(await screen.findByText('€3,341.25 – €4,083.75')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Choose an option' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: "Yes, I'd like a quote" })).toBeInTheDocument()
+  })
+
+  it('an old range page whose yes meets an options estimate says so gently', async () => {
+    stubFetch(({ path }) => {
+      if (path.endsWith('/functions/v1/public-estimate')) return landing
+      if (path.endsWith('/functions/v1/public-estimate-view'))
+        return { json: { status: 'viewed', estimate: snapshot } }
+      if (path.endsWith('/functions/v1/public-estimate-respond'))
+        return { status: 409, json: { error: 'options_estimate' } }
+    })
+    const user = userEvent.setup()
+    renderAt(`/e/${TOKEN}`)
+    await user.click(await screen.findByRole('button', { name: 'View estimate' }))
+    await user.click(await screen.findByRole('button', { name: "Yes, I'd like a quote" }))
+    await user.click(screen.getByRole('button', { name: "Send: yes, I'd like a quote" }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This estimate now offers options to choose from. Reload the page to see them.',
+    )
+  })
+})

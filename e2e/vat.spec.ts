@@ -106,17 +106,18 @@ test('detailed, VAT included: Before VAT, VAT at 13.5%, Total, and it sends at t
   await expect(r).toContainText('Before VAT€3,712.50')
   await expect(r).toContainText('VAT at 13.5%€501.19')
   await expect(r).toContainText('Total€4,213.69')
-  await expect(r).toContainText('€3,800 – €4,650')
+  await expect(r).toContainText('Premium · +10%, €450 more€4,650')
   await r.scrollIntoViewIfNeeded()
   await settle(page)
   await snap(page, 'review-included', false)
 
   // The rate can be changed on this estimate: 23% here.
-  await page.getByRole('button', { name: 'Change the price range and VAT' }).click()
+  await page.getByRole('button', { name: 'Change the VAT line' }).click()
   const rate = page.getByLabel('VAT rate (%)')
   await expect(rate).toHaveValue('13.5')
   await expect(page.getByText(/Check the rate for your work with your accountant/)).toBeVisible()
-  await expect(page.getByText(/A job that works out at €4,000 before VAT reads/)).toBeVisible()
+  // No range example on a tradesman's estimate (three options, round 15).
+  await expect(page.getByText(/A job that works out at €4,000 before VAT reads/)).toHaveCount(0)
   await rate.fill('23')
   await expect(r).toContainText('VAT at 23%€853.88')
   await expect(r).toContainText('Total€4,566.38')
@@ -126,10 +127,12 @@ test('detailed, VAT included: Before VAT, VAT at 13.5%, Total, and it sends at t
   await settle(page)
   await snap(page, 'review-included-rate', false)
 
-  // Send: the range the screen showed, accepted first time.
-  const shown = (await r.innerText()).match(/€[\d,]+ – €[\d,]+/)?.[0] ?? ''
+  // Send: the three prices the screen showed, accepted first time.
+  await expect(r).toContainText('Standard · your price€4,550')
   await page.getByRole('button', { name: 'Check and send' }).click()
-  await expect(page.getByRole('heading', { name: `Send ${shown}, VAT included?` })).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'Send €4,550 · €4,800 · €5,000, VAT included?' }),
+  ).toBeVisible()
   await page.getByRole('button', { name: 'Yes, create the link' }).click()
   await expect(page.getByRole('heading', { name: 'Your link is ready' })).toBeVisible()
   expect(ew.publishCalls).toHaveLength(1)
@@ -141,7 +144,7 @@ test('single price, VAT included: nothing is added, and the field says so', asyn
   await page.goto(`/#/estimates/${ID}/edit`)
   await expect(page.getByLabel('Your price, including VAT (€)')).toHaveValue('4000')
   const r = result(page)
-  await expect(r).toContainText('€3,600 – €4,400')
+  await expect(r).toContainText('Standard · your price€4,000')
   await expect(r).not.toContainText('Before VAT')
   await page.getByLabel('Your price, including VAT (€)').scrollIntoViewIfNeeded()
   await settle(page)

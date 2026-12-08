@@ -8,6 +8,7 @@ import {
   SuggestedFiguresSchema,
   emptyScope,
   type Channel,
+  type OptionWords,
   type ProcessRequest,
 } from '@/lib/estimate'
 import type { BusinessRow } from '@/lib/business'
@@ -291,6 +292,9 @@ export function usePublish() {
       confirmedLowerCents: number
       confirmedUpperCents: number
       channel: Channel
+      /** Round 15: three options (a tradesman's estimate); absent: the range, as before. */
+      presentation?: 'options'
+      options?: { trade: string; words: OptionWords[] }
     }) => callTraderFunction('publish', request, PublishResponseSchema),
     onSuccess: (_data, request) => {
       void queryClient.invalidateQueries({ queryKey: estimateKey(request.estimateId) })

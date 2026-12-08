@@ -10,6 +10,7 @@ import {
 import { QUOTE_NEXT_STEP, quoteCardLine } from '@/lib/quotes'
 import { NEXT_STEP, answerKind, cardLine, responseLabel } from '@/lib/responses'
 import { cn } from '@/lib/utils'
+import { choiceCardLine, choiceChipLabel, choiceNextLine, summaryChoice } from '@/lib/options'
 
 /*
  * Home's card for answers he has not opened yet (round 13; UX review 7, mock 6; quotes from round
@@ -18,7 +19,7 @@ import { cn } from '@/lib/utils'
  * he opens that job (`mark_responses_seen`, `mark_quote_responses_seen`).
  */
 
-export function AnswerChip({ answer }: { answer: unknown }) {
+export function AnswerChip({ answer, label }: { answer: unknown; label?: string }) {
   const yes = answerKind(answer) === 'wants_quote'
   return (
     <span
@@ -27,7 +28,7 @@ export function AnswerChip({ answer }: { answer: unknown }) {
         yes ? 'bg-panel text-on-panel border-panel' : 'border-edge text-muted-foreground',
       )}
     >
-      {responseLabel(answer)}
+      {label ?? responseLabel(answer)}
     </span>
   )
 }
@@ -40,10 +41,12 @@ export type CardItem = {
   answer: string
   answeredAt: string
   priceCents: number | null
+  /** Round 15, a choice: the quote that went out by itself. */
+  choice?: { optionName: string | null; quoteNumber: string | null; depositCents: number | null }
 }
 
 const rank = (item: CardItem) =>
-  item.kind === 'quote' && item.answer === 'accepted'
+  (item.kind === 'quote' && item.answer === 'accepted') || item.choice
     ? 0
     : item.kind === 'estimate' && answerKind(item.answer) === 'wants_quote'
       ? 1
@@ -54,19 +57,36 @@ export function cardItems(
   responses: readonly EstimateResponseRow[],
   quotes: readonly QuoteSummaryRow[],
 ): CardItem[] {
-  // A job with a quote has moved on: its estimate answer is superseded by the quote's.
+  // A job with a quote has moved on: its estimate answer is superseded by the quote's. A choice
+  // (round 15) is the exception: its quote went out by itself, already accepted and seen, so the
+  // choice is the one card, with that quote's price and deposit.
   const quoted = new Set(quotes.map((q) => q.estimate_id))
   const items: CardItem[] = [
     ...responses
-      .filter((r) => r.seen_at === null && !quoted.has(r.estimate_id))
-      .map((r) => ({
-        key: `e-${r.id}`,
-        estimateId: r.estimate_id,
-        kind: 'estimate' as const,
-        answer: r.answer,
-        answeredAt: r.answered_at,
-        priceCents: null,
-      })),
+      .filter((r) => r.seen_at === null && (r.answer === 'chose' || !quoted.has(r.estimate_id)))
+      .map((r) => {
+        const auto = quotes.find(
+          (q) => q.estimate_id === r.estimate_id && summaryChoice(q).automatic,
+        )
+        const choice = auto ? summaryChoice(auto) : null
+        return {
+          key: `e-${r.id}`,
+          estimateId: r.estimate_id,
+          kind: 'estimate' as const,
+          answer: r.answer,
+          answeredAt: r.answered_at,
+          priceCents: auto ? auto.price_cents : null,
+          ...(r.answer === 'chose'
+            ? {
+                choice: {
+                  optionName: choice?.optionName ?? null,
+                  quoteNumber: auto?.quote_number ?? null,
+                  depositCents: choice?.depositCents ?? null,
+                },
+              }
+            : {}),
+        }
+      }),
     ...quotes
       .filter((q) => q.answer !== null && q.answered_at !== null && q.seen_at === null)
       .map((q) => ({
@@ -87,6 +107,12 @@ export function answersCardAbove(items: readonly CardItem[]): boolean {
 }
 
 function Chip({ item }: { item: CardItem }) {
+  if (item.choice)
+    return (
+      <span className="bg-panel text-on-panel border-panel inline-flex shrink-0 items-center self-start rounded-full border px-2.5 py-0.5 text-sm font-medium">
+        {choiceChipLabel(item.choice.optionName)}
+      </span>
+    )
   if (item.kind === 'estimate') return <AnswerChip answer={item.answer} />
   const accepted = item.answer === 'accepted'
   return (
@@ -119,18 +145,21 @@ export function AnswersCard({
   }
   const line = (item: CardItem) => {
     const { name, job } = about(item)
+    if (item.choice) return choiceCardLine(name, item.choice.optionName, job, item.priceCents)
     return item.kind === 'quote'
       ? quoteCardLine(item.answer, name, job, item.priceCents)
       : cardLine(item.answer, name, job)
   }
   const nextStep = (item: CardItem) =>
-    item.kind === 'quote'
-      ? item.answer === 'accepted'
-        ? QUOTE_NEXT_STEP
-        : null
-      : answerKind(item.answer) === 'wants_quote'
-        ? NEXT_STEP
-        : null
+    item.choice
+      ? `${item.choice.quoteNumber ? `Quote ${item.choice.quoteNumber} has been sent. ` : ''}${choiceNextLine(item.choice.depositCents)}`
+      : item.kind === 'quote'
+        ? item.answer === 'accepted'
+          ? QUOTE_NEXT_STEP
+          : null
+        : answerKind(item.answer) === 'wants_quote'
+          ? NEXT_STEP
+          : null
   const first = items[0]
   if (!first) return null
 

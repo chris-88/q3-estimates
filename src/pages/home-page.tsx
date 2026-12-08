@@ -7,6 +7,8 @@ import { useEstimateResponses } from '@/api/responses'
 import { answeredDay, currentAnswer, unseen } from '@/lib/responses'
 import { jobChip } from '@/lib/quotes'
 import { useQuoteSummaries } from '@/api/quotes'
+import { chosenName, useEstimateOptions } from '@/api/options'
+import { choiceChipLabel, summaryChoice } from '@/lib/options'
 import { formatEuroWhole } from '@/lib/pricing'
 import { InstallHint, installHintDue } from '@/components/install-hint'
 import { AppLayout } from '@/components/layout'
@@ -63,6 +65,7 @@ function History() {
   const history = useEstimateHistory(user.id)
   const responses = useEstimateResponses()
   const quotes = useQuoteSummaries(sender.kind === 'business')
+  const storedOptions = useEstimateOptions(sender.kind === 'business')
   let body
   if (history.isPending) body = <LoadingBlock label="Loading your estimates" />
   else if (history.isError)
@@ -88,10 +91,21 @@ function History() {
           // link's state.
           const quote = (quotes.data ?? []).find((q) => q.estimate_id === entry.estimate.id)
           const quoteShows = quote !== undefined && quote.state !== 'withdrawn'
+          // Round 15: a choice reads "Chose Upgraded", from the option's stored name.
+          const chose = response?.answer === 'chose'
+          const choiceName = chose
+            ? chosenName(
+                storedOptions.data ?? [],
+                response.version_id,
+                (response as Record<string, unknown>).option_key,
+              )
+            : null
+          const auto = quote ? summaryChoice(quote) : null
           const chip = jobChip(
             quote?.state ?? null,
-            line.answer ? line.status : null,
-            line.answer === 'wants_quote',
+            line.answer ? (chose ? choiceChipLabel(choiceName) : line.status) : null,
+            line.answer === 'wants_quote' || (chose && choiceName !== null),
+            auto?.automatic ? choiceChipLabel(auto.optionName) : null,
           )
           return (
             <li key={entry.estimate.id}>

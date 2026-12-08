@@ -162,6 +162,11 @@ export function TermsPage() {
         accepts it, that is an agreement between your customer and you; [seller&apos;s legal name]
         is not a party to it.
       </p>
+      <p>
+        When your customer chooses one of the options on your estimate, a quote at that price is
+        sent to them and states a deposit. The deposit and its terms are set by you and paid to you,
+        not through Q3 Estimates.
+      </p>
 
       <h2>Your account</h2>
       <p>

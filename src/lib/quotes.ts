@@ -115,7 +115,11 @@ export function jobChip(
   quoteState: string | null,
   estimateAnswerLabel: string | null,
   estimateAnswerFilled: boolean,
+  /** Round 15: the quote went out by itself on the customer's choice ("Chose Upgraded"). */
+  choiceLabel: string | null = null,
 ): JobChip | null {
+  if (quoteState !== null && quoteState !== 'withdrawn' && choiceLabel)
+    return { label: choiceLabel, tone: 'filled' }
   if (quoteState !== null && quoteState !== 'withdrawn')
     return {
       label: quoteStateLabel(quoteState),

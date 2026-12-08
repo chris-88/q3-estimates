@@ -84,11 +84,14 @@ export function PublicEstimateView({
   estimate,
   headingLevel = 1,
   answers,
+  priceSlot,
 }: {
   estimate: PublicSnapshot
   headingLevel?: 1 | 2
   /** The customer's two answers (round 13): straight after the price, before the contact. */
   answers?: ReactNode
+  /** In place of the range box (round 15): the three options, or the tradesman's options row. */
+  priceSlot?: ReactNode
 }) {
   const Heading = headingLevel === 1 ? 'h1' : 'h2'
   const { business } = estimate
@@ -128,14 +131,18 @@ export function PublicEstimateView({
         </Section>
       )}
 
-      <section className="bg-soft flex flex-col gap-1 rounded-md p-4" aria-label="Price">
-        <p className="text-muted-foreground text-sm">Estimated price</p>
-        <p className="text-section font-medium">
-          {formatEuroRange(estimate.range.lowerCents, estimate.range.upperCents)}
-        </p>
-        <p className="font-medium">{estimate.taxLabel}</p>
-        <p className="text-muted-foreground mt-2 text-sm">{estimate.notice}</p>
-      </section>
+      {priceSlot !== undefined ? (
+        priceSlot
+      ) : (
+        <section className="bg-soft flex flex-col gap-1 rounded-md p-4" aria-label="Price">
+          <p className="text-muted-foreground text-sm">Estimated price</p>
+          <p className="text-section font-medium">
+            {formatEuroRange(estimate.range.lowerCents, estimate.range.upperCents)}
+          </p>
+          <p className="font-medium">{estimate.taxLabel}</p>
+          <p className="text-muted-foreground mt-2 text-sm">{estimate.notice}</p>
+        </section>
+      )}
 
       {answers}
 

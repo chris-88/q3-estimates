@@ -36,6 +36,9 @@ function sendProblem(error: unknown): string {
       return 'Could not send your answer. Check your connection and try again.'
     if (error.code === 'bad_request' && error.body.reason === 'message_too_long')
       return `Your message is too long: keep it to ${RESPONSE_MESSAGE_MAX} characters.`
+    // Round 15: the estimate now offers options (a page opened before it was sent again).
+    if (error.code === 'options_estimate')
+      return 'This estimate now offers options to choose from. Reload the page to see them.'
   }
   return 'Could not send your answer. Try again in a minute.'
 }

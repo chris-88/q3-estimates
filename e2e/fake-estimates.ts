@@ -1,6 +1,11 @@
 import type { Page, Route } from '@playwright/test'
 import {
+  PublicChooseRequestSchema,
+  PublishWithOptionsRequestSchema,
   RESPONSE_MESSAGE_MAX,
+  buildEstimateOptions,
+  defaultOptionWords,
+  optionCopyTrade,
   buildPublicSnapshot,
   asHouseEstimate,
   canPublish,
@@ -75,6 +80,14 @@ export type EstimatesWorld = {
   processCalls: Record<string, unknown>[]
   publishCalls: Record<string, unknown>[]
   sharedCalls: number
+  /** Round 15: estimate_version_options (one row per options version, immutable). */
+  versionOptions: { version_id: string; estimate_id: string; options: Record<string, unknown> }[]
+  /** Each public-estimate-choose request, as sent. */
+  chooseCalls: Record<string, unknown>[]
+  /** public-estimate-choose answers 429 / goes offline. */
+  chooseFails: 'rate_limited' | 'offline' | null
+  /** Extra fields a newer server might add to the view's options and its body. */
+  viewExtra: Record<string, unknown> | null
 }
 
 export function newEstimatesWorld(): EstimatesWorld {
@@ -120,6 +133,10 @@ export function newEstimatesWorld(): EstimatesWorld {
     processCalls: [],
     publishCalls: [],
     sharedCalls: 0,
+    versionOptions: [],
+    chooseCalls: [],
+    chooseFails: null,
+    viewExtra: null,
   }
 }
 
@@ -172,10 +189,12 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
     }
   }
   // As publish: a house member's estimate is priced "VAT included" at the default rate.
-  const check = (e: FakeEstimate) => {
+  const check = (e: FakeEstimate, withOptions = false) => {
+    const pricing = pricingOf(e)
     const estimate = {
       scope: readScope(e.draft),
-      pricing: pricingOf(e),
+      // With options the ± range is not shown, so an estimate without one still prices.
+      pricing: withOptions ? { ...pricing, rangePct: pricing.rangePct ?? 0 } : pricing,
       delivery: {
         channel: (e.channel as string) ?? null,
         customerEmail: (e.customer_email as string) ?? null,
@@ -347,6 +366,14 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
     )
   })
   // estimate_responses: the owner reads; nobody writes but the function (round 13).
+  await page.route('**/rest/v1/estimate_version_options**', (route) => {
+    if (route.request().method() !== 'GET') return json(route, 403, { code: '42501' })
+    return json(
+      route,
+      200,
+      filterRows(ew.versionOptions, new URL(route.request().url()).searchParams),
+    )
+  })
   await page.route('**/rest/v1/estimate_responses**', (route) => {
     if (route.request().method() !== 'GET') return json(route, 403, { code: '42501' })
     const url = new URL(route.request().url())
@@ -408,6 +435,10 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       message: response?.message ?? null,
       answered_at: response?.answered_at ?? null,
       seen_at: response?.seen_at ?? null,
+      origin: q.origin ?? 'trader',
+      option_key: (q.option as { key?: string } | undefined)?.key ?? null,
+      option_name: (q.option as { name?: string } | undefined)?.name ?? null,
+      deposit_cents: q.deposit_cents ?? null,
       ...(q.extra as object | undefined),
     }
   }
@@ -518,9 +549,14 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
 
     if (name === 'publish') {
       ew.publishCalls.push(body)
+      if (!PublishWithOptionsRequestSchema.safeParse(body).success)
+        return json(route, 400, { error: 'bad_request' })
+      const withOptions = body.presentation === 'options'
       const e = ew.estimates.find((x) => x.id === body.estimateId)
       if (!e) return json(route, 404, { error: 'not_found' })
-      const result = check(e)
+      // Round 15: options are for tradesmen's own estimates; without a range they still price.
+      if (ew.house && withOptions) return json(route, 403, { error: 'not_for_house' })
+      const result = check(e, withOptions)
       if (!result.ok) return json(route, 422, { error: 'not_publishable', missing: result.missing })
       const c = ew.credits
       const charge = c.charges.get(e.id)
@@ -536,15 +572,25 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
           })
         } else next = 'held'
       }
-      if (
-        result.quote.lowerCents !== body.confirmedLowerCents ||
-        result.quote.upperCents !== body.confirmedUpperCents
-      ) {
-        return json(route, 409, {
-          error: 'price_changed',
-          lowerCents: result.quote.lowerCents,
-          upperCents: result.quote.upperCents,
-        })
+      const sentOptions = withOptions
+        ? (() => {
+            const req = body.options as { trade?: string; words?: unknown } | undefined
+            const trade = optionCopyTrade(
+              req?.trade ?? (ew.profile?.trades as string[] | null)?.[0] ?? null,
+            )
+            const parsed = PublishWithOptionsRequestSchema.parse(body)
+            return buildEstimateOptions(
+              result.quote.centralCents,
+              parsed.options?.words ?? defaultOptionWords(trade),
+              trade,
+            )
+          })()
+        : null
+      // The figures confirmed: the range, or with options the rounded basic and top prices.
+      const lower = sentOptions ? sentOptions.items[0]!.priceCents : result.quote.lowerCents
+      const upper = sentOptions ? sentOptions.items[2]!.priceCents : result.quote.upperCents
+      if (lower !== body.confirmedLowerCents || upper !== body.confirmedUpperCents) {
+        return json(route, 409, { error: 'price_changed', lowerCents: lower, upperCents: upper })
       }
       if (next !== charge && next !== undefined) {
         if (next === 'free') c.freeRemaining -= 1
@@ -561,19 +607,26 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         id: crypto.randomUUID(),
         estimate_id: e.id,
         version_number: versionNumber,
-        lower_cents: result.quote.lowerCents,
-        upper_cents: result.quote.upperCents,
+        lower_cents: lower,
+        upper_cents: upper,
         created_at: new Date().toISOString(),
         snapshot: buildPublicSnapshot({
           scope: readScope(e.draft),
           business: businessIdentity(),
-          range: result.quote,
+          // With options, older pages read the basic to the top as a range.
+          range: { lowerCents: lower, upperCents: upper },
           taxLabel: result.taxLabel,
           publishedAt: new Date(),
           house: ew.house !== null,
         }),
       }
       ew.versions.push(version)
+      if (sentOptions)
+        ew.versionOptions.push({
+          version_id: version.id,
+          estimate_id: e.id,
+          options: sentOptions as unknown as Record<string, unknown>,
+        })
       const t = token()
       const expiresAt = new Date(Date.now() + 30 * 86_400_000).toISOString()
       ew.links.push({
@@ -626,6 +679,7 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
             answer: row.answer,
             message: row.message,
             answeredAt: row.answered_at,
+            ...(row.option_key ? { optionKey: row.option_key } : {}),
             // A newer release may add fields; the page must not mind.
             ...(row.extra as object | undefined),
           }
@@ -884,6 +938,9 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       const answer = body.answer
       if (answer !== 'wants_quote' && answer !== 'declined')
         return json(route, 400, { error: 'bad_request' })
+      // Round 15: an options estimate is answered by choosing; a no still works.
+      if (answer === 'wants_quote' && ew.versionOptions.some((o) => o.version_id === l.version_id))
+        return json(route, 409, { error: 'options_estimate' })
       const message = cleanResponseMessage(body.message)
       if (message !== null && [...message].length > RESPONSE_MESSAGE_MAX)
         return json(route, 400, { error: 'bad_request', reason: 'message_too_long' })
@@ -925,15 +982,253 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
               url: `https://book.q3interiors.ie/#/quote/${String(e.enquiry_ref)}`,
             }
           : undefined
+      const offered = ew.versionOptions.find((o) => o.version_id === l.version_id)
+      const items = (offered?.options.items ?? []) as Record<string, unknown>[]
       return json(route, 200, {
         status: 'viewed',
         estimate: { ...(version?.snapshot as object), ...(nextStep ? { nextStep } : {}) },
         response: stored(body.token),
         ...earlier(body.token),
         ...quoteNotice(body.token),
+        ...(offered
+          ? {
+              presentation: 'options',
+              // No exact figures to the customer.
+              options: items.map((i) => ({
+                key: i.key,
+                name: i.name,
+                summary: i.summary,
+                points: i.points,
+                priceCents: i.priceCents,
+                ...(ew.viewExtra ? { newer: 'field' } : {}),
+              })),
+            }
+          : {}),
+        ...(ew.viewExtra ?? {}),
       })
+    }
+
+    // Round 15: the customer chooses an option (or says no); a choice sends the quote itself.
+    if (name === 'public-estimate-choose') {
+      ew.chooseCalls.push(body)
+      if (ew.chooseFails === 'rate_limited') return json(route, 429, { error: 'rate_limited' })
+      if (ew.chooseFails === 'offline') return route.abort('internetdisconnected')
+      const parsed = PublicChooseRequestSchema.safeParse(body)
+      if (!parsed.success) {
+        const tooLong = parsed.error.issues.some((i) => i.message === 'too_long')
+        return json(route, 400, {
+          error: 'bad_request',
+          ...(tooLong ? { reason: 'message_too_long' } : {}),
+        })
+      }
+      const { choice, message } = parsed.data
+      const l = link(body.token)
+      const e = l && ew.estimates.find((x) => x.id === l.estimate_id)
+      if (!l || !e || e.current_version_id !== l.version_id)
+        return json(route, 200, { status: 'not_available' })
+      if (!l.first_viewed_at) return json(route, 409, { error: 'not_viewed' })
+      const offered = ew.versionOptions.find((o) => o.version_id === l.version_id)
+      if (!offered && choice !== 'declined') return json(route, 409, { error: 'not_options' })
+      const quoteOut = (q: Record<string, unknown>) => ({
+        quoteNumber: `Q-${String(q.quote_number).padStart(4, '0')}`,
+        priceCents: q.price_cents,
+        taxLabel: q.tax_label,
+        validUntil: q.valid_until,
+        option: q.option,
+        deposit: { pct: 10, cents: q.deposit_cents },
+      })
+      const answerOf = (row: Record<string, unknown>) => ({
+        answer: row.answer,
+        optionKey: row.option_key ?? null,
+        message: row.message,
+        answeredAt: row.answered_at,
+      })
+      const existing = ew.responses.find((x) => x.token === body.token)
+      if (existing) {
+        const same =
+          choice === 'declined'
+            ? existing.answer === 'declined'
+            : existing.answer === 'chose' && existing.option_key === choice
+        const q = ew.quotes.find((x) => x.id === existing.quote_version_id)
+        const extra = q ? { quote: quoteOut(q) } : {}
+        if (!same)
+          return json(route, 409, { error: 'conflict', response: answerOf(existing), ...extra })
+        return json(route, 200, {
+          status: existing.answer === 'chose' ? 'chose' : 'answered',
+          response: answerOf(existing),
+          ...extra,
+        })
+      }
+      if (liveQuoteLink(e.id)) return json(route, 409, { error: 'quote_sent' })
+      const answeredAt = new Date().toISOString()
+      if (choice === 'declined') {
+        const row = {
+          token: String(body.token),
+          id: crypto.randomUUID(),
+          estimate_id: e.id,
+          version_id: l.version_id,
+          answer: 'declined',
+          option_key: null,
+          message,
+          answered_at: answeredAt,
+          seen_at: null,
+        }
+        ew.responses.push(row)
+        return json(route, 200, { status: 'answered', response: answerOf(row) })
+      }
+      const item = (offered!.options.items as Record<string, unknown>[]).find(
+        (i) => i.key === choice,
+      )
+      if (!item) return json(route, 200, { status: 'not_available' })
+      const version = ew.versions.find((v) => v.id === l.version_id)
+      const snap = (version?.snapshot ?? {}) as Record<string, unknown>
+      const until = (() => {
+        const d = new Date(`${today()}T12:00:00Z`)
+        d.setUTCDate(d.getUTCDate() + 30)
+        return d.toISOString().slice(0, 10)
+      })()
+      const priceCents = Number(item.priceCents)
+      // 10% of the rounded price, half-up, to the cent (as the SQL does).
+      const depositCents = Math.floor((priceCents * 10 + 50) / 100)
+      const number = ew.quotes.reduce((n, q) => Math.max(n, Number(q.quote_number)), 0) + 1
+      const b = snap.business as Record<string, unknown>
+      const qid = crypto.randomUUID()
+      const quote = {
+        id: qid,
+        estimate_id: e.id,
+        estimate_version_id: l.version_id,
+        quote_number: number,
+        version_number: 1,
+        price_cents: priceCents,
+        tax_label: snap.taxLabel,
+        valid_until: until,
+        note: null,
+        created_at: answeredAt,
+        origin: 'customer_choice',
+        option: { key: item.key, name: item.name, summary: item.summary, points: item.points },
+        deposit_cents: depositCents,
+        snapshot: {
+          schemaVersion: 1,
+          business: { ...b, logoUrl: null },
+          jobTitle: snap.jobTitle,
+          priceCents,
+          taxLabel: snap.taxLabel,
+          inclusions: snap.inclusions,
+          exclusions: snap.exclusions,
+          exclusionsNoneSpecified: snap.exclusionsNoneSpecified,
+          note: null,
+          validUntil: until,
+          quotedOn: today(),
+          estimateDate: snap.estimateDate,
+        },
+      }
+      ew.quotes.push(quote)
+      // A token nobody is given: the page reads the quote through the estimate's own token.
+      const qt = token()
+      ew.quoteLinks.push({
+        token: qt,
+        id: crypto.randomUUID(),
+        quote_version_id: qid,
+        estimate_id: e.id,
+        revoked_at: null,
+        first_viewed_at: null,
+      })
+      // Already accepted, and stored seen: one Home card per choice (the estimate answer's).
+      ew.quoteResponses.push({
+        token: qt,
+        id: crypto.randomUUID(),
+        estimate_id: e.id,
+        quote_version_id: qid,
+        answer: 'accepted',
+        message: null,
+        answered_at: answeredAt,
+        seen_at: answeredAt,
+      })
+      const row = {
+        token: String(body.token),
+        id: crypto.randomUUID(),
+        estimate_id: e.id,
+        version_id: l.version_id,
+        answer: 'chose',
+        option_key: choice,
+        quote_version_id: qid,
+        message,
+        answered_at: answeredAt,
+        seen_at: null,
+      }
+      ew.responses.push(row)
+      return json(route, 200, { status: 'chose', response: answerOf(row), quote: quoteOut(quote) })
     }
 
     return json(route, 404, { error: 'not_found' })
   })
+}
+
+/**
+ * An estimate sent before round 15 (or by an older app): a range version and its live link, as
+ * publish without `presentation` makes them. Returns the link's token.
+ */
+export function seedRangeSend(ew: EstimatesWorld, world: World, estimateId: string): string {
+  const e = ew.estimates.find((x) => x.id === estimateId)
+  if (!e) throw new Error('no such estimate')
+  const b = world.business ?? {}
+  const identity = {
+    name: (b.name as string) ?? null,
+    email: (b.email as string) ?? null,
+    phone: (b.phone as string) ?? null,
+    taxMode: (b.tax_mode as string) ?? null,
+    taxRatePct: (b.tax_rate_pct as number) ?? null,
+  }
+  const result = canPublish(
+    {
+      scope: readScope(e.draft),
+      pricing: pricingOf(e),
+      delivery: {
+        channel: (e.channel as string) ?? null,
+        customerEmail: (e.customer_email as string) ?? null,
+        customerPhone: (e.customer_phone as string) ?? null,
+      },
+      taxMode: (e.tax_mode as string) ?? null,
+      taxRatePct: (e.tax_rate_pct as number) ?? null,
+    },
+    identity,
+  )
+  if (!result.ok) throw new Error('not publishable')
+  const created = new Date().toISOString()
+  const version = {
+    id: crypto.randomUUID(),
+    estimate_id: e.id,
+    version_number: ew.versions.filter((v) => v.estimate_id === e.id).length + 1,
+    lower_cents: result.quote.lowerCents,
+    upper_cents: result.quote.upperCents,
+    created_at: created,
+    snapshot: buildPublicSnapshot({
+      scope: readScope(e.draft),
+      business: { ...identity, initials: (b.initials as string) ?? null },
+      range: result.quote,
+      taxLabel: result.taxLabel,
+      publishedAt: new Date(),
+    }),
+  }
+  ew.versions.push(version)
+  const t = token()
+  for (const l of ew.links)
+    if (l.estimate_id === e.id && l.revoked_at === null) l.revoked_at = created
+  ew.links.push({
+    id: crypto.randomUUID(),
+    token: t,
+    estimate_id: e.id,
+    version_id: version.id,
+    created_at: created,
+    expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+    revoked_at: null,
+    first_viewed_at: null,
+    view_count: 0,
+  })
+  if (!ew.credits.charges.has(e.id)) {
+    ew.credits.charges.set(e.id, 'free')
+    ew.credits.freeRemaining = Math.max(0, ew.credits.freeRemaining - 1)
+  }
+  Object.assign(e, { state: 'published', current_version_id: version.id, published_at: created })
+  return t
 }

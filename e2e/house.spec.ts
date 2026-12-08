@@ -220,7 +220,7 @@ test('the customer page without a next step has no Get my quote', async ({ page 
   await page.getByRole('checkbox', { name: 'None specified' }).check()
   await page.getByRole('button', { name: 'Single price' }).click()
   await page.getByLabel(/^Your price/).fill('5000')
-  await page.getByRole('button', { name: 'Use ± 10%' }).click()
+  // A tradesman's estimate needs no range (round 15: three options).
   await page.getByRole('radio', { name: /Another way/ }).check()
   await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Check and send' }).click()

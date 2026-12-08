@@ -19,6 +19,8 @@ import { ErrorBlock, LoadingBlock } from '@/components/states'
 import { Button } from '@/components/ui/button'
 import {
   activePriceInput,
+  buildEstimateOptions,
+  defaultOptionWords,
   canPublish,
   effectiveTax,
   priceTax,
@@ -43,6 +45,8 @@ import {
   type PriceTax,
 } from '@/lib/pricing'
 import { RangeSlider } from '@/components/range-slider'
+import { OptionRows } from '@/components/option-words'
+import { fittingsPrompt, withOptionsRange } from '@/lib/options'
 import { useUnsavedChanges } from '@/pwa'
 import { asSent, senderIdentity } from '@/lib/sender'
 import { useSender } from '@/session'
@@ -176,17 +180,27 @@ function Editor({ initial: opened, id }: { initial: EditorState; id: string }) {
 
   const identity = senderIdentity(sender)
   // Priced as publish will: a house member's estimate always as "VAT included" (asSent).
-  const forPublish = asSent(sender, editorForPublish(state))
+  // Round 15: a tradesman's estimate goes out with three options, so no ± range is needed (it
+  // counts as 0 when unset, as publish does); Q3's own keep the range.
+  const optionsMode = !house
+  const forPublish = withOptionsRange(optionsMode, asSent(sender, editorForPublish(state)))
   const check = canPublish(forPublish, identity)
   const price = calculatePrice({
-    ...activePriceInput(state.pricing),
+    ...activePriceInput(forPublish.pricing),
     tax: priceTax(forPublish, identity),
   })
   const tax = effectiveTax(forPublish, identity)
   const label = taxLabel(tax.mode, tax.ratePct)
   // Range and VAT already set (from the saved defaults or this estimate): one line with Change,
   // which opens the slider and the VAT choice in place. Either unset: open, as before.
-  const [termsOpen, setTermsOpen] = useState(() => !(state.pricing.rangePct !== null && label.ok))
+  const [termsOpen, setTermsOpen] = useState(
+    () => !((optionsMode || state.pricing.rangePct !== null) && label.ok),
+  )
+  // The three options at the worked-out price; the words are chosen on Check and send.
+  const options =
+    optionsMode && price.ok && price.quote.centralCents > 0
+      ? buildEstimateOptions(price.quote.centralCents, defaultOptionWords(null), 'general')
+      : null
   const { pricing } = state
   const detailed = pricing.detailed
   const labour = detailed.labour
@@ -622,7 +636,27 @@ function Editor({ initial: opened, id }: { initial: EditorState; id: string }) {
           </div>
         )}
 
-        {!termsOpen && pricing.rangePct !== null && label.ok ? (
+        {optionsMode ? (
+          !termsOpen && label.ok ? (
+            <div className="border-input flex min-h-12 items-center justify-between gap-3 rounded-md border px-4 py-1">
+              <p>{label.label}</p>
+              <button
+                type="button"
+                className="inline-flex min-h-12 items-center underline"
+                aria-label="Change the VAT line"
+                onClick={() => setTermsOpen(true)}
+              >
+                Change
+              </button>
+            </div>
+          ) : (
+            <TaxChoice
+              mode={tax.mode}
+              ratePct={tax.ratePct}
+              onChange={(taxMode, taxRatePct) => update((s) => ({ ...s, taxMode, taxRatePct }))}
+            />
+          )
+        ) : !termsOpen && pricing.rangePct !== null && label.ok ? (
           <div className="border-input flex min-h-12 items-center justify-between gap-3 rounded-md border px-4 py-1">
             <p>
               <span className="font-medium">± {pricing.rangePct}%</span> · {label.label}
@@ -656,10 +690,20 @@ function Editor({ initial: opened, id }: { initial: EditorState; id: string }) {
                   : 'Your price'}
               </p>
               <p className="text-title font-medium">{formatEuro(price.quote.centralCents)}</p>
-              <p className="text-muted-foreground mt-2 text-sm">The customer sees</p>
-              <p className="text-section font-medium">
-                {formatEuroRange(price.quote.lowerCents, price.quote.upperCents)}
-              </p>
+              {options ? (
+                <div className="mt-2 flex flex-col gap-1">
+                  <p className="text-muted-foreground text-sm">Your customer chooses from</p>
+                  <OptionRows items={options.items} />
+                  <p className="text-sm">{fittingsPrompt(options.items)}</p>
+                </div>
+              ) : (
+                <>
+                  <p className="text-muted-foreground mt-2 text-sm">The customer sees</p>
+                  <p className="text-section font-medium">
+                    {formatEuroRange(price.quote.lowerCents, price.quote.upperCents)}
+                  </p>
+                </>
+              )}
               <p>{label.ok ? label.label : 'VAT line not chosen yet'}</p>
               {price.quote.breakdown && (
                 <dl className="mt-3 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">

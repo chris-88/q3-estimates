@@ -7,7 +7,12 @@ import {
   snap,
   type World,
 } from './fake-backend'
-import { fakeEstimates, newEstimatesWorld, type EstimatesWorld } from './fake-estimates'
+import {
+  fakeEstimates,
+  newEstimatesWorld,
+  seedRangeSend,
+  type EstimatesWorld,
+} from './fake-estimates'
 
 /*
  * Round 13: the customer answers the estimate ("Yes, I'd like a quote" or "No, I won't go
@@ -83,12 +88,12 @@ async function signIn(page: Page, email = 'pat@example.com') {
 }
 
 /** Sends a seeded draft through the app and returns the customer's token. */
-async function send(page: Page, id: string): Promise<string> {
-  await page.goto(`/#/estimates/${id}/send`)
-  await page.getByRole('button', { name: 'Yes, create the link' }).click()
-  await expect(page.getByRole('heading', { name: 'Your link is ready' })).toBeVisible()
-  const url = await page.getByLabel('The link').inputValue()
-  return url.split('/').pop() ?? ''
+/**
+ * A range estimate, as sent before round 15 (trader estimates now go out with options, which
+ * options.spec.ts covers); the round 13 answers still apply to these.
+ */
+async function send(_page: Page, id: string): Promise<string> {
+  return seedRangeSend(ew, world, id)
 }
 
 async function openAsCustomer(page: Page, token: string) {
