@@ -5,6 +5,8 @@ import {
   currentAnswer,
   customerAnsweredLine,
   customerNextLine,
+  deadAnsweredLine,
+  earlierAnswerLine,
   earlierAnswer,
   firstName,
   responseLabel,
@@ -67,6 +69,19 @@ describe('the customer answer, in words', () => {
     ])
     for (const line of lines) expect(line).not.toMatch(/\b(she|her|he|his|him)\b/i)
     expect(firstName('  ')).toBeNull()
+  })
+
+  it('words an earlier answer and a dead answered link, an unknown one as answered', () => {
+    const at = '2026-12-08T14:20:00Z'
+    expect(earlierAnswerLine('declined', at)).toBe(
+      "You said you wouldn't go ahead on 8 Dec. This is an updated estimate, so we're asking again.",
+    )
+    expect(deadAnsweredLine('wants_quote', 'Pat Sample Plumbing', at)).toBe(
+      'You asked for a quote on 8 Dec. Pat Sample Plumbing has your answer.',
+    )
+    expect(deadAnsweredLine('x', 'Pat Sample Plumbing', at)).toBe(
+      'You answered this estimate on 8 Dec. Pat Sample Plumbing has your answer.',
+    )
   })
 
   it('labels an answer this build does not know as Answered', () => {

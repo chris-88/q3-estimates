@@ -210,3 +210,119 @@ describe('the customer answers (round 13)', () => {
     expect(screen.getByText('This estimate was already answered.')).toBeInTheDocument()
   })
 })
+
+describe('an earlier answer, and a dead link that was answered (round 13e)', () => {
+  const landing = {
+    status: 'available',
+    business: { name: 'Murphy Plastering', logoUrl: null, initials: 'MP' },
+  }
+  const at = '2026-12-08T14:20:00Z'
+
+  it('a revised link notes the earlier answer above fresh answers', async () => {
+    stubFetch(({ path }) => {
+      if (path.endsWith('/functions/v1/public-estimate')) return { json: landing }
+      if (path.endsWith('/functions/v1/public-estimate-view'))
+        return {
+          json: {
+            status: 'viewed',
+            estimate: snapshot,
+            earlierResponse: { answer: 'wants_quote', answeredAt: at, extra: true },
+          },
+        }
+    })
+    const user = userEvent.setup()
+    renderAt(`/e/${TOKEN}`)
+    await user.click(await screen.findByRole('button', { name: 'View estimate' }))
+    expect(
+      await screen.findByText(
+        "You asked for a quote on 8 Dec. This is an updated estimate, so we're asking again.",
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: "Yes, I'd like a quote" })).toBeInTheDocument()
+  })
+
+  it('an unknown earlier answer reads as answered', async () => {
+    stubFetch(({ path }) => {
+      if (path.endsWith('/functions/v1/public-estimate')) return { json: landing }
+      if (path.endsWith('/functions/v1/public-estimate-view'))
+        return {
+          json: {
+            status: 'viewed',
+            estimate: snapshot,
+            earlierResponse: { answer: 'call_me', answeredAt: at },
+          },
+        }
+    })
+    const user = userEvent.setup()
+    renderAt(`/e/${TOKEN}`)
+    await user.click(await screen.findByRole('button', { name: 'View estimate' }))
+    expect(
+      await screen.findByText(
+        "You answered an earlier version on 8 Dec. This is an updated estimate, so we're asking again.",
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('a dead link that was answered keeps the answer and the contact, nothing else', async () => {
+    stubFetch(({ path }) =>
+      path.endsWith('/functions/v1/public-estimate')
+        ? {
+            json: {
+              status: 'not_available',
+              answered: {
+                answer: 'declined',
+                answeredAt: at,
+                business: { name: 'Murphy Plastering', phone: '087 123 4567', email: null },
+                newer: 'field',
+              },
+            },
+          }
+        : undefined,
+    )
+    renderAt(`/e/${TOKEN}`)
+    expect(
+      await screen.findByRole('heading', { name: 'This estimate is no longer available' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "You told Murphy Plastering you won't go ahead on 8 Dec. Murphy Plastering has your answer.",
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '087 123 4567' })).toHaveAttribute(
+      'href',
+      'tel:0871234567',
+    )
+    expect(screen.queryByText(/€/)).not.toBeInTheDocument()
+  })
+
+  it('an unknown answer on a dead link reads as answered; without one, as today', async () => {
+    const answered = {
+      answer: 'maybe',
+      answeredAt: at,
+      business: { name: 'Murphy Plastering', phone: null, email: null },
+    }
+    stubFetch(({ path }) =>
+      path.endsWith('/functions/v1/public-estimate')
+        ? { json: { status: 'not_available', answered } }
+        : undefined,
+    )
+    const first = renderAt(`/e/${TOKEN}`)
+    expect(
+      await screen.findByText(
+        'You answered this estimate on 8 Dec. Murphy Plastering has your answer.',
+      ),
+    ).toBeInTheDocument()
+    first.unmount()
+    vi.unstubAllGlobals()
+    stubFetch(({ path }) =>
+      path.endsWith('/functions/v1/public-estimate')
+        ? { json: { status: 'not_available' } }
+        : undefined,
+    )
+    renderAt(`/e/${TOKEN}`)
+    expect(
+      await screen.findByRole('heading', { name: 'This estimate is not available' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/has your answer/)).not.toBeInTheDocument()
+  })
+})

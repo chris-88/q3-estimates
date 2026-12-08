@@ -4,7 +4,8 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { FunctionError, callPublicFunction } from '@/api/functions'
 import { CustomerAnswer } from '@/components/customer-answer'
 import { PublicEstimateView, SenderMark } from '@/components/public-estimate-view'
-import { answeredDay } from '@/lib/responses'
+import { Mail, Phone } from 'lucide-react'
+import { answeredDay, deadAnsweredLine } from '@/lib/responses'
 import { LoadingBlock } from '@/components/states'
 import { Button } from '@/components/ui/button'
 import { PublicEstimateResponseSchema, PublicViewResponseSchema, TokenSchema } from '@/lib/estimate'
@@ -53,7 +54,49 @@ function problemText(error: unknown): string {
   return 'Something went wrong loading the estimate. Try again in a minute.'
 }
 
-function NotAvailable() {
+type Answered = {
+  answer: string
+  answeredAt: string
+  business: { name: string; phone: string | null; email: string | null }
+}
+
+function NotAvailable({ answered = null }: { answered?: Answered | null }) {
+  // Round 13e, mock 9: a withdrawn, expired or replaced link that was answered keeps the one fact
+  // that matters, the answer arrived, and how to reach the sender. No price, scope or message.
+  if (answered)
+    return (
+      <div className="flex flex-col gap-4 pt-8">
+        <h1 className="text-section font-medium">This estimate is no longer available</h1>
+        <output className="bg-soft border-action block rounded-md border-l-4 p-4 font-medium">
+          {deadAnsweredLine(answered.answer, answered.business.name, answered.answeredAt)}
+        </output>
+        {(answered.business.phone || answered.business.email) && (
+          <section aria-labelledby="dead-contact" className="flex flex-col gap-1">
+            <h2 id="dead-contact" className="text-base font-medium">
+              Contact {answered.business.name}
+            </h2>
+            {answered.business.phone && (
+              <a
+                href={`tel:${answered.business.phone.replace(/[^\d+]/g, '')}`}
+                className="inline-flex min-h-12 items-center gap-2 underline"
+              >
+                <Phone aria-hidden="true" className="size-5" />
+                {answered.business.phone}
+              </a>
+            )}
+            {answered.business.email && (
+              <a
+                href={`mailto:${answered.business.email}`}
+                className="inline-flex min-h-12 items-center gap-2 break-all underline"
+              >
+                <Mail aria-hidden="true" className="size-5" />
+                {answered.business.email}
+              </a>
+            )}
+          </section>
+        )}
+      </div>
+    )
   return (
     <div className="flex flex-col gap-2 pt-8">
       <h1 className="text-section font-medium">This estimate is not available</h1>
@@ -119,6 +162,7 @@ function PublicEstimate({ token }: { token: string }) {
               token={token}
               business={estimate.business.name}
               initial={view.data.response ?? null}
+              earlier={view.data.response ? null : (view.data.earlierResponse ?? null)}
             />
           }
         />
@@ -128,7 +172,7 @@ function PublicEstimate({ token }: { token: string }) {
   if (tapped && view.data?.status === 'not_available') {
     return (
       <Shell>
-        <NotAvailable />
+        <NotAvailable answered={view.data.answered ?? null} />
       </Shell>
     )
   }
@@ -150,7 +194,7 @@ function PublicEstimate({ token }: { token: string }) {
   if (landing.data.status === 'not_available') {
     return (
       <Shell>
-        <NotAvailable />
+        <NotAvailable answered={landing.data.answered ?? null} />
       </Shell>
     )
   }

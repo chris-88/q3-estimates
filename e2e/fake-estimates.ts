@@ -542,9 +542,34 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         : null
     }
 
+    // A withdrawn, expired or replaced link that holds an answer (round 13d): the answer, when,
+    // and the sender's contact; never for an unknown token or an unanswered link.
+    const deadAnswered = (token: unknown) => {
+      const known = ew.links.find((x) => x.token === token)
+      const row = known && ew.responses.find((x) => x.token === token)
+      if (!row) return {}
+      const b = businessIdentity()
+      return {
+        answered: {
+          answer: row.answer,
+          answeredAt: row.answered_at,
+          business: { name: b.name, phone: b.phone ?? null, email: b.email ?? null },
+        },
+      }
+    }
+    // A revised link: the latest answer to an earlier version of the same estimate.
+    const earlier = (token: unknown) => {
+      const l = ew.links.find((x) => x.token === token)
+      if (!l || ew.responses.some((x) => x.token === token)) return {}
+      const row = ew.responses
+        .filter((x) => x.estimate_id === l.estimate_id && x.version_id !== l.version_id)
+        .sort((a, b) => String(b.answered_at).localeCompare(String(a.answered_at)))[0]
+      return row ? { earlierResponse: { answer: row.answer, answeredAt: row.answered_at } } : {}
+    }
+
     if (name === 'public-estimate') {
       const l = link(body.token)
-      if (!l) return json(route, 200, { status: 'not_available' })
+      if (!l) return json(route, 200, { status: 'not_available', ...deadAnswered(body.token) })
       const b = businessIdentity()
       return json(route, 200, {
         status: 'available',
@@ -612,6 +637,7 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         status: 'viewed',
         estimate: { ...(version?.snapshot as object), ...(nextStep ? { nextStep } : {}) },
         response: stored(body.token),
+        ...earlier(body.token),
       })
     }
 
