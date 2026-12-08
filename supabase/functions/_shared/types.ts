@@ -113,6 +113,8 @@ export interface Db {
   publish(args: PublishArgs): Promise<PublishOutcome>
   revoke(owner: string, estimateId: string): Promise<number | null>
   resolveLink(tokenHash: string): Promise<ResolvedLink | null>
+  /** As resolveLink, but reads only: an expired link is not marked expired (link previews). */
+  peekLink(tokenHash: string): Promise<ResolvedLink | null>
   recordView(tokenHash: string): Promise<ResolvedLink | null>
   rateLimitTake(bucket: string, addrHash: string, limit: number): Promise<boolean>
   /** The active (confirmed within 24 hours) house membership, or null. */
@@ -160,6 +162,11 @@ export interface Storage {
   removeAudio(paths: string[]): Promise<void>
   /** A short-lived signed URL for a logo, or null if it cannot be signed. */
   signLogo(path: string, seconds: number): Promise<string | null>
+  /** A logo's bytes (at most `maxBytes`), or null if it is missing, larger or unreadable. */
+  getLogo(
+    path: string,
+    maxBytes: number,
+  ): Promise<{ bytes: Uint8Array; contentType: string } | null>
 }
 
 export type Transcription = { text: string; durationSeconds: number | null }

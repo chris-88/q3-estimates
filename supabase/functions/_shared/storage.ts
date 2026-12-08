@@ -39,6 +39,20 @@ export function createStorage(opts: {
       await res.body?.cancel()
       if (!res.ok) throw new Error(`storage remove ${res.status}`)
     },
+    async getLogo(path, maxBytes) {
+      const res = await f(`${object}/logos/${encodePath(path)}`, {
+        headers,
+        signal: AbortSignal.timeout(10_000),
+      })
+      const declared = Number(res.headers.get('content-length') ?? '0')
+      if (!res.ok || declared > maxBytes) {
+        await res.body?.cancel()
+        return null
+      }
+      const bytes = new Uint8Array(await res.arrayBuffer())
+      if (bytes.length > maxBytes) return null
+      return { bytes, contentType: res.headers.get('content-type') ?? 'application/octet-stream' }
+    },
     async signLogo(path, seconds) {
       const res = await f(`${object}/sign/logos/${encodePath(path)}`, {
         method: 'POST',

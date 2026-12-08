@@ -332,6 +332,55 @@ phone, email }`, `jobTitle`, `inclusions`, `exclusions`, `exclusionsNoneSpecifie
 `notice`. Never costs, rates, margin, the central price, the customer's details or review flags.
 The function re-checks the stored snapshot against the strict schema before sending it.
 
+### `link` (public, no key; round 12)
+
+The address customers are sent: `https://e.q3interiors.ie/<token>` (Chris, 2026-12-08; vault
+`q3-estimates-link-preview-brief`). The infra route (`landing/Caddyfile`) passes GET and HEAD of
+one token-shaped segment to this function; anything else goes to the app. A chat app fetches the
+address to build its preview without running the app, so `link` answers with a small HTML page:
+
+- `og:title` "Estimate from <business name>", `og:description` "Tap to open the estimate." (no
+  price, customer or job), `og:url`, `og:image` with type, width and height, `twitter:card`
+  `summary`, `robots` and `X-Robots-Tag` noindex/nofollow, `referrer` no-referrer,
+  `Cache-Control: no-store`. Everything from the database is HTML-escaped.
+- Then it sends the person on to `https://est.q3interiors.ie/#/e/<token>`: a meta refresh, a
+  script (`location.replace`) and a visible link (crawlers run no script).
+- The picture, `https://e.q3interiors.ie/<token>?image` (the same route; the query passes
+  through): the logo stored with the sent version (`estimate_versions.logo_path`), streamed from
+  the private bucket with its own content type, when it is a PNG, JPEG or WebP whose size can be
+  read, at most 300 KB. Otherwise the initials (`snapshot.business.initials`, upper-cased; letters,
+  digits, Á É Í Ó Ú and &) white on a black 600 x 600 tile, as a greyscale PNG of a few KB. Q3's
+  own estimates point at the app's icon, `https://est.q3interiors.ie/icons/icon-512.png` (512 x
+  512). `Cache-Control: public, max-age=300`.
+- How the tile is drawn: no image library. `scripts/initials-glyphs.cjs` (`npm run
+glyphs:initials`) renders each character in Roboto 500 once, in Playwright's Chromium, as an
+  alpha mask, and writes them deflated into `supabase/functions/_shared/glyphs.ts` (about 70 KB).
+  At run time `png.ts` scales the masks onto the tile and encodes the PNG with the platform's
+  `CompressionStream` and a CRC-32.
+- An unknown, expired, withdrawn or malformed token gets the same page: title "Estimate", the
+  neutral picture (a plain light-grey tile) and the same redirect, so the app shows its usual "not
+  available". Over the rate limit (120 pages and 120 pictures an hour per hashed address, as
+  `public-estimate`) it gives the neutral answer too, never a 429, so a person is still sent on.
+- **Never a view.** It reads with `private.peek_link` (migration `20261208120000`): like
+  `resolve_link` but `stable`, without marking an expired link expired, and it never calls
+  `record_view`. Its only write is the rate-limit counter. `supabase/tests/link_preview.sql`
+  proves ten previews leave the hold held, the link unviewed and the estimate unchanged.
+- **The token is not logged.** The function writes nothing to the console. The gateway (Envoy)
+  logs every request path to stdout, so the route must not put the token in the path: it should
+  rewrite to `/functions/v1/link` and pass the original path in the `x-q3e-link-path` header,
+  which the function reads first (it falls back to `/link/<token>` until then).
+- A changed logo does not update a preview a chat app has already stored.
+
+### For the app builder (round 12)
+
+- Nothing to change for the new address: `publish` returns the share URL and the app shows and
+  shares it as given. Once `publish` switches (see below), new links read
+  `https://e.q3interiors.ie/<token>`.
+- Old links, `https://est.q3interiors.ie/#/e/<token>`, keep working unchanged: keep the
+  `/#/e/:token` route; `link` sends every new link there too.
+- Tests that take the token from `url.split('#/e/')` need `url.split('/').pop()` once publish
+  switches.
+
 ## States
 
 `ESTIMATE_STATES` (`src/lib/estimate/state.ts`, mirrored by `private.next_state` in SQL):
@@ -364,6 +413,9 @@ The only things reachable without a signed-in trader:
 4. (round 2) `cleanup`: reachable with the anon key but answers 404 unless the request carries the
    database's cron secret and no forwarding headers, so in practice only pg_cron inside the stack.
 5. The auth endpoints for sign-in (the app builder's).
+6. (round 12) `link`: no key (in `FUNCTIONS_PUBLIC`), GET and HEAD only, answers the preview page
+   or picture for a token (the sender's name and logo or initials, which the landing already shows
+   before the tap) and the neutral answer for anything else; rate limited as `public-estimate`.
 
 Anon has no table, view or RPC access (proven by `supabase/tests/*.sql`). The trader functions verify the user with GoTrue on every call.
 
