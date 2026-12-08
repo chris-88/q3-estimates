@@ -190,6 +190,10 @@ export type QuoteRead = {
   validUntil: string
   sentAt: string
   response: StoredResponse | null
+  /** Round 15: where the quote came from, the option a pick carried, the deposit stated. */
+  origin?: string
+  option?: { key: string; name: string; summary: string; points: string[] } | null
+  deposit?: { pct: number; cents: number } | null
 }
 
 /** Round 14: what the quote answer email needs. */

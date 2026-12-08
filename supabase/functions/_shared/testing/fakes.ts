@@ -339,8 +339,11 @@ export class FakeDb implements Db {
       validUntil: v.validUntil,
       sentAt: '2026-12-08T12:00:00.000Z',
       response: r ? { answer: r.answer, message: r.message, answeredAt: r.answeredAt } : null,
+      ...(this.quoteExtras.get(v.id) ?? {}),
     })
   }
+  /** Round 15c: origin, option and deposit for a version, as the SQL read returns them. */
+  quoteExtras = new Map<string, Partial<QuoteRead>>()
   respondToQuote(linkId: string, answer: string, message: string | null): Promise<RespondOutcome> {
     const l = this.quoteLinkById(linkId)
     if (!l || l.revoked) return Promise.resolve({ outcome: 'not_available' as const })

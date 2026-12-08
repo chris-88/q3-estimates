@@ -153,6 +153,19 @@ export const PublicQuoteResponseSchema = z.discriminatedUnion('status', [
     response: CustomerResponseSchema.nullable(),
     /** False when answers are switched off (Q3E_QUOTE_ACCEPT_ENABLED=false): show no buttons. */
     answersEnabled: z.boolean(),
+    /** Round 15c: `customer_choice` for a quote sent by a pick among options, else `trader`. */
+    origin: z.string().optional(),
+    /** Round 15c: the option a customer's pick carried, and the deposit stated on it. */
+    option: z
+      .looseObject({
+        key: z.string(),
+        name: z.string(),
+        summary: z.string(),
+        points: z.array(z.string()),
+      })
+      .nullable()
+      .optional(),
+    deposit: z.object({ pct: z.number(), cents: z.number() }).nullable().optional(),
   }),
   z.object({
     status: z.literal('expired'),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { OPTION_RULE_VERSION, optionPrices } from './index.ts'
+import { depositFor, OPTION_RULE_VERSION, optionPrices } from './index.ts'
 
 const cents = (basic: number) => optionPrices(basic).map((o) => o.cents)
 
@@ -12,7 +12,13 @@ describe('three options from the basic', () => {
     ])
     // From €2,000 to the nearest €50: 4,200 / 4,400 (4,424.37 is nearer 4,400 than 4,450) / 4,650
     expect([basic!.cents, middle!.cents, top!.cents]).toEqual([420_000, 440_000, 465_000])
-    expect(OPTION_RULE_VERSION).toBe('basic-plus5-plus10-rounded-rising-v1')
+    expect(OPTION_RULE_VERSION).toBe('basic-plus5-plus10-euro-under-1000-rising-v2')
+    // The real uplift: €200 on €4,200 is 4.8%; €450 is 10.7%
+    expect(optionPrices(421_369).map((o) => [o.stepCents, o.actualPct])).toEqual([
+      [0, 0],
+      [20_000, 4.8],
+      [45_000, 10.7],
+    ])
   })
 
   it('a round €4,000: 4,000 / 4,200 / 4,400', () => {
@@ -28,13 +34,27 @@ describe('three options from the basic', () => {
     expect(cents(195_000)).toEqual([195_000, 205_000, 214_500 + 500])
   })
 
-  it('tiny prices never show two equal options: each is raised one step above the one before', () => {
-    // €100: 100 / 105 -> 110 (half up) / 110 -> raised to 120
-    expect(cents(10_000)).toEqual([10_000, 11_000, 12_000])
-    // €40: 40 / 42 -> 40 -> raised to 50 / 44 -> 40 -> raised to 60
-    expect(cents(4_000)).toEqual([4_000, 5_000, 6_000])
-    // €3: the basic keeps the €10 floor of the range rule
-    expect(cents(300)).toEqual([1_000, 2_000, 3_000])
+  it('under €1,000 every option rounds to the nearest €1, so +5% and +10% hold', () => {
+    // €100: 100 / 105 / 110
+    expect(cents(10_000)).toEqual([10_000, 10_500, 11_000])
+    expect(optionPrices(10_000).map((o) => [o.stepCents, o.actualPct])).toEqual([
+      [0, 0],
+      [500, 5],
+      [1_000, 10],
+    ])
+    // €150: 150 / 157.50 -> 158 (half up) / 165; the real uplift +5.3% and +10%
+    expect(cents(15_000)).toEqual([15_000, 15_800, 16_500])
+    expect(optionPrices(15_000).map((o) => o.actualPct)).toEqual([0, 5.3, 10])
+    // €999: 999 / 1,048.95 -> 1,049 / 1,098.90 -> 1,099 (the band follows the basic)
+    expect(cents(99_900)).toEqual([99_900, 104_900, 109_900])
+    // €1,000: the €10 rule from here: 1,000 / 1,050 / 1,100
+    expect(cents(100_000)).toEqual([100_000, 105_000, 110_000])
+  })
+
+  it('tiny prices still rise: €3 gives 3 / 4 / 5; 40c gives the €1 floor, then 2 and 3', () => {
+    // 3.00 / 3.15 -> 3 -> raised to 4 / 3.30 -> 3 -> raised to 5
+    expect(cents(300)).toEqual([300, 400, 500])
+    expect(cents(40)).toEqual([100, 200, 300])
   })
 
   it('always strictly rising, across a sweep of prices', () => {
@@ -47,5 +67,14 @@ describe('three options from the basic', () => {
   it('refuses a price that is not whole cents', () => {
     expect(() => optionPrices(0)).toThrow()
     expect(() => optionPrices(10.5)).toThrow()
+  })
+
+  it('round 15c: the deposit is 10% of the rounded price, to the cent, half-up', () => {
+    expect(depositFor(440_000)).toEqual({ pct: 10, cents: 44_000 })
+    expect(depositFor(465_000)).toEqual({ pct: 10, cents: 46_500 })
+    expect(depositFor(1_005)).toEqual({ pct: 10, cents: 101 })
+    expect(depositFor(1_004)).toEqual({ pct: 10, cents: 100 })
+    // A €105 option states €10.50
+    expect(depositFor(10_500)).toEqual({ pct: 10, cents: 1_050 })
   })
 })

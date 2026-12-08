@@ -196,6 +196,8 @@ Deno.test(
     assertEquals(body.quote.taxLabel, 'VAT included')
     assertEquals(body.response, null)
     assertEquals(body.answersEnabled, true)
+    const top = res.body as Record<string, unknown>
+    assertEquals([top.origin, top.option, top.deposit], ['trader', null, null])
     assertEquals(db.quoteLinks.get(await sha256Hex(token))?.views, 1)
     const off = await handlePublicQuote(req(), { token }, pub(db, false))
     assertEquals((off.body as { answersEnabled: boolean }).answersEnabled, false)
@@ -446,3 +448,17 @@ Deno.test(
     assert(u.includes('https://est.q3interiors.ie/#/e/TOKEN'))
   },
 )
+
+Deno.test('15c: a quote sent by a pick reads its origin, option and deposit', async () => {
+  const db = setup()
+  const token = tokenOf((await send(db)).body)
+  db.quoteExtras.set(db.quoteVersions[0]!.id, {
+    origin: 'customer_choice',
+    option: { key: 'middle', name: 'Upgraded', summary: 'Better trims', points: ['Metal edging'] },
+    deposit: { pct: 10, cents: 98_000 },
+  })
+  const body = (await handlePublicQuote(req(), { token }, pub(db))).body as Record<string, unknown>
+  assertEquals(body.origin, 'customer_choice')
+  assertEquals((body.option as { name: string }).name, 'Upgraded')
+  assertEquals(body.deposit, { pct: 10, cents: 98_000 })
+})

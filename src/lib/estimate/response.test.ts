@@ -101,4 +101,13 @@ describe('the customer answer contract', () => {
     expect(older.parse(dead)).toEqual({ status: 'not_available' })
     expect(Object.keys(older.parse(view))).toEqual(['status', 'estimate'])
   })
+
+  it('round 15c: a choice reads "Chose <option>", or "Chose an option" without a name', () => {
+    expect(responseLabel('chose', 'Upgraded')).toBe('Chose Upgraded')
+    expect(responseLabel('chose', '  ')).toBe('Chose an option')
+    expect(responseLabel('chose', null)).toBe('Chose an option')
+    expect(responseLabel('chose')).toBe('Chose an option')
+    expect(responseLabel('wants_quote', 'Upgraded')).toBe('Wants a quote')
+    expect(responseLabel('maybe_later', 'Upgraded')).toBe('Answered')
+  })
 })

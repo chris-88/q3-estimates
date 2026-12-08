@@ -12,6 +12,7 @@ import {
   PublicSnapshotSchema,
   TokenSchema,
 } from '../_lib/estimate/index.ts'
+import { depositFor } from '../_lib/pricing/index.ts'
 import { clientAddress, hmacHex, sha256Hex } from './crypto.ts'
 import { fail, ok, type HandlerResult } from './http.ts'
 import type { Db, ResolvedLink, Storage, StoredResponse } from './types.ts'
@@ -77,6 +78,7 @@ async function optionsFor(link: ResolvedLink, deps: PublicDeps) {
       summary: i.summary,
       points: i.points,
       priceCents: i.priceCents,
+      deposit: depositFor(i.priceCents),
     })),
   }
 }
