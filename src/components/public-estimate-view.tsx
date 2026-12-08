@@ -83,9 +83,15 @@ function Lines({ lines }: { lines: string[] }) {
 export function PublicEstimateView({
   estimate,
   headingLevel = 1,
+  answers,
+  nextStepOutlined = false,
 }: {
   estimate: PublicSnapshot
   headingLevel?: 1 | 2
+  /** The customer's two answers (round 13): straight after the price, before the contact. */
+  answers?: ReactNode
+  /** Q3's own "next step" link, outlined once an answer is given so the two never compete. */
+  nextStepOutlined?: boolean
 }) {
   const Heading = headingLevel === 1 ? 'h1' : 'h2'
   const { business } = estimate
@@ -134,11 +140,16 @@ export function PublicEstimateView({
         <p className="text-muted-foreground mt-2 text-sm">{estimate.notice}</p>
       </section>
 
+      {answers}
+
       {estimate.nextStep && isNextStepUrl(estimate.nextStep.url) && (
         <a
           href={estimate.nextStep.url}
           rel="noopener noreferrer"
-          className={cn(buttonVariants(), 'h-12 w-full text-base')}
+          className={cn(
+            buttonVariants({ variant: nextStepOutlined ? 'outline' : 'default' }),
+            'h-12 w-full text-base',
+          )}
         >
           {estimate.nextStep.label}
         </a>

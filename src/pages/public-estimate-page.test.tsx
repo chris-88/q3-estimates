@@ -107,3 +107,102 @@ describe('the customer page', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 })
+
+describe('the customer answers (round 13)', () => {
+  const landing = {
+    status: 'available',
+    business: { name: 'Murphy Plastering', logoUrl: null, initials: 'MP' },
+  }
+  const answeredAt = '2026-12-08T14:20:00Z'
+
+  it('confirms in place, sends once with the message, then shows it as plain text', async () => {
+    const calls = stubFetch(({ path, body }) => {
+      if (path.endsWith('/functions/v1/public-estimate')) return { json: landing }
+      if (path.endsWith('/functions/v1/public-estimate-view'))
+        return { json: { status: 'viewed', estimate: snapshot, response: null } }
+      if (path.endsWith('/functions/v1/public-estimate-respond')) {
+        const b = body as { answer: string; message: string | null }
+        return {
+          json: {
+            status: 'answered',
+            response: { answer: b.answer, message: b.message, answeredAt },
+          },
+        }
+      }
+    })
+    const user = userEvent.setup()
+    renderAt(`/e/${TOKEN}`)
+    await user.click(await screen.findByRole('button', { name: 'View estimate' }))
+    expect(await screen.findByRole('heading', { name: 'What would you like to do?' })).toBeVisible()
+    // The first tap sends nothing: a panel opens, focus on its heading.
+    await user.click(screen.getByRole('button', { name: "Yes, I'd like a quote" }))
+    expect(
+      screen.getByRole('heading', { name: 'Ask Murphy Plastering for a quote?' }),
+    ).toHaveFocus()
+    expect(calls.filter((c) => c.path.endsWith('-respond'))).toHaveLength(0)
+    // Go back restores the two answers, focus on the one tapped.
+    await user.click(screen.getByRole('button', { name: 'Go back' }))
+    expect(screen.getByRole('button', { name: "Yes, I'd like a quote" })).toHaveFocus()
+    await user.click(screen.getByRole('button', { name: "Yes, I'd like a quote" }))
+    await user.type(
+      screen.getByLabelText('Anything to add? (optional)'),
+      '<b>please</b>{enter}after 4',
+    )
+    expect(screen.getByText('21 of 500')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: "Send: yes, I'd like a quote" }))
+    expect(await screen.findByText('You asked for a quote on 8 Dec at 14:20.')).toBeInTheDocument()
+    expect(calls.filter((c) => c.path.endsWith('-respond'))).toHaveLength(1)
+    expect(calls.find((c) => c.path.endsWith('-respond'))?.body).toEqual({
+      token: TOKEN,
+      answer: 'wants_quote',
+      message: '<b>please</b>\nafter 4',
+    })
+    // Shown as typed, never as markup.
+    expect(screen.getByText(/Your message: “<b>please<\/b>/)).toBeInTheDocument()
+    expect(document.querySelector('b')).toBeNull()
+    expect(screen.queryByRole('button', { name: /I'd like a quote/ })).not.toBeInTheDocument()
+  })
+
+  it('reads an answer and fields this build does not know', async () => {
+    const stored = { answer: 'callback', message: null, answeredAt, mood: 1 }
+    stubFetch(({ path }) => {
+      if (path.endsWith('/functions/v1/public-estimate'))
+        return { json: { ...landing, response: stored } }
+      if (path.endsWith('/functions/v1/public-estimate-view'))
+        return { json: { status: 'viewed', estimate: snapshot, response: stored } }
+    })
+    const user = userEvent.setup()
+    renderAt(`/e/${TOKEN}`)
+    expect(await screen.findByText('You answered this estimate on 8 Dec.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'View estimate' }))
+    expect(
+      await screen.findByText('You answered this estimate on 8 Dec at 14:20.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /I'd like a quote/ })).not.toBeInTheDocument()
+  })
+
+  it('on a conflict shows what was answered first', async () => {
+    stubFetch(({ path }) => {
+      if (path.endsWith('/functions/v1/public-estimate')) return { json: landing }
+      if (path.endsWith('/functions/v1/public-estimate-view'))
+        return { json: { status: 'viewed', estimate: snapshot } }
+      if (path.endsWith('/functions/v1/public-estimate-respond'))
+        return {
+          status: 409,
+          json: {
+            error: 'conflict',
+            response: { answer: 'declined', message: null, answeredAt: '2026-12-08T09:05:00Z' },
+          },
+        }
+    })
+    const user = userEvent.setup()
+    renderAt(`/e/${TOKEN}`)
+    await user.click(await screen.findByRole('button', { name: 'View estimate' }))
+    await user.click(await screen.findByRole('button', { name: "Yes, I'd like a quote" }))
+    await user.click(screen.getByRole('button', { name: "Send: yes, I'd like a quote" }))
+    expect(
+      await screen.findByText("You told Murphy Plastering you won't go ahead on 8 Dec at 09:05."),
+    ).toBeInTheDocument()
+    expect(screen.getByText('This estimate was already answered.')).toBeInTheDocument()
+  })
+})

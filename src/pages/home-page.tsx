@@ -2,6 +2,9 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { FileText, Plus } from 'lucide-react'
 import { AddCreditAction, useNewEstimateGate } from '@/components/add-credit'
+import { AnswerChip, AnswersCard, answersCardAbove } from '@/components/answers-card'
+import { useEstimateResponses } from '@/api/responses'
+import { currentAnswer, unseen } from '@/lib/responses'
 import { InstallHint, installHintDue } from '@/components/install-hint'
 import { AppLayout } from '@/components/layout'
 import { buttonVariants } from '@/components/ui/button'
@@ -55,6 +58,7 @@ function History() {
   const user = useUser()
   const sender = useSender()
   const history = useEstimateHistory(user.id)
+  const responses = useEstimateResponses()
   let body
   if (history.isPending) body = <LoadingBlock label="Loading your estimates" />
   else if (history.isError)
@@ -70,7 +74,12 @@ function History() {
     body = (
       <ul className="divide-rule border-rule flex flex-col divide-y rounded-md border">
         {history.data.map((entry) => {
-          const line = historyLine(entry, identity, undefined, sender.kind === 'house')
+          const response = currentAnswer(
+            responses.data ?? [],
+            entry.estimate.id,
+            entry.estimate.current_version_id,
+          )
+          const line = historyLine(entry, identity, undefined, sender.kind === 'house', response)
           return (
             <li key={entry.estimate.id}>
               <Link
@@ -79,7 +88,11 @@ function History() {
               >
                 <span className="flex items-baseline justify-between gap-3">
                   <span className="font-medium">{line.title}</span>
-                  <span className="shrink-0 text-sm font-medium">{line.status}</span>
+                  {line.answer ? (
+                    <AnswerChip answer={response?.answer} />
+                  ) : (
+                    <span className="shrink-0 text-sm font-medium">{line.status}</span>
+                  )}
                 </span>
                 <span className="text-muted-foreground text-sm">
                   {[line.customer, line.date, line.range].filter(Boolean).join(' · ')}
@@ -109,6 +122,10 @@ export function HomePage() {
   const gate = useNewEstimateGate(sender)
   const profile = useTraderProfile(user.id, sender.kind === 'business')
   const history = useEstimateHistory(user.id)
+  // Answers he has not opened yet (round 13): their card ranks first of all cards.
+  const responses = useEstimateResponses()
+  const fresh = unseen(responses.data ?? [])
+  const answersAbove = fresh.length > 0 && answersCardAbove(fresh)
   const needsPicks =
     sender.kind === 'business' &&
     profile.data !== undefined &&
@@ -133,6 +150,8 @@ export function HomePage() {
         {sender.kind === 'business' && <BalanceSlot />}
       </div>
 
+      {answersAbove && <AnswersCard rows={fresh} entries={history.data ?? []} />}
+
       {gate.kind === 'top_up' ? (
         <AddCreditAction reason={gate.reason} />
       ) : (
@@ -152,7 +171,9 @@ export function HomePage() {
        * a time: the install card (once per phone), else after the first send "Plan your year",
        * then "Tell us about your business" (UX review 6, findings 8 and grade 4).
        */}
-      {installDue ? (
+      {fresh.length > 0 ? (
+        !answersAbove && <AnswersCard rows={fresh} entries={history.data ?? []} />
+      ) : installDue ? (
         <InstallHint />
       ) : (
         sender.kind === 'business' && sentOne && <AfterFirstSendCard userId={user.id} />

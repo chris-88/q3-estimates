@@ -1,8 +1,10 @@
 import type { Page, Route } from '@playwright/test'
 import {
+  RESPONSE_MESSAGE_MAX,
   buildPublicSnapshot,
   asHouseEstimate,
   canPublish,
+  cleanResponseMessage,
   houseIdentity,
   readScope,
   type PricingState,
@@ -31,6 +33,12 @@ export type EstimatesWorld = {
   houseAdmin: boolean
   /** Milliseconds each estimate update takes, as on a slow connection. */
   slowWritesMs: number
+  /** estimate_responses (round 13): one per link; `token` ties it to the link here only. */
+  responses: (Record<string, unknown> & { token: string })[]
+  /** public-estimate-respond answers 429 / goes offline, for the customer page's error states. */
+  respondFails: 'rate_limited' | 'offline' | null
+  /** Each public-estimate-respond request, as sent. */
+  respondCalls: Record<string, unknown>[]
   /** The trader's own trader_profiles row (null: an account from before the two questions). */
   profile: Record<string, unknown> | null
   attributionCalls: Record<string, unknown>[]
@@ -71,6 +79,9 @@ export function newEstimatesWorld(): EstimatesWorld {
     prefillCalls: [],
     houseAdmin: false,
     slowWritesMs: 0,
+    responses: [],
+    respondFails: null,
+    respondCalls: [],
     // An account that has answered the two questions; tests of the interstitial set null.
     profile: {
       trades: ['plasterer'],
@@ -314,6 +325,30 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       rows.slice(offset, offset + limit).map((r) => ({ ...r, total_count: rows.length })),
     )
   })
+  // estimate_responses: the owner reads; nobody writes but the function (round 13).
+  await page.route('**/rest/v1/estimate_responses**', (route) => {
+    if (route.request().method() !== 'GET') return json(route, 403, { code: '42501' })
+    const url = new URL(route.request().url())
+    const rows = filterRows(
+      ew.responses.map(({ token: _token, ...row }) => row),
+      url.searchParams,
+    )
+    return json(
+      route,
+      200,
+      [...rows].sort((a, b) => String(b.answered_at).localeCompare(String(a.answered_at))),
+    )
+  })
+  await page.route('**/rest/v1/rpc/mark_responses_seen', (route) => {
+    const { p_estimate_id } = (route.request().postDataJSON() ?? {}) as { p_estimate_id?: string }
+    let n = 0
+    for (const row of ew.responses)
+      if (row.seen_at == null && (!p_estimate_id || row.estimate_id === p_estimate_id)) {
+        row.seen_at = new Date().toISOString()
+        n += 1
+      }
+    return json(route, 200, n)
+  })
   await page.route('**/rest/v1/rpc/mark_estimate_shared', (route) => {
     const { p_estimate_id } = route.request().postDataJSON() as { p_estimate_id: string }
     const e = ew.estimates.find((x) => x.id === p_estimate_id)
@@ -494,6 +529,19 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       return json(route, 200, { status: 'revoked', revokedLinks })
     }
 
+    const stored = (token: unknown) => {
+      const row = ew.responses.find((x) => x.token === token)
+      return row
+        ? {
+            answer: row.answer,
+            message: row.message,
+            answeredAt: row.answered_at,
+            // A newer release may add fields; the page must not mind.
+            ...(row.extra as object | undefined),
+          }
+        : null
+    }
+
     if (name === 'public-estimate') {
       const l = link(body.token)
       if (!l) return json(route, 200, { status: 'not_available' })
@@ -502,7 +550,43 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         status: 'available',
         business: { name: b.name, logoUrl: null, initials: b.initials },
         ...(ew.house ? { house: true } : {}),
+        response: stored(body.token),
       })
+    }
+
+    if (name === 'public-estimate-respond') {
+      ew.respondCalls.push(body)
+      if (ew.respondFails === 'rate_limited') return json(route, 429, { error: 'rate_limited' })
+      if (ew.respondFails === 'offline') return route.abort('internetdisconnected')
+      const l = link(body.token)
+      const e = l && ew.estimates.find((x) => x.id === l.estimate_id)
+      // Superseded (not the estimate's current version) reads like any unavailable link.
+      if (!l || !e || e.current_version_id !== l.version_id)
+        return json(route, 200, { status: 'not_available' })
+      if (!l.first_viewed_at) return json(route, 409, { error: 'not_viewed' })
+      const answer = body.answer
+      if (answer !== 'wants_quote' && answer !== 'declined')
+        return json(route, 400, { error: 'bad_request' })
+      const message = cleanResponseMessage(body.message)
+      if (message !== null && [...message].length > RESPONSE_MESSAGE_MAX)
+        return json(route, 400, { error: 'bad_request', reason: 'message_too_long' })
+      const existing = ew.responses.find((x) => x.token === body.token)
+      if (existing) {
+        if (existing.answer !== answer)
+          return json(route, 409, { error: 'conflict', response: stored(body.token) })
+        return json(route, 200, { status: 'answered', response: stored(body.token) })
+      }
+      ew.responses.push({
+        token: String(body.token),
+        id: crypto.randomUUID(),
+        estimate_id: e.id,
+        version_id: l.version_id,
+        answer,
+        message,
+        answered_at: new Date().toISOString(),
+        seen_at: null,
+      })
+      return json(route, 200, { status: 'answered', response: stored(body.token) })
     }
 
     if (name === 'public-estimate-view') {
@@ -527,6 +611,7 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       return json(route, 200, {
         status: 'viewed',
         estimate: { ...(version?.snapshot as object), ...(nextStep ? { nextStep } : {}) },
+        response: stored(body.token),
       })
     }
 
