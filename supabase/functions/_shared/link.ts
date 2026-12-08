@@ -30,6 +30,7 @@ const TOKEN = /^[A-Za-z0-9_-]{43}$/
 const ROUTED = /^[A-Za-z0-9_-]{16,200}$/
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
 const DESCRIPTION = 'Tap to open the estimate.'
+const QUOTE_DESCRIPTION = 'Tap to open the quote.'
 
 export type LinkDeps = { db: Db; storage: Storage | null; addressSecret: string }
 
@@ -132,6 +133,7 @@ function imageMeta(token: string | null, picture: Picture) {
 
 export function previewHtml(token: string | null, p: Preview): string {
   const to = destination(token, p.route)
+  const description = p.route === 'q' ? QUOTE_DESCRIPTION : DESCRIPTION
   const image = imageMeta(token, p.picture)
   const self = token && ROUTED.test(token) ? `${LINK_ORIGIN}/${token}` : `${LINK_ORIGIN}/`
   const e = escapeHtml
@@ -148,7 +150,7 @@ export function previewHtml(token: string | null, p: Preview): string {
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Q3 Estimates">
 <meta property="og:title" content="${e(p.title)}">
-<meta property="og:description" content="${e(DESCRIPTION)}">
+<meta property="og:description" content="${e(description)}">
 <meta property="og:url" content="${e(self)}">
 <meta property="og:image" content="${e(image.url)}">
 <meta property="og:image:secure_url" content="${e(image.url)}">
@@ -158,7 +160,7 @@ export function previewHtml(token: string | null, p: Preview): string {
 <meta property="og:image:alt" content="${e(p.title)}">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="${e(p.title)}">
-<meta name="twitter:description" content="${e(DESCRIPTION)}">
+<meta name="twitter:description" content="${e(description)}">
 <meta name="twitter:image" content="${e(image.url)}">
 <meta http-equiv="refresh" content="0;url=${e(to)}">
 <style>body{font-family:system-ui,sans-serif;margin:2rem;color:#171717}a{color:#000}</style>

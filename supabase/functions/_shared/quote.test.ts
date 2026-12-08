@@ -375,6 +375,7 @@ Deno.test(
     )
     assert(html.includes('<meta property="og:title" content="Quote from Doyle Plumbing">'))
     assert(html.includes(`https://est.q3interiors.ie/#/q/${token}`))
+    assert(html.includes('<meta property="og:description" content="Tap to open the quote.">'))
     for (const price of ['9,800', '980000', '9800'])
       assert(!html.includes(price), `price ${price} in the preview`)
     assertEquals(db.quoteLinks.get(await sha256Hex(token))?.views, 0, 'the preview is never a view')
