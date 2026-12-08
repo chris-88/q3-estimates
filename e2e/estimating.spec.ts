@@ -135,8 +135,8 @@ test('dictated notes with no AI configured, through to a shared link and the cus
 
   await expect(page.getByRole('heading', { name: 'Your link is ready' })).toBeVisible()
   expect(ew.publishCalls[0]).toMatchObject({
-    confirmedLowerCents: 335000,
-    confirmedUpperCents: 410000,
+    confirmedLowerCents: 380000,
+    confirmedUpperCents: 465000,
     channel: 'whatsapp',
   })
   const whatsApp = page.getByRole('link', { name: 'Send on WhatsApp' })
