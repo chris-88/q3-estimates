@@ -401,3 +401,43 @@ test('a house member sees no Send a quote', async ({ page }) => {
   await page.goto(`/#/estimates/${A}/quote`)
   await expect(page).toHaveURL(new RegExp(`#/estimates/${A}$`))
 })
+
+test("a quote straight after the ask: one card for the job, the quote's", async ({ page }) => {
+  ew.estimates.push(draft(A))
+  await signIn(page)
+  const estimateToken = await sendEstimate(page, A)
+  await askForQuote(page, estimateToken)
+  // Straight to the quote, without opening the job first.
+  const quoteToken = await sendQuote(page, A, '9800')
+  await expect.poll(() => ew.responses[0]?.seen_at ?? null).not.toBeNull()
+  await page.goto(`/#/q/${quoteToken}`)
+  await page.reload()
+  await page.getByRole('button', { name: 'Accept the quote' }).click()
+  await page.getByRole('button', { name: 'Send: I accept the quote' }).click()
+  await expect(page.getByText(/^You accepted this quote on/)).toBeVisible()
+  // Even with the estimate's answer still unseen, the job reads as its quote only.
+  const row = ew.responses[0]
+  if (row) row.seen_at = null
+  await page.goto('/#/home')
+  await expect(
+    page.getByRole('region', {
+      name: 'Aoife Byrne accepted your quote for Bathroom refit: €9,800',
+    }),
+  ).toBeVisible()
+  await expect(page.getByText(/customers answered/)).toHaveCount(0)
+})
+
+test('the job screen never shows the outlined Send a quote before the answers are in', async ({
+  page,
+}) => {
+  ew.estimates.push(draft(A))
+  await signIn(page)
+  const token = await sendEstimate(page, A)
+  await askForQuote(page, token)
+  await page.goto(`/#/estimates/${A}`)
+  await expect(page.getByRole('link', { name: 'Send a quote' })).toHaveCount(1)
+  await expect(page.getByRole('link', { name: 'Send a quote' })).toHaveCSS(
+    'background-color',
+    'rgb(0, 0, 0)',
+  )
+})

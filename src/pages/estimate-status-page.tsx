@@ -346,14 +346,19 @@ export function EstimateStatusPage() {
         )}
       </EstimatePart>
       {/* No answer, or a no: a quote can still be sent, but nothing pushes it. */}
-      {!house && !quote && answerKind(answer?.answer) !== 'wants_quote' && (
-        <Link
-          to={`/estimates/${row.id}/quote`}
-          className={cn(buttonVariants({ variant: 'outline' }), 'h-12 w-full text-base')}
-        >
-          Send a quote
-        </Link>
-      )}
+      {/* Only once both are in, so the outlined button never flashes before the filled one. */}
+      {!house &&
+        quotes.isSuccess &&
+        responses.isSuccess &&
+        !quote &&
+        answerKind(answer?.answer) !== 'wants_quote' && (
+          <Link
+            to={`/estimates/${row.id}/quote`}
+            className={cn(buttonVariants({ variant: 'outline' }), 'h-12 w-full text-base')}
+          >
+            Send a quote
+          </Link>
+        )}
     </AppLayout>
   )
 }

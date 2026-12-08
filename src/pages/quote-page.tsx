@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEstimate } from '@/api/estimates'
+import { useMarkResponsesSeen } from '@/api/responses'
 import { FunctionError } from '@/api/functions'
 import { publishQuote, quoteSummariesKey, useSentEstimate, type SentEstimate } from '@/api/quotes'
 import { AppLayout } from '@/components/layout'
@@ -104,6 +105,7 @@ function Compose({ row, sent }: { row: EstimateRow; sent: SentEstimate }) {
   const id = useId()
   const sender = useSender()
   const queryClient = useQueryClient()
+  const markEstimateAnswersSeen = useMarkResponsesSeen()
   const identity = senderIdentity(sender)
   const tax = effectiveTax(estimateForPublish(row), identity)
   const title = readScope(row.draft).title ?? 'the job'
@@ -171,6 +173,8 @@ function Compose({ row, sent }: { row: EstimateRow; sent: SentEstimate }) {
         channel: row.channel === 'whatsapp' || row.channel === 'email' ? row.channel : 'share',
       })
       void queryClient.invalidateQueries({ queryKey: quoteSummariesKey })
+      // Sending the quote is acting on the estimate's answer: its Home card is done with.
+      markEstimateAnswersSeen.mutate(row.id)
       setPublished(result)
     } catch (error) {
       setProblem(publishProblem(error))

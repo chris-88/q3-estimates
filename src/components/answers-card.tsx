@@ -54,9 +54,11 @@ export function cardItems(
   responses: readonly EstimateResponseRow[],
   quotes: readonly QuoteSummaryRow[],
 ): CardItem[] {
+  // A job with a quote has moved on: its estimate answer is superseded by the quote's.
+  const quoted = new Set(quotes.map((q) => q.estimate_id))
   const items: CardItem[] = [
     ...responses
-      .filter((r) => r.seen_at === null)
+      .filter((r) => r.seen_at === null && !quoted.has(r.estimate_id))
       .map((r) => ({
         key: `e-${r.id}`,
         estimateId: r.estimate_id,
