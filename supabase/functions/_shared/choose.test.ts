@@ -167,6 +167,14 @@ Deno.test('the view offers the three options without exact figures', async () =>
     ],
   )
   assert(!JSON.stringify(options).includes('exactCents'))
+  assertEquals(
+    options.map((o) => o.deposit),
+    [
+      { pct: 10, cents: 42_000 },
+      { pct: 10, cents: 44_000 },
+      { pct: 10, cents: 46_500 },
+    ],
+  )
   const landing = (
     await handlePublicEstimate(req(), { token }, { db, storage: null, addressSecret: 's' })
   ).body as Record<string, unknown>

@@ -743,6 +743,21 @@ deposit: { pct: 10, cents } } }`: in one transaction the choice is stored and qu
   shows the range basic–top with the yes and no; its yes gets `409 options_estimate`, shown as a
   general error; its no works. Range estimates and Q3's own are unchanged everywhere.
 
+### For the app builder (round 15c)
+
+The server now gives the figures the app was working out itself (all optional; older bundles
+ignore them):
+
+- `public-estimate-view` `options[].deposit`: `{ pct: 10, cents }`, 10% of that option's rounded
+  `priceCents`, half-up to the cent (`depositFor` in `src/lib/pricing`, the same rule the stored
+  quote uses). Use it on the confirm panel and on a reopened link.
+- `public-quote` (by `token` or `estimateToken`), status `quote`: `origin` (`customer_choice` for
+  a quote sent by a pick, else `trader`), `option` (`{ key, name, summary, points }` or null) and
+  `deposit` (`{ pct, cents }` or null), as stored on the quote. Stop inferring the origin from the
+  version number.
+- `responseLabel(answer, optionName?)` reads `chose` as "Chose <option name>", or "Chose an option"
+  without a name (`quote_summaries().option_name`, or the view's option for this link).
+
 ## States
 
 `ESTIMATE_STATES` (`src/lib/estimate/state.ts`, mirrored by `private.next_state` in SQL):

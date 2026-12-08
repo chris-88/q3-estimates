@@ -51,3 +51,12 @@ export function optionPrices(basicCents: number): OptionPrice[] {
     return { key, exactCents: Number(exact), cents: Number(rounded) }
   })
 }
+
+/** The deposit the brief states on a chosen option's quote (never taken by the tool). */
+export const DEPOSIT_PCT = 10
+
+/** 10% of a rounded price, to the cent, half-up (the same as the stored quote's). */
+export function depositFor(priceCents: number): { pct: number; cents: number } {
+  const cents = (BigInt(priceCents) * BigInt(DEPOSIT_PCT) * 2n + 100n) / 200n
+  return { pct: DEPOSIT_PCT, cents: Number(cents) }
+}

@@ -20,7 +20,16 @@ export const RESPONSE_LABELS: Record<ResponseAnswer | 'unknown', string> = {
 }
 
 /** The label for a stored answer; one from a newer release reads "Answered". */
-export function responseLabel(answer: unknown): string {
+/**
+ * The label for a stored answer; one from a newer release reads "Answered". Round 15: a choice
+ * among three options (`chose`) reads "Chose <option name>" from the stored name, or "Chose an
+ * option" when the name is missing.
+ */
+export function responseLabel(answer: unknown, optionName?: string | null): string {
+  if (answer === 'chose') {
+    const name = typeof optionName === 'string' ? optionName.trim() : ''
+    return name ? `Chose ${name}` : 'Chose an option'
+  }
   return typeof answer === 'string' && (RESPONSE_ANSWERS as readonly string[]).includes(answer)
     ? RESPONSE_LABELS[answer as ResponseAnswer]
     : RESPONSE_LABELS.unknown

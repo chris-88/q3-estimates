@@ -187,6 +187,9 @@ async function present(read: QuoteRead, deps: PublicQuoteDeps) {
     },
     response: read.response,
     answersEnabled: deps.answersEnabled,
+    origin: read.origin ?? 'trader',
+    option: read.option ?? null,
+    deposit: read.deposit ?? null,
   }
 }
 

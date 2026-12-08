@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { OPTION_RULE_VERSION, optionPrices } from './index.ts'
+import { depositFor, OPTION_RULE_VERSION, optionPrices } from './index.ts'
 
 const cents = (basic: number) => optionPrices(basic).map((o) => o.cents)
 
@@ -47,5 +47,12 @@ describe('three options from the basic', () => {
   it('refuses a price that is not whole cents', () => {
     expect(() => optionPrices(0)).toThrow()
     expect(() => optionPrices(10.5)).toThrow()
+  })
+
+  it('round 15c: the deposit is 10% of the rounded price, to the cent, half-up', () => {
+    expect(depositFor(440_000)).toEqual({ pct: 10, cents: 44_000 })
+    expect(depositFor(465_000)).toEqual({ pct: 10, cents: 46_500 })
+    expect(depositFor(1_005)).toEqual({ pct: 10, cents: 101 })
+    expect(depositFor(1_004)).toEqual({ pct: 10, cents: 100 })
   })
 })

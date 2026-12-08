@@ -364,6 +364,8 @@ export const PublicViewResponseSchema = z.discriminatedUnion('status', [
           summary: z.string(),
           points: z.array(z.string()),
           priceCents: z.number(),
+          /** Round 15c: the deposit a pick of this option states (10% of priceCents). */
+          deposit: z.object({ pct: z.number(), cents: z.number() }).optional(),
         }),
       )
       .optional(),

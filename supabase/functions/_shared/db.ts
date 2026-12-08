@@ -165,6 +165,14 @@ export function createDb(): Db {
         versionNumber: Number(v.version_number),
         validUntil: String(v.valid_until),
         sentAt: iso(v.sent_at),
+        origin: typeof v.origin === 'string' ? v.origin : 'trader',
+        option:
+          (v.option as { key: string; name: string; summary: string; points: string[] } | null) ??
+          null,
+        deposit:
+          v.deposit_cents == null
+            ? null
+            : { pct: Number(v.deposit_pct), cents: Number(v.deposit_cents) },
         response: resp
           ? {
               answer: String(resp.answer),
