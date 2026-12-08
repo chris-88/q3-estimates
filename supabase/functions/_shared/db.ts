@@ -189,6 +189,10 @@ export function createDb(): Db {
       const [r] = await q`select private.resolve_link(${tokenHash}) as link`
       return link(r)
     },
+    async peekLink(tokenHash) {
+      const [r] = await q`select private.peek_link(${tokenHash}) as link`
+      return link(r)
+    },
     async recordView(tokenHash) {
       const [r] = await q`select private.record_view(${tokenHash}) as link`
       return link(r)

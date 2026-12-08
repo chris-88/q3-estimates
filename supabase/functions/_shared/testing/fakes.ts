@@ -108,6 +108,14 @@ export class FakeDb implements Db {
       l && !l.revoked ? { snapshot: l.snapshot, logoPath: l.logoPath, linkId: l.estimateId } : null,
     )
   }
+  /** Links whose expiry has passed: peekLink answers null for them, as the SQL does. */
+  expired = new Set<string>()
+  peeks = 0
+  peekLink(tokenHash: string): Promise<ResolvedLink | null> {
+    this.peeks += 1
+    if (this.expired.has(tokenHash)) return Promise.resolve(null)
+    return this.resolveLink(tokenHash)
+  }
   async recordView(tokenHash: string) {
     const r = await this.resolveLink(tokenHash)
     const l = this.links.get(tokenHash)
@@ -218,6 +226,11 @@ export class FakeStorage implements Storage {
   }
   signLogo(path: string) {
     return Promise.resolve(`https://api.example.com/storage/v1/object/sign/logos/${path}?token=t`)
+  }
+  logos = new Map<string, { bytes: Uint8Array; contentType: string }>()
+  getLogo(path: string, maxBytes: number) {
+    const logo = this.logos.get(path)
+    return Promise.resolve(logo && logo.bytes.length <= maxBytes ? logo : null)
   }
 }
 
