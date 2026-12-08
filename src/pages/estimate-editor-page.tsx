@@ -75,8 +75,12 @@ export function EstimateEditorPage() {
   const { id = '' } = useParams()
   const estimate = useEstimate(id)
   // Changes made just before leaving may still be on their way: open on them, not before them.
+  // Only the opening waits. Once the editor is up its own saves must never take it off the screen:
+  // that dropped the focus and the scroll position at every pause in typing.
   const writing = useEstimateWriting(id)
-  if (writing) {
+  const [openedId, setOpenedId] = useState(writing ? null : id)
+  if (!writing && openedId !== id) setOpenedId(id)
+  if (openedId !== id) {
     return (
       <AppLayout>
         <LoadingBlock label="Saving your last changes" />

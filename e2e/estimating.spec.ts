@@ -241,6 +241,33 @@ test('nothing in the app asks for the microphone', async ({ page }) => {
   expect(await page.evaluate(() => (window as unknown as { micAsked: number }).micAsked)).toBe(0)
 })
 
+test('saving never takes the editor off the screen: the field keeps the focus', async ({
+  page,
+}) => {
+  await signIn(page)
+  await page.getByRole('link', { name: 'New estimate' }).click()
+  await page.getByLabel('The job').fill('Replace the bathroom suite in Phibsboro.')
+  await page.getByRole('button', { name: 'Read my notes' }).click()
+  const materials = page.getByLabel('Materials (€)')
+  await expect(materials).toBeVisible()
+
+  // A real connection takes a moment to write; the editor stays put while it does.
+  ew.slowWritesMs = 600
+  await materials.click()
+  await materials.pressSequentially('12')
+  await expect(page.getByText('Saving…')).toBeVisible()
+  await expect(page.getByText('Saving your last changes')).toHaveCount(0)
+  await expect(materials).toBeFocused()
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await expect(materials).toBeFocused()
+  // Typing carries on in the same field after the save.
+  await materials.pressSequentially('00')
+  await expect(materials).toHaveValue('1200')
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await expect(materials).toBeFocused()
+  ew.slowWritesMs = 0
+})
+
 test('edits made just before leaving the estimate are kept (UX review 6, finding 2)', async ({
   page,
 }) => {
