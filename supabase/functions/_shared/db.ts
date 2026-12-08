@@ -111,6 +111,9 @@ export function createDb(): Db {
       }
       return stored
     },
+    async noteResponseEmailError(responseId, error) {
+      await q`select private.note_response_email_error(${responseId}, ${error})`
+    },
     async claimResponseEmail(responseId) {
       const [r] = await q`select private.claim_response_email(${responseId}) as r`
       const v = r?.r as Record<string, unknown> | null

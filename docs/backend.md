@@ -439,7 +439,10 @@ default null)` (signed in; marks one estimate's answers, or all, and returns how
   one GoTrue sends sign-in codes with (`supabase/functions/_shared/smtp.ts`: implicit TLS on 465,
   else STARTTLS when offered; AUTH PLAIN only over TLS). The functions read `Q3E_SMTP_HOST`,
   `Q3E_SMTP_PORT`, `Q3E_SMTP_USER`, `Q3E_SMTP_PASS`, `Q3E_SMTP_FROM`, `Q3E_SMTP_SENDER_NAME`;
-  without a host and from address nothing is sent or claimed.
+  without a host and from address nothing is sent or claimed. When the server refuses, the code
+  and its reply (addresses cut to their domain, SMTP settings replaced by `[setting]`, at most 200
+  characters; never the body or a token) go to the functions log (`answer email failed: …`) and
+  to `estimate_responses.email_error` (migration `20261208160000`).
 - **Q3's own estimates** (`enquiry_ref` set): an `estimate_event` of kind `answered` over the
   bridge, with `answer`, `message` (at most 500) and `at` (when the customer answered), beside the
   usual `enquiry_id`, `staff_email`, `estimate_id`, `version`, `vat_label`. Queued in the outbox

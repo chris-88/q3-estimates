@@ -132,6 +132,9 @@ select pg_temp.expect(private.link_response((select id from public.share_links w
 create temp table rid as select (r ->> 'response_id')::uuid as id from first;
 select pg_temp.expect(private.claim_response_email((select id from rid)) ->> 'to' = 'office@example.com', 'claimed');
 select pg_temp.expect((private.claim_response_email((select id from rid)) ->> 'job_title') is null, 'never twice');
+select private.note_response_email_error((select id from rid), 'smtp_data_550: 550 5.1.1 <…@example.com> rejected');
+select pg_temp.expect((select email_error from public.estimate_responses where id = (select id from rid))
+  = 'smtp_data_550: 550 5.1.1 <…@example.com> rejected', 'the refusal is kept beside the claim');
 
 -- The bridge: an enquiry-linked estimate queues `answered` with the answer and message.
 select private.record_view(pg_temp.h('t-enq'));

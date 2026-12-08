@@ -5,7 +5,16 @@ import { deliverOutbox } from './house.ts'
 import { notifyAnswer } from './notify.ts'
 import { handlePublicEstimate, handlePublicRespond, handlePublicView } from './public.ts'
 import { COPY, responseEmail } from './response-email.ts'
-import { buildMessage, encodeWord, sendMail, type Conn, type Mail, type Mailer } from './smtp.ts'
+import {
+  buildMessage,
+  encodeWord,
+  maskReply,
+  sendMail,
+  SmtpError,
+  type Conn,
+  type Mail,
+  type Mailer,
+} from './smtp.ts'
 import { ESTIMATE, FakeDb, OWNER } from './testing/fakes.ts'
 
 const SNAPSHOT = {
@@ -442,3 +451,54 @@ Deno.test('the message: encoded headers, both parts, no header injection', () =>
   assert(text.includes('Content-Type: text/html; charset=utf-8'))
   assert(text.includes('Date: Tue, 08 Dec 2026 12:00:00 +0000'))
 })
+
+Deno.test(
+  'a refusal is kept masked: addresses to their domain, settings hidden, 200 at most',
+  () => {
+    const settings = ['smtp.relay.example.net', 'relay-user', 'p4ssw0rd!', 'noreply@q3.example.com']
+    const masked = maskReply(
+      [
+        '550-5.7.1 <office@example.com>: Recipient address rejected by smtp.relay.example.net',
+        '550 5.7.1 sender noreply@q3.example.com user relay-user pass p4ssw0rd!\u0007 see https://x.example.org',
+      ],
+      settings,
+    )
+    assertEquals(
+      masked,
+      '550-5.7.1 <…@example.com>: Recipient address rejected by [setting] 550 5.7.1 sender [setting] user [setting] pass [setting] see https://x.example.org',
+    )
+    for (const v of [...settings, 'office@']) assert(!masked.includes(v), v)
+    assertEquals([...maskReply(['550 ' + 'é'.repeat(400)], [])].length, 200)
+  },
+)
+
+Deno.test(
+  'a 550 after DATA carries the masked reply, and notifyAnswer stores and logs it',
+  async () => {
+    const s = fakeSmtp([
+      '220 ready\r\n',
+      '250-smtp.example.com\r\n250-STARTTLS\r\n250 AUTH PLAIN\r\n',
+      '220 go ahead\r\n',
+      '250-smtp.example.com\r\n250 AUTH PLAIN\r\n',
+      '235 ok\r\n',
+      '250 ok\r\n',
+      '250 ok\r\n',
+      '354 send\r\n',
+      '550 5.1.1 <office@example.com> mailbox unavailable at smtp.example.com\r\n',
+    ])
+    const err = await assertRejects(() => sendMail(config, mail, s.transport), SmtpError)
+    assertEquals(err.code, 'smtp_data_550')
+    assertEquals(err.reason, '550 5.1.1 <…@example.com> mailbox unavailable at [setting]')
+
+    const { token, db, deps, answered } = await setup()
+    await handlePublicRespond(req(), { token, answer: 'declined' }, deps)
+    const id = answered[0]!.responseId
+    const refusing: Mailer = { send: () => Promise.reject(err) }
+    assertEquals(await notifyAnswer(db, refusing, id), 'failed')
+    assertEquals(
+      db.emailErrors.get(id),
+      'smtp_data_550: 550 5.1.1 <…@example.com> mailbox unavailable at [setting]',
+    )
+    assert(!db.emailErrors.get(id)!.includes(token))
+  },
+)
