@@ -4,6 +4,7 @@
 // expired and revoked tokens all get the same `not_available` answer. Tokens travel in the POST
 // body, never the URL, so no gateway or proxy log holds one.
 import {
+  EstimateOptionsSchema,
   formatQuoteNumber,
   isNextStepUrl,
   PublicRequestSchema,
@@ -62,6 +63,24 @@ async function quoteNotice(link: ResolvedLink, deps: PublicDeps) {
   return q ? { quote: { quoteNumber: formatQuoteNumber(q.quoteNumber), sentAt: q.sentAt } } : {}
 }
 
+/** Round 15: an options estimate's three options for the customer (no exact figures). */
+async function optionsFor(link: ResolvedLink, deps: PublicDeps) {
+  if (!link.linkId) return {}
+  const stored = await deps.db.versionOptions(link.linkId).catch(() => null)
+  const parsed = stored ? EstimateOptionsSchema.safeParse(stored) : null
+  if (!parsed?.success) return {}
+  return {
+    presentation: 'options',
+    options: parsed.data.items.map((i) => ({
+      key: i.key,
+      name: i.name,
+      summary: i.summary,
+      points: i.points,
+      priceCents: i.priceCents,
+    })),
+  }
+}
+
 /** The stored snapshot, re-checked against the strict allowlist before it leaves. */
 function allowlisted(snapshot: unknown, logo: string | null) {
   const parsed = PublicSnapshotSchema.safeParse(snapshot)
@@ -118,7 +137,9 @@ export async function handlePublicView(
   const response = await storedResponse(link, deps)
   // Round 13d: the latest answer on an earlier version, only when there is one.
   const earlier = link.linkId ? await deps.db.earlierResponse(link.linkId).catch(() => null) : null
+  const offered = await optionsFor(link, deps)
   const extra = {
+    ...offered,
     ...(earlier ? { earlierResponse: earlier } : {}),
     ...(await quoteNotice(link, deps)),
   }
@@ -152,6 +173,8 @@ export async function handlePublicRespond(
   if (r.outcome === 'not_viewed') return fail('not_viewed', 409)
   // Round 14: once a quote is sent, the customer answers the price, not the range.
   if (r.outcome === 'quote_sent') return fail('quote_sent', 409)
+  // Round 15: an options estimate is answered by picking an option (public-estimate-choose).
+  if (r.outcome === 'options_estimate') return fail('options_estimate', 409)
   const response = { answer: r.answer, message: r.message, answeredAt: r.answeredAt }
   if (r.outcome === 'conflict') return fail('conflict', 409, { response })
   if (r.created) deps.afterAnswer?.({ responseId: r.responseId, estimateId: r.estimateId })

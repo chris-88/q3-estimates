@@ -31,3 +31,12 @@ export {
 } from './vat.ts'
 export { taxLabel, TAX_MODES, type TaxLabelResult, type TaxMode } from './tax.ts'
 export { formatEuro, formatEuroRange, formatEuroWhole, formatMicros } from './format.ts'
+export {
+  OPTION_KEYS,
+  OPTION_RULE_VERSION,
+  OPTION_UPLIFT_PCT,
+  optionPrices,
+  type OptionKey,
+  type OptionPrice,
+  type OptionRuleVersion,
+} from './options.ts'

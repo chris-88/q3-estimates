@@ -630,6 +630,119 @@ valid_until, sent_at, viewed_at, state, response_id, answer, message, answered_a
 - The share message and anything sent in it must carry no price (the brief's line), as the
   preview does not.
 
+## Three options (round 15, proof of concept)
+
+Chris, 2026-12-08 (vault `q3-estimates-three-options-brief`, `q3-ux-review-9-three-options` and
+the coordinator's rulings): a tradesman's estimate may offer three options; the customer picks
+one or says no; picking one sends a quote at that price straight away, already accepted, with a
+10% deposit stated. Migration `20261208220000_three_options`.
+
+### Prices (`src/lib/pricing/options.ts`, rule `basic-plus5-plus10-rounded-rising-v1`)
+
+- **basic** exact = the worked-out `centralCents` (VAT-inclusive where VAT is added; the typed
+  price in Single mode); **middle** exact = basic x 1.05; **top** exact = basic x 1.10, each whole
+  cents, half-up once (BigInt).
+- Each is rounded as the range is (`roundEnd`: nearest €10 under €2,000, €50 from €2,000), and
+  keeps its exact figure beside it.
+- **Always rising:** when rounding would make an option equal to (or below) the one before, which
+  only happens on small prices (roughly under €300), it is raised one rounding step above it. A
+  basic under €10 keeps the range's €10 floor. Examples: €4,213.69 gives €4,200 / €4,400 / €4,650
+  (exact 4,213.69 / 4,424.37 / 4,635.06); €100 gives €100 / €110 / €120; €40 gives €40 / €50 /
+  €60.
+- `optionPrices(basicCents)` returns `{ key, exactCents, cents }` for basic, middle, top. "Your
+  year" is untouched. The percentages are fixed for the proof of concept.
+
+### The words (`src/lib/estimate/options.ts`, copy `options-copy-v1`)
+
+- `option-copy.data.ts` is the reviewer's file as it stands (22 keys: every trade, `other`,
+  `general`; names Standard / Upgraded / Premium). `defaultOptionWords(trade)` gives the three
+  options' words from any key (`general` for unknown or none); `optionCopyTrade` names the key used.
+- The screen may pick any trade's copy and edit the words per estimate. Caps (cleaned to one line):
+  name 40, summary 140, 1 to 5 points of 140 (`OptionWordsSchema`).
+
+### Publishing with options
+
+- `publish` takes `PublishWithOptionsRequestSchema`: the round 2 request plus `presentation:
+'options'` and `options: { trade?, words? }` (three `OptionWords`, one per key). Without
+  `presentation` (any older app) the estimate is a range estimate exactly as before.
+- With options: no ± range is needed (`range_pct` may be unset); the confirmed figures are the
+  **rounded basic and top prices** (`confirmedLowerCents`, `confirmedUpperCents`), and
+  `price_changed` answers with them. Words default to `options.trade`'s copy, else the business's
+  first trade (`trader_profiles.trades[0]`), else `general`.
+- Stored with the version, immutable, in `estimate_version_options` (`version_id`, `options`:
+  `{ ruleVersion, copyVersion, trade, items: [{ key, name, summary, points, exactCents,
+priceCents, stepCents, upliftPct }] }`; `EstimateOptionsSchema`). No row = a range estimate. The
+  version's `lower_cents` / `upper_cents` and its snapshot range are the basic and top prices, so
+  older pages show a range.
+- `403 not_for_house` for Q3's own estimates, which keep the range, the yes or no and the next step.
+  Holds and the €1 rule are unchanged.
+
+### The customer's page
+
+- `public-estimate-view` (after the view, never the landing) adds `presentation: 'options'` and
+  `options: [{ key, name, summary, points, priceCents }]` (no exact figures) for an options
+  estimate, and `response.optionKey` once chosen. After a choice the job's quote shows through the
+  round 14 `quote` notice and `public-quote { estimateToken }`; the options are not offered again
+  on that link.
+- `public-estimate-choose` (anon key): `{ token, choice: 'basic' | 'middle' | 'top' | 'declined',
+message? }` (message cleaned, at most 500).
+  - `200 { status: 'chose', response: { answer: 'chose', optionKey, message, answeredAt }, quote:
+{ quoteNumber, priceCents, taxLabel, validUntil, option: { key, name, summary, points },
+deposit: { pct: 10, cents } } }`: in one transaction the choice is stored and quote version 1
+    sent for the job at the option's stored price (number from the business counter, good for 30
+    days, origin `customer_choice`, already `accepted`, the option's words and the deposit stored
+    on it; deposit = 10% of the rounded price, half-up, to the cent). The quote's own link token is
+    given to nobody: the page reads it with `public-quote { estimateToken }`.
+  - `200 { status: 'answered', response }` for a no (no quote).
+  - The same choice again is 200 with the stored one; a different one is `409 conflict` with
+    `response` (and `quote` if one was sent). `409 not_viewed`, `409 not_options` (a range
+    estimate), `409 quote_sent` (he sent a quote by hand first), `200 not_available` (unknown,
+    withdrawn, expired, replaced), `400 bad_request`, `429 rate_limited` (30 an hour).
+  - No money effect; concurrent choices make exactly one answer and one quote
+    (`supabase/tests/options_race.sh`).
+- `public-estimate-respond` answers `409 options_estimate` to a yes on an options estimate (a no
+  still works and reads as a no).
+- `public-quote` for an automatic quote also returns the quote as round 14; the option and deposit
+  are in `public-estimate-choose`'s answer and in `quote_summaries`.
+
+### The tradesman's side
+
+- `estimate_responses` rows: `answer` may now be `chose`, with `option_key` and
+  `quote_version_id`; `mark_responses_seen` covers them (the automatic quote's own accepted answer
+  is stored already seen, so one Home card per choice).
+- `quote_summaries()` adds `origin` (`trader` | `customer_choice`), `option_key`, `option_name`,
+  `deposit_cents`.
+- An updated quote sent by hand (`quote-publish`) replaces the automatic one: the job's summary
+  then shows the hand quote (origin `trader`, state `sent` and on through the round 14 accept or
+  no), while the estimate's answer still reads `chose` with its option; the automatic version
+  stays in `quote_versions` as sent. Withdrawing works as round 14.
+- Email on a choice (`CHOICE_COPY`, `supabase/functions/_shared/response-email.ts`): subject
+  "<Name> chose Upgraded: <job>"; body "<Name> chose Upgraded: €4,400.00, VAT included. Quote
+  Q-0001 has been sent.", the message, "Next: take the 10% deposit (€440.00) and agree a start
+  date.", the job link. A no uses the round 13 email. Once per answer.
+
+### For the app builder (round 15)
+
+- Import from `src/lib/pricing`: `optionPrices`, `OPTION_KEYS`, `OPTION_UPLIFT_PCT`,
+  `OPTION_RULE_VERSION`. From `src/lib/estimate`: `PublishWithOptionsRequestSchema`,
+  `OptionWordsSchema`, `defaultOptionWords`, `optionCopyTrade`, `OPTION_COPY_TRADES`,
+  `OPTION_COPY_VERSION`, `buildEstimateOptions` (the preview: rounded price, exact price,
+  `stepCents` and `upliftPct` per option, so no screen does arithmetic), `EstimateOptionsSchema`,
+  `PublicChooseRequestSchema`, `PublicChooseResponseSchema`, `ChosenQuoteSchema`,
+  `ChoiceResponseSchema`, the caps. New error codes: `not_options`, `options_estimate`.
+- Send: send `presentation: 'options'`, `options: { trade, words }`, and confirm with the rounded
+  basic and top prices.
+- **Chip precedence (one per job), highest first:** a quote not withdrawn shows its state (an
+  automatic quote reads accepted from the start: show "Chose Upgraded" / the option name with the
+  price, or "Quote accepted"); otherwise the estimate's answer ("Chose <option>" for `chose`,
+  "Wants a quote", "Said no"; `responseLabel` reads `chose` as "Answered" until the labels are
+  extended); otherwise the link state.
+- **Older bundles** (before round 15) with an options estimate: the tradesman's History and job
+  screen show the range basic–top and the answer chip "Answered" for a choice (an unknown answer
+  value), and the automatic quote as an accepted quote (round 14 bundle). An older customer page
+  shows the range basic–top with the yes and no; its yes gets `409 options_estimate`, shown as a
+  general error; its no works. Range estimates and Q3's own are unchanged everywhere.
+
 ## States
 
 `ESTIMATE_STATES` (`src/lib/estimate/state.ts`, mirrored by `private.next_state` in SQL):
@@ -671,6 +784,9 @@ The only things reachable without a signed-in trader:
 8. (round 14) `public-quote` and `public-quote-respond`: the anon key and a valid quote token (or
    the estimate's own live token); read a quote (the first read is its view) and answer it once;
    rate limited; no money effect. The `link` preview also answers quote tokens, without a price.
+9. (round 15) `public-estimate-choose`: the anon key and a viewed, current options estimate
+   token; one final choice per link, which may create one quote at a stored price; rate limited;
+   no money effect.
 
 Anon has no table, view or RPC access (proven by `supabase/tests/*.sql`). The trader functions verify the user with GoTrue on every call.
 

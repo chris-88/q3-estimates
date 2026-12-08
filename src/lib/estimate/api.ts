@@ -44,6 +44,9 @@ export const ERROR_CODES = [
   'bridge_unavailable',
   // Round 13 (additive): an answer before the estimate was viewed.
   'not_viewed',
+  // Round 15 (additive): three options.
+  'not_options',
+  'options_estimate',
   // Round 14 (additive): quotes.
   'not_sent',
   'not_for_house',
@@ -350,6 +353,20 @@ export const PublicViewResponseSchema = z.discriminatedUnion('status', [
     earlierResponse: z.object({ answer: z.string(), answeredAt: z.string() }).optional(),
     /** Round 14: a quote exists for this job: open it with public-quote { estimateToken }. */
     quote: z.object({ quoteNumber: z.string(), sentAt: z.string() }).optional(),
+    /** Round 15: 'options' when the customer picks one of three (absent or 'range': as before). */
+    presentation: z.string().optional(),
+    /** Round 15: the three options (PublicOptionSchema), only with presentation 'options'. */
+    options: z
+      .array(
+        z.looseObject({
+          key: z.string(),
+          name: z.string(),
+          summary: z.string(),
+          points: z.array(z.string()),
+          priceCents: z.number(),
+        }),
+      )
+      .optional(),
   }),
   NotAvailableSchema,
 ])

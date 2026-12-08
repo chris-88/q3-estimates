@@ -74,6 +74,8 @@ export type PublishArgs = {
   snapshot: unknown
   logoPath: string | null
   channel: string
+  /** Round 15: the three options, stored with the version (null: a range estimate). */
+  options?: unknown
 }
 
 export type PublishOutcome =
@@ -93,8 +95,45 @@ export type PublishOutcome =
   | { outcome: 'not_found' }
   | { outcome: 'rate_limited'; reason: string }
 
-/** A stored customer answer (round 13). */
-export type StoredResponse = { answer: string; message: string | null; answeredAt: string }
+/** A stored customer answer (round 13); `optionKey` for a round 15 choice. */
+export type StoredResponse = {
+  answer: string
+  message: string | null
+  answeredAt: string
+  optionKey?: string | null
+}
+
+/** Round 15: what a live link's version offers. */
+export type LinkOptions = {
+  linkId: string
+  presentation: 'range' | 'options'
+  options: unknown
+  snapshot: unknown
+  priceInput: unknown
+  logoPath: string | null
+}
+
+/** Round 15: the quote a choice created. */
+export type ChosenQuote = {
+  quoteNumber: number
+  priceCents: number
+  taxLabel: string
+  validUntil: string
+  option: { key: string; name: string; summary: string; points: string[] }
+  depositPct: number
+  depositCents: number
+}
+
+export type ChooseOutcome =
+  | ({
+      outcome: 'chose' | 'answered' | 'conflict'
+      created: boolean
+      responseId: string
+      estimateId: string
+      optionKey: string | null
+      quote: ChosenQuote | null
+    } & StoredResponse)
+  | { outcome: 'not_viewed' | 'not_options' | 'quote_sent' | 'not_available' | 'mismatch' }
 
 export type RespondOutcome =
   | ({
@@ -109,6 +148,8 @@ export type RespondOutcome =
   /** Round 14: the job has a quote now (estimate answers stop); a quote past its date. */
   | { outcome: 'quote_sent' }
   | { outcome: 'expired' }
+  /** Round 15: the estimate's yes on an options estimate. */
+  | { outcome: 'options_estimate' }
 
 /** Round 14: the sent estimate version a quote follows. */
 export type EstimateForQuote = {
@@ -181,6 +222,12 @@ export type ResponseEmail = {
   estimateId: string
   answer: string
   message: string | null
+  /** Round 15, a choice: the option, and the quote it sent. */
+  optionName?: string | null
+  priceCents?: number | null
+  taxLabel?: string | null
+  quoteNumber?: number | null
+  depositCents?: number | null
 }
 
 export type ResolvedLink = { snapshot: unknown; logoPath: string | null; linkId?: string }
@@ -227,6 +274,19 @@ export interface Db {
   earlierResponse(linkId: string): Promise<{ answer: string; answeredAt: string } | null>
   /** Round 13d: a dead link's answer and sender contact, or null (live, unanswered, unknown). */
   answeredDeadLink(tokenHash: string): Promise<AnsweredDeadLink | null>
+  /** Round 15: three options. */
+  firstTrade(owner: string): Promise<string | null>
+  /** The stored options of a link's version, or null for a range estimate. */
+  versionOptions(linkId: string): Promise<unknown>
+  linkOptions(tokenHash: string): Promise<LinkOptions | null>
+  chooseOption(args: {
+    tokenHash: string
+    choice: string
+    message: string | null
+    quoteTokenHash: string
+    quoteSnapshot: unknown
+    validUntil: string
+  }): Promise<ChooseOutcome>
   /** Round 14: quotes. */
   estimateForQuote(owner: string, estimateId: string): Promise<EstimateForQuote | null>
   publishQuote(args: PublishQuoteArgs): Promise<PublishQuoteOutcome>

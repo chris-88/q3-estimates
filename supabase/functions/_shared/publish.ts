@@ -9,10 +9,14 @@ import {
   asHouseEstimate,
   houseIdentity,
   PriceModeSchema,
-  PublishRequestSchema,
+  buildEstimateOptions,
+  defaultOptionWords,
+  optionCopyTrade,
+  PublishWithOptionsRequestSchema,
   readScope,
   SingleInputSchema,
   type EstimateForPublish,
+  type EstimateOptions,
 } from '../_lib/estimate/index.ts'
 import { randomToken, sha256Hex } from './crypto.ts'
 import { fail, ok, type HandlerResult } from './http.ts'
@@ -64,9 +68,10 @@ export async function handlePublish(
   body: unknown,
   deps: PublishDeps,
 ): Promise<HandlerResult> {
-  const parsed = PublishRequestSchema.safeParse(body)
+  const parsed = PublishWithOptionsRequestSchema.safeParse(body)
   if (!parsed.success) return fail('bad_request', 400)
   const req = parsed.data
+  const withOptions = req.presentation === 'options'
 
   const [row, business, membership] = await Promise.all([
     deps.db.getEstimate(owner, req.estimateId),
@@ -77,28 +82,45 @@ export async function handlePublish(
 
   // A house member sends as Q3 Interiors: house details, VAT included, no businesses row needed.
   const house = membership?.house ?? null
+  // Round 15: three options are for tradesmen's own estimates; Q3's keep the range.
+  if (house && withOptions) return fail('not_for_house', 403)
   const own = toPublishable(row, req.channel)
-  const publishable = house ? asHouseEstimate(own) : own
+  // With options the ± range is not shown, so an estimate without one still prices.
+  const priced = withOptions
+    ? { ...own, pricing: { ...own.pricing, rangePct: own.pricing.rangePct ?? 0 } }
+    : own
+  const publishable = house ? asHouseEstimate(priced) : priced
   const sender = house ? houseIdentity(house) : identity(business)
   const check = canPublish(publishable, sender)
   if (!check.ok) return fail('not_publishable', 422, { missing: check.missing })
 
   const { quote } = check
-  if (
-    quote.lowerCents !== req.confirmedLowerCents ||
-    quote.upperCents !== req.confirmedUpperCents
-  ) {
-    return fail('price_changed', 409, {
-      lowerCents: quote.lowerCents,
-      upperCents: quote.upperCents,
-    })
+  // Round 15: the three options from the basic (the worked-out central price); the words as the
+  // screen sent them, else the copy of the trade named, else the business's first trade's.
+  let options: EstimateOptions | null = null
+  if (withOptions) {
+    const trade = optionCopyTrade(
+      req.options?.trade ?? (await deps.db.firstTrade(owner).catch(() => null)),
+    )
+    options = buildEstimateOptions(
+      quote.centralCents,
+      req.options?.words ?? defaultOptionWords(trade),
+      trade,
+    )
+  }
+  // The figures the trader confirmed: the range, or with options the basic and top prices.
+  const lowerCents = options ? options.items[0]!.priceCents : quote.lowerCents
+  const upperCents = options ? options.items[2]!.priceCents : quote.upperCents
+  if (lowerCents !== req.confirmedLowerCents || upperCents !== req.confirmedUpperCents) {
+    return fail('price_changed', 409, { lowerCents, upperCents })
   }
 
   const scope = readScope(row.draft)
   const snapshot = buildPublicSnapshot({
     scope,
     business: { ...sender, initials: house ? 'Q3' : (business?.initials ?? null) },
-    range: { lowerCents: quote.lowerCents, upperCents: quote.upperCents },
+    // With options, older pages read the basic to the top as a range (their yes is refused).
+    range: { lowerCents, upperCents },
     taxLabel: check.taxLabel,
     publishedAt: deps.now(),
     house: house !== null,
@@ -113,10 +135,11 @@ export async function handlePublish(
     formulaVersion: quote.formulaVersion,
     priceInput: quote.input,
     quote,
-    lowerCents: quote.lowerCents,
+    lowerCents,
     centralCents: quote.centralCents,
-    upperCents: quote.upperCents,
+    upperCents,
     snapshot,
+    options,
     logoPath: house ? null : (business?.logoPath ?? null),
     channel: req.channel,
   })

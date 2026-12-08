@@ -53,7 +53,12 @@ function respondOutcome(v: Record<string, unknown> | null): RespondOutcome {
           ...stored,
         }
   }
-  if (outcome === 'not_viewed' || outcome === 'quote_sent' || outcome === 'expired')
+  if (
+    outcome === 'not_viewed' ||
+    outcome === 'quote_sent' ||
+    outcome === 'expired' ||
+    outcome === 'options_estimate'
+  )
     return { outcome }
   return { outcome: 'not_available' }
 }
@@ -206,6 +211,7 @@ export function createDb(): Db {
         answer: String(v.answer),
         message: (v.message as string | null) ?? null,
         answeredAt: iso(v.answered_at),
+        ...(v.option_key ? { optionKey: String(v.option_key) } : {}),
       }
       return stored
     },
@@ -229,6 +235,68 @@ export function createDb(): Db {
         business: { name: String(b.name ?? ''), phone: text(b.phone), email: text(b.email) },
       }
     },
+    async versionOptions(linkId) {
+      const [r] = await q`select o.options from public.share_links l
+        join public.estimate_version_options o on o.version_id = l.version_id
+        where l.id = ${linkId}`
+      return r?.options ?? null
+    },
+    async firstTrade(owner) {
+      const [r] =
+        await q`select trades[1] as t from public.trader_profiles where owner_id = ${owner}`
+      return (r?.t as string | null) ?? null
+    },
+    async linkOptions(tokenHash) {
+      const [r] = await q`select private.link_options(${tokenHash}) as o`
+      const v = r?.o as Record<string, unknown> | null
+      if (!v) return null
+      return {
+        linkId: String(v.link_id),
+        presentation: v.presentation === 'options' ? 'options' : 'range',
+        options: v.options ?? null,
+        snapshot: v.snapshot,
+        priceInput: v.price_input ?? null,
+        logoPath: (v.logo_path as string | null) ?? null,
+      }
+    },
+    async chooseOption(a) {
+      const [r] = await q`select private.choose_option(${a.tokenHash}, ${a.choice}, ${a.message},
+        ${a.quoteTokenHash}, ${q.json(a.quoteSnapshot as postgres.JSONValue)}, ${a.validUntil}) as r`
+      const v = r?.r as Record<string, unknown> | undefined
+      const o = String(v?.outcome)
+      if (o === 'chose' || o === 'answered' || o === 'conflict') {
+        const qv = v?.quote as Record<string, unknown> | null
+        return {
+          outcome: o,
+          created: v?.created === true,
+          responseId: String(v?.response_id),
+          estimateId: String(v?.estimate_id),
+          answer: String(v?.answer),
+          optionKey: (v?.option_key as string | null) ?? null,
+          message: (v?.message as string | null) ?? null,
+          answeredAt: iso(v?.answered_at),
+          quote: qv
+            ? {
+                quoteNumber: Number(qv.quote_number),
+                priceCents: Number(qv.price_cents),
+                taxLabel: String(qv.tax_label),
+                validUntil: String(qv.valid_until),
+                option: qv.option as {
+                  key: string
+                  name: string
+                  summary: string
+                  points: string[]
+                },
+                depositPct: Number(qv.deposit_pct),
+                depositCents: Number(qv.deposit_cents),
+              }
+            : null,
+        }
+      }
+      if (o === 'not_viewed' || o === 'not_options' || o === 'quote_sent' || o === 'mismatch')
+        return { outcome: o }
+      return { outcome: 'not_available' }
+    },
     async claimResponseEmail(responseId) {
       const [r] = await q`select private.claim_response_email(${responseId}) as r`
       const v = r?.r as Record<string, unknown> | null
@@ -241,6 +309,11 @@ export function createDb(): Db {
         estimateId: String(v.estimate_id),
         answer: String(v.answer),
         message: (v.message as string | null) ?? null,
+        optionName: (v.option_name as string | null) ?? null,
+        priceCents: v.price_cents == null ? null : Number(v.price_cents),
+        taxLabel: (v.tax_label as string | null) ?? null,
+        quoteNumber: v.quote_number == null ? null : Number(v.quote_number),
+        depositCents: v.deposit_cents == null ? null : Number(v.deposit_cents),
       }
     },
     async nextStepForLink(linkId) {
@@ -320,11 +393,20 @@ export function createDb(): Db {
     },
     async publish(a) {
       const [r] = await q`
-        select private.publish_estimate(
+        select ${
+          a.options
+            ? q`private.publish_estimate_with_options(
           ${a.owner}, ${a.estimateId}, ${a.publishKey}, ${a.tokenHash}, ${a.formulaVersion},
           ${q.json(a.priceInput as postgres.JSONValue)}, ${q.json(a.quote as postgres.JSONValue)},
           ${a.lowerCents}, ${a.centralCents}, ${a.upperCents},
-          ${q.json(a.snapshot as postgres.JSONValue)}, ${a.logoPath}, ${a.channel}) as p`
+          ${q.json(a.snapshot as postgres.JSONValue)}, ${a.logoPath}, ${a.channel},
+          ${q.json(a.options as postgres.JSONValue)})`
+            : q`private.publish_estimate(
+          ${a.owner}, ${a.estimateId}, ${a.publishKey}, ${a.tokenHash}, ${a.formulaVersion},
+          ${q.json(a.priceInput as postgres.JSONValue)}, ${q.json(a.quote as postgres.JSONValue)},
+          ${a.lowerCents}, ${a.centralCents}, ${a.upperCents},
+          ${q.json(a.snapshot as postgres.JSONValue)}, ${a.logoPath}, ${a.channel})`
+        } as p`
       const p = r?.p as {
         outcome: string
         version_id?: string
