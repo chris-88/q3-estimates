@@ -68,7 +68,7 @@ select pg_temp.publish('gone', 't-gone'), pg_temp.publish('old', 't-old'), pg_te
 
 -- Only after a view.
 select pg_temp.expect(pg_temp.respond('t-paid', 'wants_quote') ->> 'outcome' = 'not_viewed', 'not before the view');
-select pg_temp.expect(not exists (select 1 from public.estimate_responses), 'nothing stored');
+select pg_temp.expect(not exists (select 1 from public.estimate_responses where owner_id = 'd1000000-0000-4000-8000-00000000000a'), 'nothing stored');
 select private.record_view(pg_temp.h('t-paid'));
 
 -- An answer never holds, settles or releases anything: the view settled the €1; answering
@@ -90,12 +90,14 @@ select pg_temp.expect((select r ->> 'outcome' = 'answered' and not (r ->> 'creat
 -- A different answer after one is stored: conflict, with the stored answer.
 create temp table other as select pg_temp.respond('t-paid', 'declined') as r;
 select pg_temp.expect((select r ->> 'outcome' = 'conflict' and r ->> 'answer' = 'wants_quote' from other), 'conflict');
-select pg_temp.expect((select count(*) from public.estimate_responses) = 1, 'one answer per link');
+select pg_temp.expect((select count(*) from public.estimate_responses where owner_id = 'd1000000-0000-4000-8000-00000000000a') = 1, 'one answer per link');
 select pg_temp.expect(pg_temp.money() = (select m from before), 'still no money effect');
 
 -- Final, even for the functions' own role.
-select pg_temp.expect_error($$update public.estimate_responses set answer = 'declined'$$, '42501');
-select pg_temp.expect_error($$update public.estimate_responses set message = 'changed'$$, '42501');
+select pg_temp.expect_error($$update public.estimate_responses set answer = 'declined'
+  where owner_id = 'd1000000-0000-4000-8000-00000000000a'$$, '42501');
+select pg_temp.expect_error($$update public.estimate_responses set message = 'changed'
+  where owner_id = 'd1000000-0000-4000-8000-00000000000a'$$, '42501');
 
 -- Withdrawn, expired, superseded and unknown links cannot be answered.
 select private.record_view(pg_temp.h('t-gone'));

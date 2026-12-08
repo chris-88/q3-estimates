@@ -220,6 +220,22 @@ export class FakeDb implements Db {
       r ? { answer: r.answer, message: r.message, answeredAt: r.answeredAt } : null,
     )
   }
+  /** Round 13d: set by tests; the SQL behind them is proven in supabase/tests/responses.sql. */
+  earlier = new Map<string, { answer: string; answeredAt: string }>()
+  deadAnswers = new Map<
+    string,
+    {
+      answer: string
+      answeredAt: string
+      business: { name: string; phone: string | null; email: string | null }
+    }
+  >()
+  earlierResponse(linkId: string) {
+    return Promise.resolve(this.earlier.get(linkId) ?? null)
+  }
+  answeredDeadLink(tokenHash: string) {
+    return Promise.resolve(this.deadAnswers.get(tokenHash) ?? null)
+  }
   emailErrors = new Map<string, string>()
   noteResponseEmailError(responseId: string, error: string) {
     this.emailErrors.set(responseId, error)

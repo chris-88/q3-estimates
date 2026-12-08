@@ -1,13 +1,29 @@
 import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
 import {
   cleanResponseMessage,
   EstimateResponseRowSchema,
+  PublicEstimateResponseSchema,
   PublicRespondRequestSchema,
   PublicViewResponseSchema,
   responseLabel,
 } from './index.ts'
 
 const token = 'A'.repeat(43)
+const SNAPSHOT = {
+  schemaVersion: 1,
+  business: { name: 'Doyle', logoUrl: null, initials: 'D', phone: null, email: null },
+  jobTitle: 'Hall',
+  inclusions: ['Fit'],
+  exclusions: [],
+  exclusionsNoneSpecified: true,
+  assumptions: [],
+  customerSupplied: [],
+  range: { lowerCents: 1000, upperCents: 2000 },
+  taxLabel: 'No VAT',
+  estimateDate: '2026-12-08',
+  notice: 'An estimate.',
+}
 
 describe('the customer answer contract', () => {
   it('cleans the message: line breaks kept, control and direction characters gone, trimmed', () => {
@@ -58,5 +74,31 @@ describe('the customer answer contract', () => {
   it('a view answer from an older server (no response) still reads', () => {
     const parsed = PublicViewResponseSchema.safeParse({ status: 'not_available' })
     expect(parsed.success).toBe(true)
+  })
+
+  it('13d: the new fields parse, with unknown answers; an older schema ignores them', () => {
+    const dead = {
+      status: 'not_available',
+      answered: {
+        answer: 'maybe_later',
+        answeredAt: '2026-12-08T12:00:00Z',
+        business: { name: 'Doyle', phone: null, email: 'office@example.com' },
+      },
+    }
+    expect(PublicEstimateResponseSchema.parse(dead)).toEqual(dead)
+    const view = {
+      status: 'viewed',
+      estimate: SNAPSHOT,
+      response: null,
+      earlierResponse: { answer: 'wants_quote', answeredAt: '2026-12-07T09:00:00Z' },
+    }
+    expect(PublicViewResponseSchema.parse(view).status).toBe('viewed')
+    // The shape a bundle from before round 13d parses with: plain objects drop unknown keys.
+    const older = z.discriminatedUnion('status', [
+      z.object({ status: z.literal('viewed'), estimate: z.unknown() }),
+      z.object({ status: z.literal('not_available') }),
+    ])
+    expect(older.parse(dead)).toEqual({ status: 'not_available' })
+    expect(Object.keys(older.parse(view))).toEqual(['status', 'estimate'])
   })
 })

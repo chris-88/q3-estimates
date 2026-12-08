@@ -114,6 +114,23 @@ export function createDb(): Db {
     async noteResponseEmailError(responseId, error) {
       await q`select private.note_response_email_error(${responseId}, ${error})`
     },
+    async earlierResponse(linkId) {
+      const [r] = await q`select private.earlier_response(${linkId}) as r`
+      const v = r?.r as Record<string, unknown> | null
+      return v ? { answer: String(v.answer), answeredAt: iso(v.answered_at) } : null
+    },
+    async answeredDeadLink(tokenHash) {
+      const [r] = await q`select private.answered_dead_link(${tokenHash}) as r`
+      const v = r?.r as Record<string, unknown> | null
+      if (!v) return null
+      const b = (v.business ?? {}) as Record<string, unknown>
+      const text = (x: unknown) => (typeof x === 'string' && x.length > 0 ? x : null)
+      return {
+        answer: String(v.answer),
+        answeredAt: iso(v.answered_at),
+        business: { name: String(b.name ?? ''), phone: text(b.phone), email: text(b.email) },
+      }
+    },
     async claimResponseEmail(responseId) {
       const [r] = await q`select private.claim_response_email(${responseId}) as r`
       const v = r?.r as Record<string, unknown> | null
