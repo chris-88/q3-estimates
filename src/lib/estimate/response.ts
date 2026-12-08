@@ -28,7 +28,14 @@ export function responseLabel(answer: unknown): string {
 
 // Control characters other than the line break, and the bidirectional overrides that can make
 // plain text read differently from what is stored.
-const UNWANTED = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩]/g
+function unwanted(code: number): boolean {
+  return (
+    (code <= 0x1f && code !== 0x0a) ||
+    (code >= 0x7f && code <= 0x9f) ||
+    (code >= 0x202a && code <= 0x202e) ||
+    (code >= 0x2066 && code <= 0x2069)
+  )
+}
 
 /**
  * The message as stored: line breaks normalised to \n, control characters removed, at most two
@@ -36,9 +43,9 @@ const UNWANTED = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩]/g
  */
 export function cleanResponseMessage(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
-  const text = raw
-    .replace(/\r\n?/g, '\n')
-    .replace(UNWANTED, '')
+  const text = [...raw.replace(/\r\n?/g, '\n')]
+    .filter((c) => !unwanted(c.codePointAt(0) ?? 0))
+    .join('')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
   return text.length > 0 ? text : null
