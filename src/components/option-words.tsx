@@ -1,7 +1,6 @@
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef } from 'react'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import {
   OPTION_COPY_TRADES,
   OPTION_POINTS_MAX,
@@ -11,7 +10,7 @@ import {
   type EstimateOptionItem,
   type OptionWords,
 } from '@/lib/estimate'
-import { optionPricesLine, optionStep, wordsProblem } from '@/lib/options'
+import { oneLine, optionPricesLine, optionStep, wordsProblem } from '@/lib/options'
 import { formatEuroWhole } from '@/lib/pricing'
 import { labelFor } from '@/lib/profile'
 
@@ -20,6 +19,69 @@ import { labelFor } from '@/lib/profile'
  * editor shows, the one Options row on Check and send, and the sheet behind "See and change the
  * words" (a trade picker, then the words, for this estimate only; the names are fixed).
  */
+
+/** Within this many characters of the cap, the count shows (and is read out). */
+const CAP_NEAR = 20
+
+/**
+ * One line of words in a box that grows with them (two lines to start), so the whole line can be
+ * read at 360 px. Enter adds no line; the cap shows only when close.
+ */
+function LineText({
+  id,
+  label,
+  value,
+  max,
+  shown,
+  onChange,
+}: {
+  id: string
+  /** The sheet is open: measured again then, as a closed dialog has no layout. */
+  shown: boolean
+  label?: string
+  value: string
+  max: number
+  onChange: (value: string) => void
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = ref.current
+      if (!el) return
+      el.style.height = 'auto'
+      el.style.height = `${el.scrollHeight + 2}px`
+    }
+    measure()
+    // The sheet opens after this runs (a closed dialog has no layout): measure once it shows.
+    const frame = requestAnimationFrame(measure)
+    return () => cancelAnimationFrame(frame)
+  }, [value, shown])
+  const left = max - [...value].length
+  const near = left <= CAP_NEAR
+  return (
+    <div className="flex flex-1 flex-col gap-1">
+      <textarea
+        ref={ref}
+        id={id}
+        {...(label ? { 'aria-label': label } : {})}
+        aria-describedby={near ? `${id}-left` : undefined}
+        rows={2}
+        value={value}
+        maxLength={max}
+        className="border-input min-h-12 w-full resize-none rounded-md border bg-transparent px-3 py-2 text-base"
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.preventDefault()
+        }}
+        onChange={(e) => onChange(oneLine(e.target.value))}
+      />
+      {near && (
+        <p id={`${id}-left`} aria-live="polite" className="text-muted-foreground text-sm">
+          {left} characters left
+        </p>
+      )}
+    </div>
+  )
+}
 
 /** "Bathroom fitter", "General", "Other trades": the copy's keys in a tradesman's words. */
 export function tradeCopyLabel(trade: string): string {
@@ -158,25 +220,24 @@ export function OptionWordsSheet({
                 <label htmlFor={`${id}-${w.key}-summary`} className="text-sm font-medium">
                   {w.name} in one line
                 </label>
-                <Input
+                <LineText
                   id={`${id}-${w.key}-summary`}
                   value={w.summary}
-                  maxLength={OPTION_SUMMARY_MAX}
-                  className="h-12 text-base"
-                  onChange={(e) => set(index, { summary: e.target.value })}
+                  max={OPTION_SUMMARY_MAX}
+                  shown={open}
+                  onChange={(summary) => set(index, { summary })}
                 />
               </div>
               {w.points.map((point, p) => (
-                <div key={p} className="flex items-center gap-2">
-                  <Input
-                    aria-label={`${w.name}, point ${p + 1}`}
+                <div key={p} className="flex items-start gap-2">
+                  <LineText
+                    id={`${id}-${w.key}-point-${p}`}
+                    label={`${w.name}, point ${p + 1}`}
                     value={point}
-                    maxLength={OPTION_POINT_MAX}
-                    className="h-12 flex-1 text-base"
-                    onChange={(e) =>
-                      set(index, {
-                        points: w.points.map((x, j) => (j === p ? e.target.value : x)),
-                      })
+                    max={OPTION_POINT_MAX}
+                    shown={open}
+                    onChange={(text) =>
+                      set(index, { points: w.points.map((x, j) => (j === p ? text : x)) })
                     }
                   />
                   {w.points.length > 1 && (

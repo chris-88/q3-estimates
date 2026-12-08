@@ -14,6 +14,7 @@ import {
   depositFor,
   depositLine,
   optionsExplainer,
+  sharedFirstPoint,
 } from '@/lib/options'
 import { formatEuroWhole } from '@/lib/pricing'
 import { quoteDate } from '@/lib/quotes'
@@ -174,6 +175,7 @@ export function OptionChoice({
     }
   }
 
+  const shared = sharedFirstPoint(options)
   const problemLine = problem && (
     <p role="alert" className="text-destructive">
       {problem}
@@ -279,6 +281,7 @@ export function OptionChoice({
         Choose an option
       </h2>
       <p>{optionsExplainer(taxLabel)}</p>
+      {shared && <p className="font-medium">{shared}</p>}
       <ul className="flex flex-col gap-3">
         {options.map((option) => (
           <li key={option.key}>
@@ -293,9 +296,9 @@ export function OptionChoice({
                 <p className="text-title font-bold">{formatEuroWhole(option.priceCents)}</p>
               </div>
               <p className="break-words">{option.summary}</p>
-              {option.points.length > 0 && (
+              {(shared ? option.points.slice(1) : option.points).length > 0 && (
                 <ul className="flex flex-col gap-1 pl-5">
-                  {option.points.map((point, index) => (
+                  {(shared ? option.points.slice(1) : option.points).map((point, index) => (
                     <li key={index} className="list-disc break-words">
                       {point}
                     </li>

@@ -8,7 +8,7 @@ import { answeredDay, currentAnswer, unseen } from '@/lib/responses'
 import { jobChip } from '@/lib/quotes'
 import { useQuoteSummaries } from '@/api/quotes'
 import { chosenName, useEstimateOptions } from '@/api/options'
-import { choiceChipLabel, summaryChoice } from '@/lib/options'
+import { choiceChipLabel, optionPricesLine, summaryChoice } from '@/lib/options'
 import { formatEuroWhole } from '@/lib/pricing'
 import { InstallHint, installHintDue } from '@/components/install-hint'
 import { AppLayout } from '@/components/layout'
@@ -86,7 +86,19 @@ function History() {
             entry.estimate.id,
             entry.estimate.current_version_id,
           )
-          const line = historyLine(entry, identity, undefined, sender.kind === 'house', response)
+          const line = historyLine(
+            entry,
+            identity,
+            undefined,
+            sender.kind === 'house',
+            response,
+            sender.kind !== 'house',
+          )
+          // Round 15d: an options estimate went out as three prices, never a range.
+          const sent = entry.version
+            ? (storedOptions.data ?? []).find((o) => o.versionId === entry.version?.id)
+            : undefined
+          const prices = sent ? optionPricesLine(sent.items) : line.range
           // One chip per job (round 14): a quote that is not withdrawn, else the answer, else the
           // link's state.
           const quote = (quotes.data ?? []).find((q) => q.estimate_id === entry.estimate.id)
@@ -137,7 +149,7 @@ function History() {
                         `Quote ${formatEuroWhole(quote.price_cents)}`,
                         answeredDay(quote.sent_at),
                       ]
-                    : [line.customer, line.date, line.range]
+                    : [line.customer, line.date, prices]
                   )
                     .filter(Boolean)
                     .join(' · ')}

@@ -3,7 +3,7 @@ import { useQuoteSummaries, useMarkQuoteResponsesSeen } from '@/api/quotes'
 import { Fold } from '@/components/fold'
 import { QuoteBox } from '@/components/quote-box'
 import { chosenName, useEstimateOptions } from '@/api/options'
-import { choiceChipLabel } from '@/lib/options'
+import { choiceChipLabel, optionPricesLine } from '@/lib/options'
 import { useSender } from '@/session'
 import { Link, Navigate, useParams } from 'react-router'
 import { useDelivery, useEstimate, useRevoke } from '@/api/estimates'
@@ -195,6 +195,15 @@ export function EstimateStatusPage() {
   const state = displayState({ state: row.state, linkExpiresAt: link?.expires_at ?? null })
   const linkLive = link !== null && link.revoked_at === null && state !== 'expired'
   const rows = responses.data ?? []
+  // Round 15d: an options estimate went out as three prices, never a range.
+  const sentOptions = version
+    ? (storedOptions.data ?? []).find((o) => o.versionId === version.id)
+    : undefined
+  const sentPrices = version
+    ? sentOptions
+      ? optionPricesLine(sentOptions.items)
+      : formatEuroRange(version.lower_cents, version.upper_cents)
+    : null
   // Round 15: a choice reads "Chose Upgraded", from the option's stored name.
   const answerLabel = (r: EstimateResponseRow) =>
     r.answer === 'chose'
@@ -240,7 +249,7 @@ export function EstimateStatusPage() {
 
       <EstimatePart
         folded={quote !== null}
-        summary={`The estimate${version ? ` · ${formatEuroRange(version.lower_cents, version.upper_cents)}` : ''} · ${answer ? answerLabel(answer) : STATE_LABELS[state]}`}
+        summary={`The estimate${sentPrices ? ` · ${sentPrices}` : ''} · ${answer ? answerLabel(answer) : STATE_LABELS[state]}`}
       >
         {answer && (
           <AnswerBox
@@ -275,7 +284,7 @@ export function EstimateStatusPage() {
             <>
               <dt className="text-muted-foreground">Sent</dt>
               <dd>
-                {formatEuroRange(version.lower_cents, version.upper_cents)}
+                {sentPrices}
                 {version.version_number > 1 ? ` · version ${version.version_number}` : ''}
                 {` · ${day(version.created_at)}`}
               </dd>

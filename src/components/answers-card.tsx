@@ -183,7 +183,7 @@ export function AnswersCard({
           </h2>
           {next && <p className="text-muted-foreground text-sm">{next}</p>}
           <span className="inline-flex items-center gap-1 text-sm font-medium underline">
-            {first.kind === 'quote' ? 'Open the job' : 'Open the estimate'}
+            {first.kind === 'quote' || first.choice ? 'Open the job' : 'Open the estimate'}
             <ChevronRight aria-hidden="true" className="size-4" />
           </span>
         </Link>

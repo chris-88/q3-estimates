@@ -3,6 +3,8 @@ import { formatDay } from '@/components/public-estimate-view'
 import {
   STATE_LABELS,
   activePriceInput,
+  buildEstimateOptions,
+  defaultOptionWords,
   canPublish,
   asHouseEstimate,
   priceTax,
@@ -14,6 +16,7 @@ import {
 import { calculatePrice, formatEuroRange } from '@/lib/pricing'
 import { estimateForPublish, readPricing } from './estimate-row'
 import { answerKind, responseLabel, type AnswerKind } from './responses'
+import { optionPricesLine } from './options'
 
 export type HistoryLine = {
   title: string
@@ -36,6 +39,8 @@ export function historyLine(
   now = new Date(),
   house = false,
   response: { answer: string } | null = null,
+  /** Round 15: a tradesman's estimate goes out with three options (a draft shows their prices). */
+  options = false,
 ): HistoryLine {
   const { estimate, version, link } = entry
   // A house member's draft is priced as publish prices it: VAT included at the default rate.
@@ -53,11 +58,19 @@ export function historyLine(
   let range: string | null = null
   if (version) range = formatEuroRange(version.lower_cents, version.upper_cents)
   else {
+    const pricing = readPricing(estimate)
     const priced = calculatePrice({
-      ...activePriceInput(readPricing(estimate)),
+      ...activePriceInput(options ? { ...pricing, rangePct: pricing.rangePct ?? 0 } : pricing),
       tax: priceTax(forPublish, business),
     })
-    if (priced.ok) range = formatEuroRange(priced.quote.lowerCents, priced.quote.upperCents)
+    if (priced.ok)
+      range =
+        options && priced.quote.centralCents > 0
+          ? optionPricesLine(
+              buildEstimateOptions(priced.quote.centralCents, defaultOptionWords(null), 'general')
+                .items,
+            )
+          : formatEuroRange(priced.quote.lowerCents, priced.quote.upperCents)
   }
   return {
     title: scope.title ?? 'Untitled estimate',
