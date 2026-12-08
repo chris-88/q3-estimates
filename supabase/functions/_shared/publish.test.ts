@@ -219,7 +219,7 @@ Deno.test('the landing shows the sender only; the tap shows the estimate', async
   const { token } = await publish(db)
   const landing = await handlePublicEstimate(req(), { token }, pub(db))
   assertEquals(landing.status, 200)
-  assertEquals(Object.keys(landing.body as object).sort(), ['business', 'status'])
+  assertEquals(Object.keys(landing.body as object).sort(), ['business', 'response', 'status'])
   assertEquals(
     (landing.body as { business: Record<string, unknown> }).business.name,
     'Doyle Plumbing',

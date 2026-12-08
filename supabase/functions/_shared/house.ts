@@ -77,10 +77,26 @@ export async function handleEnquiryPrefill(
  * until it is stored.
  */
 function eventFrom(row: OutboxRow): EstimateEvent | null {
-  const p = row.payload as Partial<EstimateEvent> & { kind?: string }
+  const p = row.payload as Partial<EstimateEvent> & { kind?: string; answeredAt?: string }
   if (!p.enquiryId || !p.staffEmail || !p.estimateId || typeof p.version !== 'number') return null
   const kind = row.kind === 'next_step' ? 'sent' : p.kind
-  if (kind !== 'sent' && kind !== 'viewed' && kind !== 'withdrawn') return null
+  if (kind !== 'sent' && kind !== 'viewed' && kind !== 'withdrawn' && kind !== 'answered')
+    return null
+  // Round 13: the answer and message ride along; `at` is when the customer answered.
+  if (kind === 'answered')
+    return {
+      enquiryId: p.enquiryId,
+      staffEmail: p.staffEmail,
+      kind,
+      estimateId: p.estimateId,
+      version: p.version,
+      rangeLowCents: Number(p.rangeLowCents),
+      rangeHighCents: Number(p.rangeHighCents),
+      vatLabel: p.vatLabel ?? null,
+      at: String(p.answeredAt ?? p.at),
+      answer: String(p.answer),
+      message: typeof p.message === 'string' ? p.message : null,
+    }
   return {
     enquiryId: p.enquiryId,
     staffEmail: p.staffEmail,

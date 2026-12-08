@@ -11,6 +11,7 @@ import type {
   PublishArgs,
   PublishOutcome,
   ResolvedLink,
+  RespondOutcome,
   Storage,
   Transcriber,
   Usage,
@@ -168,6 +169,71 @@ export class FakeDb implements Db {
   setNextStep(versionId: string, label: string, url: string) {
     if (!this.nextSteps.has(versionId)) this.nextSteps.set(versionId, { label, url })
     return Promise.resolve()
+  }
+  /** Round 13: answers by link (the fake's linkId is the estimate id), views by link. */
+  responses = new Map<
+    string,
+    {
+      id: string
+      estimateId: string
+      answer: string
+      message: string | null
+      answeredAt: string
+      emailed: boolean
+    }
+  >()
+  respondCalls = 0
+  emailBusiness: { to: string; name: string; house?: boolean } | null = {
+    to: 'office@example.com',
+    name: 'Doyle Plumbing',
+  }
+  async respondToLink(
+    tokenHash: string,
+    answer: string,
+    message: string | null,
+  ): Promise<RespondOutcome> {
+    this.respondCalls += 1
+    const l = this.links.get(tokenHash)
+    if (!l || l.revoked || this.expired.has(tokenHash)) return { outcome: 'not_available' }
+    if (l.views === 0) return { outcome: 'not_viewed' }
+    let r = this.responses.get(l.estimateId)
+    let created = false
+    if (!r) {
+      r = {
+        id: crypto.randomUUID(),
+        estimateId: l.estimateId,
+        answer,
+        message,
+        answeredAt: '2026-12-08T12:00:00.000Z',
+        emailed: false,
+      }
+      this.responses.set(l.estimateId, r)
+      created = true
+    }
+    const stored = { answer: r.answer, message: r.message, answeredAt: r.answeredAt }
+    if (r.answer !== answer) return { outcome: 'conflict', ...stored }
+    return { outcome: 'answered', created, responseId: r.id, estimateId: r.estimateId, ...stored }
+  }
+  linkResponse(linkId: string) {
+    const r = this.responses.get(linkId)
+    return Promise.resolve(
+      r ? { answer: r.answer, message: r.message, answeredAt: r.answeredAt } : null,
+    )
+  }
+  claimResponseEmail(responseId: string) {
+    const r = [...this.responses.values()].find((x) => x.id === responseId)
+    if (!r || r.emailed || !this.emailBusiness || this.emailBusiness.house)
+      return Promise.resolve(null)
+    r.emailed = true
+    return Promise.resolve({
+      to: this.emailBusiness.to,
+      businessName: this.emailBusiness.name,
+      customerName: 'Aoife Byrne',
+      jobTitle: 'Bathroom refit',
+      estimateId: r.estimateId,
+      answer: r.answer,
+      message: r.message,
+    })
   }
   nextStepForLink(linkId: string) {
     return Promise.resolve(this.nextSteps.get(linkId) ?? null)

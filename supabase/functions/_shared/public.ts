@@ -3,10 +3,16 @@
 // estimate" tap: records delivery evidence once and returns the allowlisted snapshot). Invalid,
 // expired and revoked tokens all get the same `not_available` answer. Tokens travel in the POST
 // body, never the URL, so no gateway or proxy log holds one.
-import { isNextStepUrl, PublicRequestSchema, PublicSnapshotSchema } from '../_lib/estimate/index.ts'
+import {
+  isNextStepUrl,
+  PublicRequestSchema,
+  PublicRespondRequestSchema,
+  PublicSnapshotSchema,
+  TokenSchema,
+} from '../_lib/estimate/index.ts'
 import { clientAddress, hmacHex, sha256Hex } from './crypto.ts'
 import { fail, ok, type HandlerResult } from './http.ts'
-import type { Db, ResolvedLink, Storage } from './types.ts'
+import type { Db, ResolvedLink, Storage, StoredResponse } from './types.ts'
 
 export type PublicDeps = {
   db: Db
@@ -15,10 +21,12 @@ export type PublicDeps = {
   addressSecret: string
   /** Round 3: after a view of a link, deliver any bridge event it queued (never awaited). */
   afterView?: () => void
+  /** Round 13: after a new answer is stored: the email and the bridge (never awaited). */
+  afterAnswer?: (answer: { responseId: string; estimateId: string }) => void
 }
 
 /** Per address per hour. Generous for a customer, tight for anyone guessing tokens. */
-export const PUBLIC_LIMITS = { public_read: 120, public_view: 30 } as const
+export const PUBLIC_LIMITS = { public_read: 120, public_view: 30, public_respond: 30 } as const
 const LOGO_URL_SECONDS = 600
 
 const NOT_AVAILABLE = { status: 'not_available' } as const
@@ -35,6 +43,15 @@ async function logoUrl(link: ResolvedLink, deps: PublicDeps): Promise<string | n
   } catch {
     return null
   }
+}
+
+/** The stored answer for a link, or null (also when it cannot be read: the page still shows). */
+async function storedResponse(
+  link: ResolvedLink,
+  deps: PublicDeps,
+): Promise<StoredResponse | null> {
+  if (!link.linkId) return null
+  return await deps.db.linkResponse(link.linkId).catch(() => null)
 }
 
 /** The stored snapshot, re-checked against the strict allowlist before it leaves. */
@@ -64,6 +81,7 @@ export async function handlePublicEstimate(
       initials: snapshot.business.initials,
     },
     ...(snapshot.house ? { house: true } : {}),
+    response: await storedResponse(link, deps),
   })
 }
 
@@ -82,7 +100,37 @@ export async function handlePublicView(
   if (estimate.house) deps.afterView?.()
   // The next step lives beside the immutable snapshot; its host is checked again on the way out.
   const next = link.linkId ? await deps.db.nextStepForLink(link.linkId).catch(() => null) : null
+  const response = await storedResponse(link, deps)
   if (next && isNextStepUrl(next.url) && next.label.length <= 60)
-    return ok({ status: 'viewed', estimate: { ...estimate, nextStep: next } })
-  return ok({ status: 'viewed', estimate })
+    return ok({ status: 'viewed', estimate: { ...estimate, nextStep: next }, response })
+  return ok({ status: 'viewed', estimate, response })
+}
+
+/**
+ * POST public-estimate-respond (round 13): the customer's answer, after viewing. Idempotent: the
+ * same answer again is 200 with the stored one; a different answer is 409 conflict with the stored
+ * one. Not viewed yet is 409 not_viewed. Unknown, withdrawn, expired and superseded links read as
+ * not_available, like the other public answers. No money effect.
+ */
+export async function handlePublicRespond(
+  req: Request,
+  body: unknown,
+  deps: PublicDeps,
+): Promise<HandlerResult> {
+  if (await limited(req, deps, 'public_respond')) return fail('rate_limited', 429)
+  const token = TokenSchema.safeParse((body as { token?: unknown } | null)?.token)
+  if (!token.success) return ok(NOT_AVAILABLE)
+  const parsed = PublicRespondRequestSchema.safeParse(body)
+  if (!parsed.success) {
+    const tooLong = parsed.error.issues.some((i) => i.message === 'too_long')
+    return fail('bad_request', 400, tooLong ? { reason: 'message_too_long' } : {})
+  }
+  const { answer, message } = parsed.data
+  const r = await deps.db.respondToLink(await sha256Hex(token.data), answer, message)
+  if (r.outcome === 'not_available') return ok(NOT_AVAILABLE)
+  if (r.outcome === 'not_viewed') return fail('not_viewed', 409)
+  const response = { answer: r.answer, message: r.message, answeredAt: r.answeredAt }
+  if (r.outcome === 'conflict') return fail('conflict', 409, { response })
+  if (r.created) deps.afterAnswer?.({ responseId: r.responseId, estimateId: r.estimateId })
+  return ok({ status: 'answered', response })
 }

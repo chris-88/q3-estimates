@@ -93,6 +93,31 @@ export type PublishOutcome =
   | { outcome: 'not_found' }
   | { outcome: 'rate_limited'; reason: string }
 
+/** A stored customer answer (round 13). */
+export type StoredResponse = { answer: string; message: string | null; answeredAt: string }
+
+export type RespondOutcome =
+  | ({
+      outcome: 'answered'
+      created: boolean
+      responseId: string
+      estimateId: string
+    } & StoredResponse)
+  | ({ outcome: 'conflict' } & StoredResponse)
+  | { outcome: 'not_viewed' }
+  | { outcome: 'not_available' }
+
+/** What the answer email needs (claimed at most once per answer). */
+export type ResponseEmail = {
+  to: string
+  businessName: string
+  customerName: string | null
+  jobTitle: string | null
+  estimateId: string
+  answer: string
+  message: string | null
+}
+
 export type ResolvedLink = { snapshot: unknown; logoPath: string | null; linkId?: string }
 
 export interface Db {
@@ -129,6 +154,12 @@ export interface Db {
   touchHouseCheck(owner: string): Promise<void>
   setNextStep(versionId: string, label: string, url: string): Promise<void>
   nextStepForLink(linkId: string): Promise<{ label: string; url: string } | null>
+  /** Round 13: store the customer's answer for a link (private.respond_to_link). */
+  respondToLink(tokenHash: string, answer: string, message: string | null): Promise<RespondOutcome>
+  /** Round 13: the stored answer for a link, or null. */
+  linkResponse(linkId: string): Promise<StoredResponse | null>
+  /** Round 13: claim the answer's email (once); null when claimed, no email, or house. */
+  claimResponseEmail(responseId: string): Promise<ResponseEmail | null>
   outboxClaim(limit: number, estimateId: string | null): Promise<OutboxRow[]>
   outboxDelivered(id: number): Promise<void>
   outboxFailed(id: number, error: string): Promise<void>
