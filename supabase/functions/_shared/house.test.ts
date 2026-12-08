@@ -352,7 +352,7 @@ Deno.test('the customer view carries a stored next step; a bad stored url is dro
     confirmedAt: now().toISOString(),
   })
   const published = await handlePublish(OWNER, publishBody, { db, now })
-  const token = (published.body as { url: string }).url.split('#/e/')[1] ?? ''
+  const token = (published.body as { url: string }).url.split('/').pop() ?? ''
   const req = new Request('https://x/', { headers: { 'cf-connecting-ip': '203.0.113.1' } })
   let kicked = 0
   const deps = {

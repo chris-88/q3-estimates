@@ -15,7 +15,8 @@ import {
   type EstimateForPublish,
 } from '../_lib/estimate/index.ts'
 import { randomToken, sha256Hex } from './crypto.ts'
-import { APP_ORIGIN, fail, ok, type HandlerResult } from './http.ts'
+import { fail, ok, type HandlerResult } from './http.ts'
+import { LINK_ORIGIN } from './link.ts'
 import type { BusinessRow, Db, EstimateRow } from './types.ts'
 
 export type PublishDeps = {
@@ -25,7 +26,11 @@ export type PublishDeps = {
   afterEnquiryPublish?: (estimateId: string) => void
 }
 
-export const shareUrl = (token: string) => `${APP_ORIGIN}/#/e/${token}`
+/**
+ * The address customers are sent (round 12): the `link` function answers it with the preview and
+ * passes them on to the customer page. Links sent before keep the old `/#/e/<token>` address.
+ */
+export const shareUrl = (token: string) => `${LINK_ORIGIN}/${token}`
 
 /** The stored row in the shape canPublish takes. Unreadable inputs read as empty. */
 export function toPublishable(row: EstimateRow, channel: string): EstimateForPublish {
