@@ -4,6 +4,7 @@
 // expired and revoked tokens all get the same `not_available` answer. Tokens travel in the POST
 // body, never the URL, so no gateway or proxy log holds one.
 import {
+  formatQuoteNumber,
   isNextStepUrl,
   PublicRequestSchema,
   PublicRespondRequestSchema,
@@ -54,6 +55,13 @@ async function storedResponse(
   return await deps.db.linkResponse(link.linkId).catch(() => null)
 }
 
+/** Round 14: the job's live quote, for the "There's a quote for this job now" block. */
+async function quoteNotice(link: ResolvedLink, deps: PublicDeps) {
+  if (!link.linkId) return {}
+  const q = await deps.db.quoteForEstimateLink(link.linkId).catch(() => null)
+  return q ? { quote: { quoteNumber: formatQuoteNumber(q.quoteNumber), sentAt: q.sentAt } } : {}
+}
+
 /** The stored snapshot, re-checked against the strict allowlist before it leaves. */
 function allowlisted(snapshot: unknown, logo: string | null) {
   const parsed = PublicSnapshotSchema.safeParse(snapshot)
@@ -88,6 +96,7 @@ export async function handlePublicEstimate(
     },
     ...(snapshot.house ? { house: true } : {}),
     response: await storedResponse(link, deps),
+    ...(await quoteNotice(link, deps)),
   })
 }
 
@@ -109,7 +118,10 @@ export async function handlePublicView(
   const response = await storedResponse(link, deps)
   // Round 13d: the latest answer on an earlier version, only when there is one.
   const earlier = link.linkId ? await deps.db.earlierResponse(link.linkId).catch(() => null) : null
-  const extra = earlier ? { earlierResponse: earlier } : {}
+  const extra = {
+    ...(earlier ? { earlierResponse: earlier } : {}),
+    ...(await quoteNotice(link, deps)),
+  }
   if (next && isNextStepUrl(next.url) && next.label.length <= 60)
     return ok({ status: 'viewed', estimate: { ...estimate, nextStep: next }, response, ...extra })
   return ok({ status: 'viewed', estimate, response, ...extra })
@@ -136,8 +148,10 @@ export async function handlePublicRespond(
   }
   const { answer, message } = parsed.data
   const r = await deps.db.respondToLink(await sha256Hex(token.data), answer, message)
-  if (r.outcome === 'not_available') return ok(NOT_AVAILABLE)
+  if (r.outcome === 'not_available' || r.outcome === 'expired') return ok(NOT_AVAILABLE)
   if (r.outcome === 'not_viewed') return fail('not_viewed', 409)
+  // Round 14: once a quote is sent, the customer answers the price, not the range.
+  if (r.outcome === 'quote_sent') return fail('quote_sent', 409)
   const response = { answer: r.answer, message: r.message, answeredAt: r.answeredAt }
   if (r.outcome === 'conflict') return fail('conflict', 409, { response })
   if (r.created) deps.afterAnswer?.({ responseId: r.responseId, estimateId: r.estimateId })

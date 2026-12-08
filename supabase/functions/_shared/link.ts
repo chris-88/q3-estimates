@@ -12,7 +12,7 @@
 //   initials. No price, customer or job.
 // - The token is never logged: nothing here writes to the console, and errors are swallowed into
 //   the neutral answer.
-import { PublicSnapshotSchema } from '../_lib/estimate/index.ts'
+import { PublicSnapshotSchema, QuoteSnapshotSchema } from '../_lib/estimate/index.ts'
 import { clientAddress, hmacHex, sha256Hex } from './crypto.ts'
 import { imageSize, TILE_SIZE, tilePng } from './png.ts'
 import type { Db, Storage } from './types.ts'
@@ -39,7 +39,8 @@ type Picture =
   | { kind: 'tile'; initials: string | null }
   | { kind: 'logo'; bytes: Uint8Array; type: string; width: number; height: number }
 
-type Preview = { title: string; picture: Picture }
+/** `route`: the app page a person is sent to, the estimate's (e) or, round 14, a quote's (q). */
+type Preview = { title: string; picture: Picture; route?: 'e' | 'q' }
 
 const NEUTRAL: Preview = { title: 'Estimate', picture: { kind: 'neutral' } }
 
@@ -72,9 +73,11 @@ async function logo(path: string | null, deps: LinkDeps): Promise<Picture | null
 async function preview(token: string | null, deps: LinkDeps): Promise<Preview> {
   if (!token || !TOKEN.test(token)) return NEUTRAL
   try {
-    const link = await deps.db.peekLink(await sha256Hex(token))
-    const parsed = link ? PublicSnapshotSchema.safeParse(link.snapshot) : null
-    if (!link || !parsed?.success) return NEUTRAL
+    const hash = await sha256Hex(token)
+    const link = await deps.db.peekLink(hash)
+    if (!link) return await quotePreview(hash, deps)
+    const parsed = PublicSnapshotSchema.safeParse(link.snapshot)
+    if (!parsed.success) return NEUTRAL
     const { business, house } = parsed.data
     const title = `Estimate from ${business.name}`
     if (house) return { title, picture: { kind: 'house' } }
@@ -88,6 +91,22 @@ async function preview(token: string | null, deps: LinkDeps): Promise<Preview> {
   }
 }
 
+/**
+ * Round 14: a quote link's preview: "Quote from <business>" and the same picture rules. Never the
+ * price (the page shows it). A withdrawn or replaced quote link reads as neutral.
+ */
+async function quotePreview(hash: string, deps: LinkDeps): Promise<Preview> {
+  const link = await deps.db.peekQuoteLink(hash)
+  const parsed = link ? QuoteSnapshotSchema.safeParse(link.snapshot) : null
+  if (!link || !parsed?.success) return NEUTRAL
+  const { business } = parsed.data
+  const picture = (await logo(link.logoPath, deps)) ?? {
+    kind: 'tile' as const,
+    initials: business.initials,
+  }
+  return { title: `Quote from ${business.name}`, picture, route: 'q' }
+}
+
 export function escapeHtml(text: string): string {
   return text
     .replaceAll('&', '&amp;')
@@ -98,8 +117,8 @@ export function escapeHtml(text: string): string {
 }
 
 /** Where a person is sent: the customer page for a token the route lets through, else the app. */
-export function destination(token: string | null): string {
-  return token && ROUTED.test(token) ? `${APP}/#/e/${token}` : `${APP}/`
+export function destination(token: string | null, route: 'e' | 'q' = 'e'): string {
+  return token && ROUTED.test(token) ? `${APP}/#/${route}/${token}` : `${APP}/`
 }
 
 function imageMeta(token: string | null, picture: Picture) {
@@ -112,7 +131,7 @@ function imageMeta(token: string | null, picture: Picture) {
 }
 
 export function previewHtml(token: string | null, p: Preview): string {
-  const to = destination(token)
+  const to = destination(token, p.route)
   const image = imageMeta(token, p.picture)
   const self = token && ROUTED.test(token) ? `${LINK_ORIGIN}/${token}` : `${LINK_ORIGIN}/`
   const e = escapeHtml

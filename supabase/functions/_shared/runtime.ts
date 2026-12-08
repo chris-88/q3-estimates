@@ -40,6 +40,13 @@ export function mailer(): Mailer | null {
   })
 }
 
+/**
+ * Round 14: whether customers may answer a quote on its page. On unless Q3E_QUOTE_ACCEPT_ENABLED
+ * is "false"; when off, the page shows no answers and public-quote-respond refuses with
+ * quote_answers_off (send-and-see only).
+ */
+export const quoteAnswersEnabled = () => env('Q3E_QUOTE_ACCEPT_ENABLED') !== 'false'
+
 export const extractor = () => createExtractor(env)
 /** Audio processing is off unless Q3E_AUDIO_ENABLED=true (off for the first release). */
 export const audioEnabled = () => env('Q3E_AUDIO_ENABLED') === 'true'
