@@ -382,6 +382,91 @@ glyphs:initials`) renders each character in Roboto 500 once, in Playwright's Chr
 - Tests that take the token from `url.split('#/e/')` need `url.split('/').pop()` once publish
   switches.
 
+### `public-estimate-respond` (anon key only; round 13)
+
+The customer answers the estimate (vault `q3-estimates-customer-response-brief`, v1.1.0). After
+viewing, the page offers two answers: `wants_quote` (they would like a firm quote; never an
+acceptance of the price, a booking or an agreement) or `declined` (they do not want to go ahead),
+with an optional short message. There is no switch to turn answers off (Chris, 2026-12-08).
+
+- Request `PublicRespondRequestSchema` (`src/lib/estimate/response.ts`):
+  `{ token, answer: 'wants_quote' | 'declined', message?: string | null }`. The token is in the
+  body, never the URL. The message is cleaned (`cleanResponseMessage`: line breaks normalised,
+  control and text-direction characters removed, at most one blank line in a row, trimmed; empty
+  is null) and must then be at most 500 characters (`RESPONSE_MESSAGE_MAX`).
+- `200 { status: 'answered', response: { answer, message, answeredAt } }`: stored. The same answer
+  sent again (a retry, a second tap) is 200 with the stored answer; the stored message stands.
+- `409 { error: 'conflict', response }` (`RespondConflictSchema`): a different answer was already
+  given for this link; `response` is the stored one. One answer per link, final: a customer who
+  changes their mind contacts the tradesman. A revised estimate is a new link, answered afresh.
+- `409 { error: 'not_viewed' }`: the link has not been viewed (the page only offers answers after
+  "View estimate", so an answer never comes before the €1 and never causes it).
+- `200 { status: 'not_available' }`: unknown, withdrawn, expired or superseded (not the estimate's
+  current version), as the other public answers. A malformed token reads the same.
+- `400 { error: 'bad_request' }`, with `reason: 'message_too_long'` when the message is over 500.
+- `429 rate_limited`: 30 an hour per hashed address, as `public-estimate-view`.
+- **No money effect.** `private.respond_to_link` touches no ledger row, hold or estimate state;
+  `supabase/tests/responses.sql` proves it (the view settles as before; answering changes nothing).
+- `public-estimate` and `public-estimate-view` now also return `response` (the stored answer, or
+  null) so the page can show the answered state; older servers leave it out.
+
+**Stored** in `public.estimate_responses` (migration `20261208140000`), one row per link:
+`id`, `link_id` (unique), `version_id`, `estimate_id`, `owner_id`, `answer`, `message`,
+`answered_at`, `seen_at`, `email_claimed_at`. The owner reads their rows (RLS); anon nothing; no
+role writes them but the functions, and the answer, message and time can never change (trigger).
+The answer sits beside the estimate's state, not in it: the state machine drives the money, and an
+older bundle keeps showing the states it knows ("Viewed by customer"). Today an older bundle shows
+an unknown state as "Updated" (`displayState` reads it as `unknown`), so new states would have
+read as "Updated" there; no new state was added.
+
+**The tradesman is told:**
+
+- **His screens**: read `estimate_responses` (owner only, PostgREST), e.g.
+  `estimate_responses?select=id,estimate_id,version_id,answer,message,answered_at,seen_at&order=answered_at.desc`
+  (or `&estimate_id=eq.<id>` for the status page). Parse rows with `EstimateResponseRowSchema`
+  (loose; `answer` is any string) and label with `responseLabel` ("Wants a quote", "Said no",
+  "Answered" for one this build does not know).
+- **Unseen**: `seen_at` is null until the app calls RPC `mark_responses_seen(p_estimate_id uuid
+default null)` (signed in; marks one estimate's answers, or all, and returns how many). Use it
+  for the Home card.
+- **Email** to the business email (`businesses.email`), sent once per answer after the response
+  (`private.claim_response_email` claims it; a failure is noted without the address or token and
+  never retried; it never fails the customer's request). Plain text and simple HTML: the
+  customer's name, the job title, the answer, the message (escaped, never a link) and
+  `https://est.q3interiors.ie/#/estimates/<id>`. The words are in `COPY` in
+  `supabase/functions/_shared/response-email.ts`. Not for house estimates (staff see the answer
+  on the enquiry) or a business with no email. It goes through the stack's own SMTP account, the
+  one GoTrue sends sign-in codes with (`supabase/functions/_shared/smtp.ts`: implicit TLS on 465,
+  else STARTTLS when offered; AUTH PLAIN only over TLS). The functions read `Q3E_SMTP_HOST`,
+  `Q3E_SMTP_PORT`, `Q3E_SMTP_USER`, `Q3E_SMTP_PASS`, `Q3E_SMTP_FROM`, `Q3E_SMTP_SENDER_NAME`;
+  without a host and from address nothing is sent or claimed.
+- **Q3's own estimates** (`enquiry_ref` set): an `estimate_event` of kind `answered` over the
+  bridge, with `answer`, `message` (at most 500) and `at` (when the customer answered), beside the
+  usual `enquiry_id`, `staff_email`, `estimate_id`, `version`, `vat_label`. Queued in the outbox
+  and delivered right after the answer. Until the booking side accepts the kind it answers 400;
+  the row is then retried with the usual back-off (up to 50 attempts, about 12 days), not given up,
+  so it arrives once the booking side knows it.
+
+### For the app builder (round 13)
+
+- Import from `src/lib/estimate`: `PublicRespondRequestSchema`, `PublicRespondResponseSchema`,
+  `RespondConflictSchema`, `CustomerResponseSchema`, `EstimateResponseRowSchema`,
+  `RESPONSE_ANSWERS`, `RESPONSE_MESSAGE_MAX`, `cleanResponseMessage`, `responseLabel`,
+  `RESPONSE_LABELS`. Error codes: `not_viewed` (new), `conflict`, `bad_request`
+  (`reason: 'message_too_long'`), `rate_limited`.
+- **Customer page**: call `public-estimate-respond` with `callPublicFunction` (anon key, token in
+  the body). Offer the answers only after "View estimate", and not when `response` is already set
+  (show the answered state: the answer, the message and when). On `conflict`, show the stored
+  `response`; on `not_viewed`, view first; on `not_available`, the usual "not available". Keep one
+  request per tap (a retry of the same answer is safe). Show the message as plain text only.
+- **Tradesman**: History and the status page read `estimate_responses` (above) beside the
+  estimate's state; the answer belongs to a version, so show the current version's
+  (`version_id = current_version_id`) and say when an older version was answered if you show it.
+  Home's card: rows with `seen_at` null; call `mark_responses_seen(<estimate id>)` when he opens
+  the estimate (or with no argument to clear all).
+- Nothing about the answer goes into the link preview (`link`); it never reads answers.
+- The privacy draft should say the answer and message are stored and shown to the tradesman.
+
 ## States
 
 `ESTIMATE_STATES` (`src/lib/estimate/state.ts`, mirrored by `private.next_state` in SQL):
@@ -417,6 +502,9 @@ The only things reachable without a signed-in trader:
 6. (round 12) `link`: no key (in `FUNCTIONS_PUBLIC`), GET and HEAD only, answers the preview page
    or picture for a token (the sender's name and logo or initials, which the landing already shows
    before the tap) and the neutral answer for anything else; rate limited as `public-estimate`.
+7. (round 13) `public-estimate-respond`: the anon key and a valid, viewed, current token; stores
+   one answer per link (`wants_quote` or `declined`, an optional cleaned message of at most 500);
+   rate limited (30 an hour per hashed address); no money effect.
 
 Anon has no table, view or RPC access (proven by `supabase/tests/*.sql`). The trader functions verify the user with GoTrue on every call.
 

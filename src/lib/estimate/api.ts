@@ -42,6 +42,8 @@ export const ERROR_CODES = [
   // Round 3 (additive)
   'not_house_member',
   'bridge_unavailable',
+  // Round 13 (additive): an answer before the estimate was viewed.
+  'not_viewed',
 ] as const
 export type ErrorCode = (typeof ERROR_CODES)[number]
 
@@ -295,6 +297,11 @@ export const PublicLandingSchema = z.object({
   }),
   /** Round 3: sent by Q3 Interiors staff; show the bundled wordmark. */
   house: z.literal(true).optional(),
+  /** Round 13: the customer's answer for this link, if given (null or absent: none yet). */
+  response: z
+    .object({ answer: z.string(), message: z.string().nullable(), answeredAt: z.string() })
+    .nullable()
+    .optional(),
 })
 
 export const PublicEstimateResponseSchema = z.discriminatedUnion('status', [
@@ -305,7 +312,15 @@ export type PublicEstimateResponse = z.infer<typeof PublicEstimateResponseSchema
 
 /** After the tap: the evidence is recorded (once) and the snapshot returned. */
 export const PublicViewResponseSchema = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('viewed'), estimate: PublicSnapshotSchema }),
+  z.object({
+    status: z.literal('viewed'),
+    estimate: PublicSnapshotSchema,
+    /** Round 13: the customer's answer for this link, if given (null or absent: none yet). */
+    response: z
+      .object({ answer: z.string(), message: z.string().nullable(), answeredAt: z.string() })
+      .nullable()
+      .optional(),
+  }),
   NotAvailableSchema,
 ])
 export type PublicViewResponse = z.infer<typeof PublicViewResponseSchema>

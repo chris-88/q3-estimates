@@ -25,13 +25,16 @@ export type Prefill = {
 export type EstimateEvent = {
   enquiryId: string
   staffEmail: string
-  kind: 'sent' | 'viewed' | 'withdrawn'
+  kind: 'sent' | 'viewed' | 'withdrawn' | 'answered'
   estimateId: string
   version: number
   rangeLowCents: number
   rangeHighCents: number
   vatLabel: string | null
   at: string
+  /** Round 13, kind 'answered': the customer's answer ('wants_quote' | 'declined') and message. */
+  answer?: string
+  message?: string | null
 }
 
 export class BridgeError extends Error {
@@ -163,6 +166,9 @@ export function createBridge(config: BridgeConfig, fetcher: typeof fetch = fetch
           ? { low_cents: event.rangeLowCents, high_cents: event.rangeHighCents }
           : {}),
         ...(event.vatLabel ? { vat_label: event.vatLabel.slice(0, 60) } : {}),
+        ...(event.kind === 'answered'
+          ? { answer: event.answer, message: event.message?.slice(0, 500) ?? null }
+          : {}),
         at: event.at,
       })
       // A repeat of the same estimate, version and kind is a no-op there (duplicate: true).

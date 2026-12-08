@@ -3,7 +3,14 @@
 // the owner the function verified, and every write goes through a private.* function that checks
 // the owner again (supabase/migrations/20261130140100_estimate_functions.sql).
 import postgres from 'postgres'
-import type { ClaimOutcome, Db, PublishOutcome, ResolvedLink } from './types.ts'
+import type {
+  ClaimOutcome,
+  Db,
+  PublishOutcome,
+  RespondOutcome,
+  ResolvedLink,
+  StoredResponse,
+} from './types.ts'
 
 let shared: ReturnType<typeof postgres> | null = null
 
@@ -70,6 +77,53 @@ export function createDb(): Db {
     },
     async setNextStep(versionId, label, url) {
       await q`select private.set_next_step(${versionId}, ${label}, ${url})`
+    },
+    async respondToLink(tokenHash, answer, message) {
+      const [r] = await q`select private.respond_to_link(${tokenHash}, ${answer}, ${message}) as r`
+      const v = r?.r as Record<string, unknown> | null
+      const outcome = v?.outcome
+      if (outcome === 'answered' || outcome === 'conflict') {
+        const stored = {
+          answer: String(v?.answer),
+          message: (v?.message as string | null) ?? null,
+          answeredAt: iso(v?.answered_at),
+        }
+        return outcome === 'conflict'
+          ? { outcome, ...stored }
+          : {
+              outcome,
+              created: v?.created === true,
+              responseId: String(v?.response_id),
+              estimateId: String(v?.estimate_id),
+              ...stored,
+            }
+      }
+      return outcome === 'not_viewed' ? { outcome } : { outcome: 'not_available' }
+    },
+    async linkResponse(linkId) {
+      const [r] = await q`select private.link_response(${linkId}) as r`
+      const v = r?.r as Record<string, unknown> | null
+      if (!v) return null
+      const stored: StoredResponse = {
+        answer: String(v.answer),
+        message: (v.message as string | null) ?? null,
+        answeredAt: iso(v.answered_at),
+      }
+      return stored
+    },
+    async claimResponseEmail(responseId) {
+      const [r] = await q`select private.claim_response_email(${responseId}) as r`
+      const v = r?.r as Record<string, unknown> | null
+      if (!v || typeof v.to !== 'string') return null
+      return {
+        to: v.to,
+        businessName: String(v.business_name ?? ''),
+        customerName: (v.customer_name as string | null) ?? null,
+        jobTitle: (v.job_title as string | null) ?? null,
+        estimateId: String(v.estimate_id),
+        answer: String(v.answer),
+        message: (v.message as string | null) ?? null,
+      }
     },
     async nextStepForLink(linkId) {
       const [r] = await q`select private.next_step_for_link(${linkId}) as n`

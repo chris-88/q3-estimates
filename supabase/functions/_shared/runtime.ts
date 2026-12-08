@@ -5,6 +5,7 @@ import { createExtractor, createTranscriber } from './ai.ts'
 import { createBridge, type Bridge } from './bridge.ts'
 import { createDb } from './db.ts'
 import { createStorage } from './storage.ts'
+import { createMailer, type Mailer } from './smtp.ts'
 import type { Storage } from './types.ts'
 
 export const env = (name: string) => Deno.env.get(name)?.trim() || null
@@ -18,6 +19,25 @@ export const db = () => createDb()
 
 export function storage(): Storage | null {
   return serviceKey ? createStorage({ url: supabaseUrl, publicUrl, serviceKey }) : null
+}
+
+/**
+ * Round 13: the stack's own SMTP account (the one GoTrue sends sign-in codes with), passed to the
+ * functions container as Q3E_SMTP_*; null (no email) until it is.
+ */
+export function mailer(): Mailer | null {
+  const host = env('Q3E_SMTP_HOST')
+  const from = env('Q3E_SMTP_FROM')
+  const port = Number(env('Q3E_SMTP_PORT') ?? '587')
+  if (!host || !from || !Number.isInteger(port) || port < 1) return null
+  return createMailer({
+    host,
+    port,
+    user: env('Q3E_SMTP_USER'),
+    pass: env('Q3E_SMTP_PASS'),
+    from,
+    fromName: env('Q3E_SMTP_SENDER_NAME') ?? 'Q3 Estimates',
+  })
 }
 
 export const extractor = () => createExtractor(env)
