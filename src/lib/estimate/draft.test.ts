@@ -97,6 +97,12 @@ describe('canPublish', () => {
       ratePct: null,
     })
     expect(priceTax({ taxMode: 'none', taxRatePct: null }, vatBusiness).mode).toBe('none')
+    // A business's "plus VAT at 23%" rate is never added to an estimate set to VAT included.
+    const plusBusiness = { ...business, taxMode: 'plus', taxRatePct: 23 }
+    expect(priceTax({ taxMode: 'included', taxRatePct: null }, plusBusiness)).toEqual({
+      mode: 'included',
+      ratePct: null,
+    })
   })
 
   it('prices a house estimate with VAT included at 13.5%, whatever the estimate says', () => {

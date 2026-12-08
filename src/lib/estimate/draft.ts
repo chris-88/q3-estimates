@@ -231,16 +231,17 @@ export function effectiveTax(estimate: EstimateForPublish, business: BusinessIde
 
 /**
  * The tax to price with (pass it as `tax` to calculatePrice): the effective mode, and for "VAT
- * included" the rate from the estimate, else the business, else none (so 13.5% is used).
+ * included" the estimate's own rate, else the business's when the business is also "VAT
+ * included", else none (so 13.5% is used). A business's "plus VAT" rate is never added.
  */
 export function priceTax(
   estimate: Pick<EstimateForPublish, 'taxMode' | 'taxRatePct'>,
   business: Pick<BusinessIdentity, 'taxMode' | 'taxRatePct'>,
 ): PriceTax {
   const tax = effectiveTax(estimate as EstimateForPublish, business as BusinessIdentity)
-  if (tax.mode === 'included')
-    return { mode: 'included', ratePct: estimate.taxRatePct ?? business.taxRatePct ?? null }
-  return { mode: tax.mode, ratePct: tax.ratePct }
+  if (tax.mode !== 'included') return { mode: tax.mode, ratePct: tax.ratePct }
+  const businessRate = business.taxMode === 'included' ? business.taxRatePct : null
+  return { mode: 'included', ratePct: estimate.taxRatePct ?? businessRate ?? null }
 }
 
 /**

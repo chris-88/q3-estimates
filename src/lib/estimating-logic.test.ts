@@ -201,7 +201,8 @@ describe('home history lines', () => {
       title: 'Bathroom refit',
       customer: 'Aoife Byrne',
       status: 'Ready to send',
-      range: '€3,350 – €4,100',
+      // VAT included: 3,712.50 + 13.5% = 4,213.69, ± 10%
+      range: '€3,800 – €4,650',
     })
   })
 
