@@ -6,7 +6,7 @@ import {
   canPublish,
   DetailedInputSchema,
   emptyDetailed,
-  HOUSE_TAX_MODE,
+  asHouseEstimate,
   houseIdentity,
   PriceModeSchema,
   PublishRequestSchema,
@@ -72,11 +72,8 @@ export async function handlePublish(
 
   // A house member sends as Q3 Interiors: house details, VAT included, no businesses row needed.
   const house = membership?.house ?? null
-  const publishable = toPublishable(row, req.channel)
-  if (house) {
-    publishable.taxMode = HOUSE_TAX_MODE
-    publishable.taxRatePct = null
-  }
+  const own = toPublishable(row, req.channel)
+  const publishable = house ? asHouseEstimate(own) : own
   const sender = house ? houseIdentity(house) : identity(business)
   const check = canPublish(publishable, sender)
   if (!check.ok) return fail('not_publishable', 422, { missing: check.missing })

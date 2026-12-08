@@ -17,7 +17,13 @@ import { Fold } from '@/components/fold'
 import { ScopeList } from '@/components/scope-list'
 import { ErrorBlock, LoadingBlock } from '@/components/states'
 import { Button } from '@/components/ui/button'
-import { activePriceInput, effectiveTax, type Channel, type PricingState } from '@/lib/estimate'
+import {
+  activePriceInput,
+  effectiveTax,
+  priceTax,
+  type Channel,
+  type PricingState,
+} from '@/lib/estimate'
 import {
   checkEditor,
   editorForPublish,
@@ -163,7 +169,10 @@ function Editor({ initial: opened, id }: { initial: EditorState; id: string }) {
 
   const identity = senderIdentity(sender)
   const check = checkEditor(state, identity)
-  const price = calculatePrice(activePriceInput(state.pricing))
+  const price = calculatePrice({
+    ...activePriceInput(state.pricing),
+    tax: priceTax(editorForPublish(state), identity),
+  })
   const tax = effectiveTax(editorForPublish(state), identity)
   const label = taxLabel(tax.mode, tax.ratePct)
   // Range and VAT already set (from the saved defaults or this estimate): one line with Change,

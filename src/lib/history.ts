@@ -4,6 +4,7 @@ import {
   STATE_LABELS,
   activePriceInput,
   canPublish,
+  priceTax,
   displayState,
   dublinDate,
   readScope,
@@ -43,7 +44,10 @@ export function historyLine(
   let range: string | null = null
   if (version) range = formatEuroRange(version.lower_cents, version.upper_cents)
   else {
-    const priced = calculatePrice(activePriceInput(readPricing(estimate)))
+    const priced = calculatePrice({
+      ...activePriceInput(readPricing(estimate)),
+      tax: priceTax(estimateForPublish(estimate), business),
+    })
     if (priced.ok) range = formatEuroRange(priced.quote.lowerCents, priced.quote.upperCents)
   }
   return {

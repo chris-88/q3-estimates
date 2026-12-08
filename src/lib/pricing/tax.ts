@@ -1,5 +1,7 @@
-// Tax treatment is a label the trader picks; the app does no VAT arithmetic and never guesses a
-// rate (vault decision 2026-11-30-q3-estimates-build-set-up). `unset` blocks publishing.
+// The customer-facing tax line the trader picks. Since 2026-12-08 "VAT included" also adds VAT to
+// a worked-out price (vat.ts; vault decision 2026-11-30-q3-estimates-build-set-up v0.6.0); this
+// file only words the line. "plus VAT at X%" is a label on a before-VAT price, its rate typed by
+// the trader, never guessed. `unset` blocks publishing.
 import { toHundredths } from './fixed.ts'
 
 export const TAX_MODES = ['unset', 'none', 'included', 'plus'] as const

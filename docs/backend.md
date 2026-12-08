@@ -34,6 +34,7 @@ stored with every published estimate so a markup formula can replace it):
 - Detailed: B = materials + labour (days x daily rate, or a total) + other confirmed costs;
   H = B x company cost %; C = B + H; S = C / (1 - profit %).
 - Single price: S as entered; no overhead or profit added.
+- VAT (round 11): "VAT included" on a detailed price adds VAT to S before the range (below).
 - Range: lower = S x (1 - range %), upper = S x (1 + range %). Presets `RANGE_PRESETS` = 0, 5,
   10, 15; any 0 to 100 with up to two decimals.
 
@@ -61,9 +62,63 @@ Error codes (`PriceError.code`): `required`, `not_a_number`, `not_whole_cents`, 
 `unknown_mode`. `field` names the input (`materialsCents`, `labour.days`, `otherCostsCents.2`,
 `rangePct`, `centralCents` for a result over the €10m cap).
 
-Tax is a label only: `taxLabel(mode, ratePct)` gives "No VAT", "VAT included" or "plus VAT at
-X%". `unset`, an unknown mode, or `plus` without a valid typed rate is an error and blocks
-publishing. No VAT arithmetic anywhere.
+The tax line: `taxLabel(mode, ratePct)` gives "No VAT", "VAT included" or "plus VAT at X%".
+`unset`, an unknown mode, or `plus` without a valid typed rate is an error and blocks publishing.
+
+**"VAT included" adds VAT** (owner, 2026-12-08; vault decision v0.6.0, VAT row; round 11). Before
+this, all three modes were labels only. Now (`src/lib/pricing/vat.ts`):
+
+- `calculatePrice` takes an optional `tax: { mode, ratePct }` (the estimate's effective choice;
+  `priceTax(estimate, business)` in `src/lib/estimate` builds it, and `canPublish` passes it).
+- Only `mode: 'included'` in **detailed** mode adds VAT. The rate is the estimate's
+  `tax_rate_pct`, else the business's, else `DEFAULT_VAT_RATE_PCT` (13.5). Existing rows with
+  "VAT included" and no rate get 13.5; no data was changed. A rate must be above 0, at most 100,
+  two decimals (`tax.ratePct`, `out_of_range` otherwise).
+- Order: S before VAT to the cent (`beforeVatCents`), VAT = that x rate, rounded half-up once
+  (`vatCents`), total = before + VAT (`centralCents`), then the range from the total, then the
+  customer rounding. The customer's range includes VAT and the line still reads "VAT included".
+- A single price is taken as typed (already including VAT): nothing is added. "No VAT" adds
+  nothing. "plus VAT at X%" stays a label on a before-VAT price.
+- A house member's estimate is always "VAT included" at 13.5%: `asHouseEstimate(estimate)` sets
+  it, and `publish` applies it whatever the estimate says.
+- "Your year" (`src/lib/worked-figures.ts`) passes no tax and stays before VAT.
+- The quote also carries `beforeVatCents`, `vatCents`, `vatRatePct` (null when nothing is added)
+  and `vatRuleVersion` (`included-adds-vat-to-detailed-v1`); with no VAT, `beforeVatCents` equals
+  `centralCents` and `vatCents` is 0. The normalised `input` keeps the `tax` it was priced with
+  (left out when none was given).
+
+Worked example: materials €2,000, labour €1,200, no running costs, 20% profit: S = €4,000.00
+before VAT; VAT at 13.5% €540.00; total €4,540.00; ±10% €4,086.00 to €4,994.00 exactly; the
+customer sees €4,100 – €5,000, VAT included. With "No VAT" the same job reads €3,600 – €4,400.
+The brief's example (S €3,712.50) with VAT included: VAT €501.19 (501.1875 half up), total
+€4,213.69, customer range €3,800 – €4,650.
+
+Not tax advice: the app applies the rate the trader sets, or 13.5% when none is set, and says
+nothing about which rate is right for a trade.
+
+### For the app builder (round 11)
+
+- Give every price on screen the tax: `calculatePrice({ ...activePriceInput(pricing), tax:
+priceTax(estimate, business) })`, or use `canPublish`, which already does. Two call sites still
+  price without it and so show the before-VAT range for a "VAT included" estimate: the editor's
+  preview (`src/pages/estimate-editor-page.tsx`) and a draft's range in History
+  (`src/lib/history.ts`). The Send screen is already right (it uses `canPublish`).
+- House members: price with `asHouseEstimate(estimate)` and `houseIdentity(house)`, as `publish`
+  does; the Send screen today passes the estimate's own tax mode, so a house draft set to "No VAT"
+  in detail is told `price_changed` once.
+- For "Before VAT / VAT at 13.5% / Total": `quote.beforeVatCents`, `quote.vatCents`,
+  `quote.vatRatePct` (null means show no VAT lines), `quote.centralCents`. Format the rate from the
+  number (13.5 reads "13.5%"); import `DEFAULT_VAT_RATE_PCT` from `@/lib/pricing` rather than
+  typing 13.5 anywhere (for example the VAT choice's hint).
+- Wording: say what the app does ("VAT at 13.5% is added to your price"), never that a rate is
+  correct for the trader's work. The customer page is unchanged: the range and "VAT included".
+- A published version's `quote` from before round 11 has none of these fields; read them as
+  optional (absent: show no VAT lines).
+- A phone still on the bundle from before this change works out the range without VAT; `publish`
+  answers `409 price_changed` with the VAT-inclusive range, the Send screen shows "The price
+  worked out on our side is €3,800 – €4,650. Check it above and confirm again.", and the second
+  tap publishes. The preview above it shows the server's range (the screen uses the 409's
+  figures).
 
 Show the trader a warning when a daily rate looks profit-loaded (the brief: "Do not use an
 already profit-loaded charge-out rate without warning"); the engine cannot tell.
@@ -126,7 +181,11 @@ One row per publish, immutable (a trigger refuses update and delete for every ro
 `version_number`, `formula_version`, `price_input` (the exact inputs priced), `quote` (the full
 private quote with breakdown), `lower_cents`, `central_cents`, `upper_cents`, `snapshot` (the
 customer allowlist, `PublicSnapshot`), `logo_path`, `channel`, `created_at`. History shows the
-range of `current_version_id`.
+range of `current_version_id`. Since round 11 `central_cents` is the total with VAT where it was
+added, and `quote` keeps `beforeVatCents`, `vatCents`, `vatRatePct`, `vatRuleVersion` beside the
+exact and rounded ends; older versions lack them and are never recalculated. The only range check
+is `upper_cents >= lower_cents` (migration `20261208100000`): rounded ends may sit past the
+central price (0% at €4,540.00 stores €4,550 – €4,550).
 
 ### `share_links` (read, without the token hash)
 
@@ -456,7 +515,8 @@ same answer from the database.
 
 - **No business setup.** They need no `businesses` row; skip `/#/setup`. Build the sender with
   `houseIdentity(house)` (the house name and contact, `taxMode: 'included'`) and pass it to
-  `canPublish`; set the estimate's tax line to "VAT included" (the server forces it). They cannot
+  `canPublish` with `asHouseEstimate(estimate)` (the server forces "VAT included", and since round
+  11 that adds 13.5% to a detailed price). They cannot
   edit the house details anywhere.
 - **Branding.** The snapshot carries `house: true` and the house name and contact; `logoUrl` is
   null. Show the bundled Q3 Interiors wordmark (`public/brand/`) when `house` is true, on the
@@ -523,6 +583,10 @@ key>`, and no Origin.
 A 404 or 400 from `estimate_event` (no longer staff, unknown enquiry, a range it rejects) is not
 retried; anything else is, with back-off. Answers that cannot be read count as failures, never as
 "staff".
+
+Since round 11, `low_cents` and `high_cents` for a house estimate priced in detail include 13.5%
+VAT (house estimates are always "VAT included"), and `vat_label` stays "VAT included", so the
+booking side reads them as before; nothing there needs to change. A single price is sent as typed.
 
 ## Trader profile and admin list (round 6)
 

@@ -84,6 +84,16 @@ export function houseIdentity(house: House) {
   }
 }
 
+/**
+ * A house member's estimate as publish prices it: VAT included at the default rate (13.5%),
+ * whatever the estimate itself says. Previews use it too, so they match the server.
+ */
+export function asHouseEstimate<T extends { taxMode: string | null; taxRatePct: number | null }>(
+  estimate: T,
+): T {
+  return { ...estimate, taxMode: HOUSE_TAX_MODE, taxRatePct: null }
+}
+
 export type SnapshotBusiness = BusinessIdentity & { initials: string | null }
 
 /** Initials from a business name when the trader set none: "Doyle Plumbing" -> "DP". */

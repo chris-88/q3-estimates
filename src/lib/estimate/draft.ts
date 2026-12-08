@@ -11,6 +11,7 @@ import {
   type PriceInput,
   type PriceMode,
   type PriceQuote,
+  type PriceTax,
   type SingleInput,
 } from '../pricing/index.ts'
 
@@ -229,6 +230,21 @@ export function effectiveTax(estimate: EstimateForPublish, business: BusinessIde
 }
 
 /**
+ * The tax to price with (pass it as `tax` to calculatePrice): the effective mode, and for "VAT
+ * included" the estimate's own rate, else the business's when the business is also "VAT
+ * included", else none (so 13.5% is used). A business's "plus VAT" rate is never added.
+ */
+export function priceTax(
+  estimate: Pick<EstimateForPublish, 'taxMode' | 'taxRatePct'>,
+  business: Pick<BusinessIdentity, 'taxMode' | 'taxRatePct'>,
+): PriceTax {
+  const tax = effectiveTax(estimate as EstimateForPublish, business as BusinessIdentity)
+  if (tax.mode !== 'included') return { mode: tax.mode, ratePct: tax.ratePct }
+  const businessRate = business.taxMode === 'included' ? business.taxRatePct : null
+  return { mode: 'included', ratePct: estimate.taxRatePct ?? businessRate ?? null }
+}
+
+/**
  * What is still missing before this estimate can be shared (the brief's "Before sharing" rule):
  * business identity and contact, a job title, at least one confirmed inclusion, confirmed
  * exclusions or an explicit "none specified", no unchecked AI suggestions left in the lists, a
@@ -252,7 +268,10 @@ export function canPublish(estimate: EstimateForPublish, business: BusinessIdent
   const lists = [scope.inclusions, scope.exclusions, scope.assumptions, scope.customerSupplied]
   if (lists.some((l) => l.some((i) => !i.confirmed))) missing.push({ code: 'unconfirmed_items' })
 
-  const priced = calculatePrice(activePriceInput(estimate.pricing))
+  const priced = calculatePrice({
+    ...activePriceInput(estimate.pricing),
+    tax: priceTax(estimate, business),
+  })
   if (!priced.ok) missing.push({ code: 'price', priceErrors: priced.errors })
   else if (priced.quote.centralCents <= 0) missing.push({ code: 'price_zero' })
 

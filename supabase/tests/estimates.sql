@@ -265,6 +265,21 @@ select pg_temp.expect(
   (select state from public.estimates where id = (select id from ids where name = 'a_estimate')) = 'expired',
   'the estimate shows as expired');
 
+-- A rounded range may sit past its central price (0% at 4,540.00 reads 4,550 - 4,550, VAT
+-- included): stored as given (20261208100000). The high end is still never below the low end.
+select private.publish_estimate(
+  'a0000000-0000-4000-8000-00000000000a', (select id from ids where name = 'a_estimate'),
+  gen_random_uuid(), encode(sha256('token-four'), 'hex'), 'margin-v1', '{}', '{}', 455000, 454000,
+  455000, '{}', null, 'email');
+select pg_temp.expect(
+  (select lower_cents = 455000 and central_cents = 454000 from public.estimate_versions
+   where id = (select current_version_id from public.estimates where id = (select id from ids where name = 'a_estimate'))),
+  'a 0% range rounded past its central price is stored');
+select pg_temp.expect_error($$select private.publish_estimate(
+  'a0000000-0000-4000-8000-00000000000a', (select id from ids where name = 'a_estimate'),
+  gen_random_uuid(), encode(sha256('token-five'), 'hex'), 'margin-v1', '{}', '{}', 2000, 1500,
+  1000, '{}', null, 'email')$$, '23514');
+
 -- -------------------------------------------------------------------------------------------
 -- AI operations: idempotency and rate limits. Since the flat price (20261130270000) readings
 -- need no balance and use no allowance; the allowance counts estimates sent (reserve.sql).

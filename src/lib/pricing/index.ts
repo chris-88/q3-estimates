@@ -21,5 +21,13 @@ export {
   type SingleInput,
 } from './price.ts'
 export { ROUNDING_VERSION, roundRangeCents, type RoundingVersion } from './round.ts'
+export {
+  addedVatRate,
+  DEFAULT_VAT_RATE_PCT,
+  VAT_RULE_VERSION,
+  vatOn,
+  type PriceTax,
+  type VatRuleVersion,
+} from './vat.ts'
 export { taxLabel, TAX_MODES, type TaxLabelResult, type TaxMode } from './tax.ts'
 export { formatEuro, formatEuroRange, formatEuroWhole, formatMicros } from './format.ts'

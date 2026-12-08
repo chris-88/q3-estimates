@@ -222,6 +222,38 @@ Deno.test(
   },
 )
 
+Deno.test('a house estimate priced in detail gets 13.5% VAT, whatever it says', async () => {
+  const db = new FakeDb()
+  db.estimates.set(ESTIMATE, {
+    owner: OWNER,
+    row: houseRow({
+      priceMode: 'detailed',
+      detailedInputs: {
+        materialsCents: 200_000,
+        labour: { kind: 'total', totalCents: 120_000 },
+        companyCostPct: 0,
+        profitPct: 20,
+      },
+      taxMode: 'none',
+      taxRatePct: null,
+    }),
+  })
+  db.houses.set(OWNER, {
+    house: HOUSE,
+    checkedAt: now().toISOString(),
+    confirmedAt: now().toISOString(),
+  })
+  // 4,000.00 + 540.00 = 4,540.00; ± 10% = 4,086.00 – 4,994.00 -> €4,100 – €5,000
+  const res = await handlePublish(
+    OWNER,
+    { ...publishBody, confirmedLowerCents: 410_000, confirmedUpperCents: 500_000 },
+    { db, now, afterEnquiryPublish: () => {} },
+  )
+  assertEquals(res.status, 200)
+  assertEquals(db.published[0]?.centralCents, 454_000)
+  assertEquals((db.published[0]?.quote as Record<string, unknown>).vatCents, 54_000)
+})
+
 Deno.test('without membership the same estimate needs a business', async () => {
   const db = new FakeDb()
   db.estimates.set(ESTIMATE, { owner: OWNER, row: houseRow() })

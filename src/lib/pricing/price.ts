@@ -6,11 +6,14 @@
 // 2026-11-30-q3-estimates-build-set-up; not founder-approved, hence the version tag):
 //   detailed: B = M + labour + other; H = B x O/100; C = B + H; S = C / (1 - P/100)
 //   single:   S as entered (no overhead or profit added)
-//   range:    lower = S x (1 - V/100); upper = S x (1 + V/100)
+//   VAT:      "VAT included" on a detailed price adds VAT (vat.ts): before = S to the cent,
+//             VAT = before x rate (half-up once), total = before + VAT, and the range is taken
+//             from the total. A single price is taken as typed. No other tax arithmetic.
+//   range:    lower = S x (1 - V/100); upper = S x (1 + V/100)  (S being the total with VAT)
 // All amounts are integer euro cents. Intermediates are exact fractions; each reported figure is
 // rounded half-up to whole cents from its exact value (so lower and upper are not computed from
 // a rounded S). The customer's range is then rounded to €10 or €50 steps (round.ts), and the
-// exact ends are kept beside it. No VAT arithmetic: see tax.ts.
+// exact ends are kept beside it.
 import {
   add,
   div,
@@ -23,6 +26,14 @@ import {
   type Fraction,
 } from './fixed.ts'
 import { ROUNDING_VERSION, roundRangeCents, type RoundingVersion } from './round.ts'
+import {
+  addedVatRate,
+  validVatRate,
+  VAT_RULE_VERSION,
+  vatOn,
+  type PriceTax,
+  type VatRuleVersion,
+} from './vat.ts'
 
 export const FORMULA_VERSION = 'margin-v1' as const
 export type FormulaVersion = typeof FORMULA_VERSION
@@ -57,9 +68,13 @@ export type DetailedInput = {
 
 export type SingleInput = { centralCents: number | null }
 
+/**
+ * `tax` (optional): the estimate's effective tax choice. Only mode 'included' changes a price, and
+ * only in detailed mode; leave it out for a before-VAT price (as "Your year" does).
+ */
 export type PriceInput =
-  | { mode: 'detailed'; detailed: DetailedInput; rangePct: number | null }
-  | { mode: 'single'; single: SingleInput; rangePct: number | null }
+  | { mode: 'detailed'; detailed: DetailedInput; rangePct: number | null; tax?: PriceTax | null }
+  | { mode: 'single'; single: SingleInput; rangePct: number | null; tax?: PriceTax | null }
 
 export type PriceErrorCode =
   | 'required'
@@ -95,7 +110,16 @@ export type PriceQuote = {
   input: PriceInput
   /** Detailed mode only. */
   breakdown: Breakdown | null
+  /** The central price the range is taken from: the total, VAT included where it is added. */
   centralCents: number
+  /** The price before VAT (equal to centralCents when no VAT is added). */
+  beforeVatCents: number
+  /** The VAT added (0 when none is). */
+  vatCents: number
+  /** The rate added, or null when no VAT is added (single price, "No VAT", "plus VAT"). */
+  vatRatePct: number | null
+  /** Which VAT rule produced these figures. */
+  vatRuleVersion: VatRuleVersion
   /** The customer's range, rounded (round.ts): what previews, publish and the customer show. */
   lowerCents: number
   upperCents: number
@@ -173,12 +197,24 @@ function normaliseNumber(value: unknown): number | null {
   return typeof value === 'number' ? value : null
 }
 
+// The tax is kept in the snapshot only when one was given, so a before-VAT input reads as before.
+function taxPart(tax: PriceTax | null | undefined): { tax?: PriceTax } {
+  if (!tax) return {}
+  return {
+    tax: {
+      mode: typeof tax.mode === 'string' ? tax.mode : null,
+      ratePct: normaliseNumber(tax.ratePct),
+    },
+  }
+}
+
 function snapshot(input: PriceInput): PriceInput {
   if (input.mode === 'single') {
     return {
       mode: 'single',
       single: { centralCents: normaliseNumber(input.single.centralCents) },
       rangePct: normaliseNumber(input.rangePct),
+      ...taxPart(input.tax),
     }
   }
   const d = input.detailed
@@ -200,6 +236,7 @@ function snapshot(input: PriceInput): PriceInput {
       profitPct: normaliseNumber(d.profitPct),
     },
     rangePct: normaliseNumber(input.rangePct),
+    ...taxPart(input.tax),
   }
 }
 
@@ -288,14 +325,26 @@ export function calculatePrice(input: PriceInput): PriceResult {
     }
   }
 
+  // VAT is added only to a worked-out (detailed) price, and only for "VAT included".
+  const vatRatePct = input.mode === 'detailed' ? addedVatRate(input.tax) : null
+  if (vatRatePct !== null && !validVatRate(vatRatePct)) {
+    errors.push({ field: 'tax.ratePct', code: 'out_of_range' })
+  }
+
   if (!central || !range || errors.length > 0) return { ok: false, errors }
 
-  const { lower, upper } = applyRange(central, range)
-  if (exceeds(upper, MAX_CENTS) || (breakdown && exceeds(central, MAX_CENTS))) {
+  const beforeVatCents = roundHalfUp(central)
+  const vatCents = vatRatePct === null ? 0 : vatOn(beforeVatCents, vatRatePct)
+  // With VAT the range is taken from the whole-cent total, so before + VAT = central exactly;
+  // without it, from the exact price, as before.
+  const priced = vatRatePct === null ? central : fraction(BigInt(beforeVatCents + vatCents))
+
+  const { lower, upper } = applyRange(priced, range)
+  if (exceeds(upper, MAX_CENTS) || (breakdown && exceeds(priced, MAX_CENTS))) {
     return { ok: false, errors: [{ field: 'centralCents', code: 'too_large' }] }
   }
 
-  const centralCents = roundHalfUp(central)
+  const centralCents = roundHalfUp(priced)
   const exactLowerCents = roundHalfUp(lower)
   const exactUpperCents = roundHalfUp(upper)
   const customer = roundRangeCents(exactLowerCents, exactUpperCents, centralCents)
@@ -307,6 +356,10 @@ export function calculatePrice(input: PriceInput): PriceResult {
       input: snapshot(input),
       breakdown,
       centralCents,
+      beforeVatCents,
+      vatCents,
+      vatRatePct,
+      vatRuleVersion: VAT_RULE_VERSION,
       lowerCents: customer.lowerCents,
       upperCents: customer.upperCents,
       exactLowerCents,
