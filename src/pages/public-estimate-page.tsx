@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useParams } from 'react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { FunctionError, callPublicFunction } from '@/api/functions'
-import { CustomerAnswer } from '@/components/customer-answer'
+import { callPublicFunction } from '@/api/functions'
+import { AnsweredBlock, CustomerAnswer } from '@/components/customer-answer'
+import { QuoteScreen } from '@/pages/public-quote-page'
+import { ContactBlock, Shell, loadProblemText, useNoIndex } from '@/components/public-shell'
 import { PublicEstimateView, SenderMark } from '@/components/public-estimate-view'
-import { Mail, Phone } from 'lucide-react'
 import { answeredDay, deadAnsweredLine } from '@/lib/responses'
 import { LoadingBlock } from '@/components/states'
 import { Button } from '@/components/ui/button'
@@ -16,42 +17,37 @@ import { PublicEstimateResponseSchema, PublicViewResponseSchema, TokenSchema } f
  * stays in memory: it is never stored, never put in the title, never sent as a query.
  */
 
-function useNoIndex() {
-  useEffect(() => {
-    const meta = document.createElement('meta')
-    meta.name = 'robots'
-    meta.content = 'noindex, nofollow'
-    document.head.appendChild(meta)
-    const referrer = document.createElement('meta')
-    referrer.name = 'referrer'
-    referrer.content = 'no-referrer'
-    document.head.appendChild(referrer)
-    return () => {
-      meta.remove()
-      referrer.remove()
-    }
-  }, [])
-}
-
-function Shell({ children }: { children: React.ReactNode }) {
+/** "There's a quote for this job now", with the way to it. */
+function QuoteNotice({
+  business,
+  sentAt,
+  onOpen,
+}: {
+  business: string
+  sentAt: string
+  onOpen: () => void
+}) {
+  const when = sentAt ? answeredDay(sentAt) : null
   return (
-    <div className="flex min-h-dvh flex-col">
-      <main className="max-w-form mx-auto flex w-full flex-1 flex-col gap-6 px-4 pt-6 pb-10">
-        {children}
-      </main>
-      <footer className="text-muted-foreground px-4 pb-6 text-center text-xs">
-        Sent with Q3 Estimates
-      </footer>
-    </div>
+    <section
+      aria-labelledby="quote-notice"
+      className="border-action flex flex-col gap-2 rounded-md border-2 p-4"
+    >
+      <h2 id="quote-notice" className="text-title font-medium">
+        There's a quote for this job now.
+      </h2>
+      <p>
+        {business} sent you one exact price{when ? ` on ${when}` : ''}.
+      </p>
+      <Button className="h-12 w-full text-base" onClick={onOpen}>
+        Open the quote
+      </Button>
+    </section>
   )
 }
 
 function problemText(error: unknown): string {
-  if (error instanceof FunctionError && error.code === 'rate_limited')
-    return 'Too many tries from this connection. Wait a few minutes, then try again.'
-  if (error instanceof FunctionError && error.code === 'offline')
-    return 'Could not load the estimate. Check your connection and try again.'
-  return 'Something went wrong loading the estimate. Try again in a minute.'
+  return loadProblemText(error, 'estimate')
 }
 
 type Answered = {
@@ -70,31 +66,7 @@ function NotAvailable({ answered = null }: { answered?: Answered | null }) {
         <output className="bg-soft border-action block rounded-md border-l-4 p-4 font-medium">
           {deadAnsweredLine(answered.answer, answered.business.name, answered.answeredAt)}
         </output>
-        {(answered.business.phone || answered.business.email) && (
-          <section aria-labelledby="dead-contact" className="flex flex-col gap-1">
-            <h2 id="dead-contact" className="text-base font-medium">
-              Contact {answered.business.name}
-            </h2>
-            {answered.business.phone && (
-              <a
-                href={`tel:${answered.business.phone.replace(/[^\d+]/g, '')}`}
-                className="inline-flex min-h-12 items-center gap-2 underline"
-              >
-                <Phone aria-hidden="true" className="size-5" />
-                {answered.business.phone}
-              </a>
-            )}
-            {answered.business.email && (
-              <a
-                href={`mailto:${answered.business.email}`}
-                className="inline-flex min-h-12 items-center gap-2 break-all underline"
-              >
-                <Mail aria-hidden="true" className="size-5" />
-                {answered.business.email}
-              </a>
-            )}
-          </section>
-        )}
+        <ContactBlock business={answered.business} />
       </div>
     )
   return (
@@ -130,6 +102,8 @@ function PublicEstimate({ token }: { token: string }) {
   useNoIndex()
   const valid = TokenSchema.safeParse(token).success
   const [tapped, setTapped] = useState(false)
+  const [openQuote, setOpenQuote] = useState(false)
+  const [quoteSentNow, setQuoteSentNow] = useState(false)
 
   const landing = useQuery({
     queryKey: ['public-estimate', token],
@@ -151,19 +125,43 @@ function PublicEstimate({ token }: { token: string }) {
     )
   }
 
-  if (tapped && view.data?.status === 'viewed') {
-    const estimate = view.data.estimate
+  // The quote for this job, opened by the estimate's own token (no second token anywhere).
+  if (openQuote) {
     return (
       <Shell>
+        <QuoteScreen quoteKey={{ estimateToken: token }} />
+      </Shell>
+    )
+  }
+
+  if (tapped && view.data?.status === 'viewed') {
+    const estimate = view.data.estimate
+    const quote = view.data.quote ?? (quoteSentNow ? { quoteNumber: '', sentAt: '' } : null)
+    const stored = view.data.response ?? null
+    return (
+      <Shell>
+        {quote && (
+          <QuoteNotice
+            business={estimate.business.name}
+            sentAt={quote.sentAt}
+            onOpen={() => setOpenQuote(true)}
+          />
+        )}
         <PublicEstimateView
           estimate={estimate}
           answers={
-            <CustomerAnswer
-              token={token}
-              business={estimate.business.name}
-              initial={view.data.response ?? null}
-              earlier={view.data.response ? null : (view.data.earlierResponse ?? null)}
-            />
+            quote ? (
+              // Once a price exists, the range cannot be answered: only an answer already given.
+              stored && <AnsweredBlock response={stored} business={estimate.business.name} />
+            ) : (
+              <CustomerAnswer
+                token={token}
+                business={estimate.business.name}
+                initial={stored}
+                earlier={stored ? null : (view.data.earlierResponse ?? null)}
+                onQuoteSent={() => setQuoteSentNow(true)}
+              />
+            )
           }
         />
       </Shell>

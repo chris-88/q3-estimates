@@ -2,9 +2,12 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { FileText, Plus } from 'lucide-react'
 import { AddCreditAction, useNewEstimateGate } from '@/components/add-credit'
-import { AnswerChip, AnswersCard, answersCardAbove } from '@/components/answers-card'
+import { AnswersCard, answersCardAbove, cardItems } from '@/components/answers-card'
 import { useEstimateResponses } from '@/api/responses'
-import { currentAnswer, unseen } from '@/lib/responses'
+import { answeredDay, currentAnswer, unseen } from '@/lib/responses'
+import { jobChip } from '@/lib/quotes'
+import { useQuoteSummaries } from '@/api/quotes'
+import { formatEuroWhole } from '@/lib/pricing'
 import { InstallHint, installHintDue } from '@/components/install-hint'
 import { AppLayout } from '@/components/layout'
 import { buttonVariants } from '@/components/ui/button'
@@ -59,6 +62,7 @@ function History() {
   const sender = useSender()
   const history = useEstimateHistory(user.id)
   const responses = useEstimateResponses()
+  const quotes = useQuoteSummaries(sender.kind === 'business')
   let body
   if (history.isPending) body = <LoadingBlock label="Loading your estimates" />
   else if (history.isError)
@@ -80,6 +84,15 @@ function History() {
             entry.estimate.current_version_id,
           )
           const line = historyLine(entry, identity, undefined, sender.kind === 'house', response)
+          // One chip per job (round 14): a quote that is not withdrawn, else the answer, else the
+          // link's state.
+          const quote = (quotes.data ?? []).find((q) => q.estimate_id === entry.estimate.id)
+          const quoteShows = quote !== undefined && quote.state !== 'withdrawn'
+          const chip = jobChip(
+            quote?.state ?? null,
+            line.answer ? line.status : null,
+            line.answer === 'wants_quote',
+          )
           return (
             <li key={entry.estimate.id}>
               <Link
@@ -88,14 +101,32 @@ function History() {
               >
                 <span className="flex items-baseline justify-between gap-3">
                   <span className="font-medium">{line.title}</span>
-                  {line.answer ? (
-                    <AnswerChip answer={response?.answer} />
+                  {chip ? (
+                    <span
+                      className={cn(
+                        'inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-sm font-medium',
+                        chip.tone === 'filled'
+                          ? 'bg-panel text-on-panel border-panel'
+                          : 'border-edge text-muted-foreground',
+                      )}
+                    >
+                      {chip.label}
+                    </span>
                   ) : (
                     <span className="shrink-0 text-sm font-medium">{line.status}</span>
                   )}
                 </span>
                 <span className="text-muted-foreground text-sm">
-                  {[line.customer, line.date, line.range].filter(Boolean).join(' · ')}
+                  {(quoteShows
+                    ? [
+                        line.customer,
+                        `Quote ${formatEuroWhole(quote.price_cents)}`,
+                        answeredDay(quote.sent_at),
+                      ]
+                    : [line.customer, line.date, line.range]
+                  )
+                    .filter(Boolean)
+                    .join(' · ')}
                 </span>
               </Link>
             </li>
@@ -125,7 +156,8 @@ export function HomePage() {
   // Answers he has not opened yet (round 13): their card ranks first of all cards.
   const responses = useEstimateResponses()
   // Only once History is in, so the card names the customer and the job from the first frame.
-  const fresh = history.data ? unseen(responses.data ?? []) : []
+  const quotes = useQuoteSummaries(sender.kind === 'business')
+  const fresh = history.data ? cardItems(unseen(responses.data ?? []), quotes.data ?? []) : []
   const answersAbove = fresh.length > 0 && answersCardAbove(fresh)
   const needsPicks =
     sender.kind === 'business' &&
@@ -151,7 +183,7 @@ export function HomePage() {
         {sender.kind === 'business' && <BalanceSlot />}
       </div>
 
-      {answersAbove && <AnswersCard rows={fresh} entries={history.data ?? []} />}
+      {answersAbove && <AnswersCard items={fresh} entries={history.data ?? []} />}
 
       {gate.kind === 'top_up' ? (
         <AddCreditAction reason={gate.reason} />
@@ -173,7 +205,7 @@ export function HomePage() {
        * then "Tell us about your business" (UX review 6, findings 8 and grade 4).
        */}
       {fresh.length > 0 ? (
-        !answersAbove && <AnswersCard rows={fresh} entries={history.data ?? []} />
+        !answersAbove && <AnswersCard items={fresh} entries={history.data ?? []} />
       ) : installDue ? (
         <InstallHint />
       ) : (

@@ -39,6 +39,15 @@ export type EstimatesWorld = {
   respondFails: 'rate_limited' | 'offline' | null
   /** Each public-estimate-respond request, as sent. */
   respondCalls: Record<string, unknown>[]
+  /** Round 14: quote_versions, quote_links and quote_responses, with the token kept here only. */
+  quotes: Record<string, unknown>[]
+  quoteLinks: (Record<string, unknown> & { token: string })[]
+  quoteResponses: (Record<string, unknown> & { token: string })[]
+  quoteCalls: Record<string, unknown>[]
+  /** Q3E_QUOTE_ACCEPT_ENABLED=false. */
+  quoteAnswersOff: boolean
+  /** quote-publish answers 409 version_changed once (the estimate revised meanwhile). */
+  quoteVersionChangedOnce: boolean
   /** The trader's own trader_profiles row (null: an account from before the two questions). */
   profile: Record<string, unknown> | null
   attributionCalls: Record<string, unknown>[]
@@ -82,6 +91,12 @@ export function newEstimatesWorld(): EstimatesWorld {
     responses: [],
     respondFails: null,
     respondCalls: [],
+    quotes: [],
+    quoteLinks: [],
+    quoteResponses: [],
+    quoteCalls: [],
+    quoteAnswersOff: false,
+    quoteVersionChangedOnce: false,
     // An account that has answered the two questions; tests of the interstitial set null.
     profile: {
       trades: ['plasterer'],
@@ -227,9 +242,15 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
     return json(route, 405, {})
   })
 
-  await page.route('**/rest/v1/estimate_versions**', (route) =>
-    json(route, 200, filterRows(ew.versions, new URL(route.request().url()).searchParams)),
-  )
+  await page.route('**/rest/v1/estimate_versions**', (route) => {
+    const rows = filterRows(ew.versions, new URL(route.request().url()).searchParams)
+    // As PostgREST: one object when one is asked for.
+    if ((route.request().headers()['accept'] ?? '').includes('vnd.pgrst.object'))
+      return rows.length === 1
+        ? json(route, 200, rows[0])
+        : json(route, 406, { code: 'PGRST116', message: 'not one row' })
+    return json(route, 200, rows)
+  })
   await page.route('**/rest/v1/share_links**', (route) => {
     const rows = filterRows(
       [...ew.links].reverse().map(({ token: _t, ...rest }) => rest),
@@ -343,6 +364,75 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
     const { p_estimate_id } = (route.request().postDataJSON() ?? {}) as { p_estimate_id?: string }
     let n = 0
     for (const row of ew.responses)
+      if (row.seen_at == null && (!p_estimate_id || row.estimate_id === p_estimate_id)) {
+        row.seen_at = new Date().toISOString()
+        n += 1
+      }
+    return json(route, 200, n)
+  })
+  // Round 14: the job's latest quote, with the documented state precedence.
+  const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Dublin' })
+  const latestQuote = (estimateId: string) =>
+    ew.quotes
+      .filter((q) => q.estimate_id === estimateId)
+      .sort((a, b) => Number(b.version_number) - Number(a.version_number))[0]
+  const quoteSummary = (estimateId: string) => {
+    const q = latestQuote(estimateId)
+    if (!q) return null
+    const links = ew.quoteLinks.filter((l) => l.quote_version_id === q.id)
+    const response = ew.quoteResponses.find((x) => x.quote_version_id === q.id)
+    const live = links.some((l) => l.revoked_at === null)
+    const viewed = links.find((l) => l.first_viewed_at)?.first_viewed_at ?? null
+    const state =
+      !live && !response
+        ? 'withdrawn'
+        : response
+          ? response.answer
+          : String(q.valid_until) < today()
+            ? 'expired'
+            : viewed
+              ? 'viewed'
+              : 'sent'
+    return {
+      estimate_id: estimateId,
+      quote_number: `Q-${String(q.quote_number).padStart(4, '0')}`,
+      version_number: q.version_number,
+      price_cents: q.price_cents,
+      tax_label: q.tax_label,
+      valid_until: q.valid_until,
+      sent_at: q.created_at,
+      viewed_at: viewed,
+      state,
+      response_id: response?.id ?? null,
+      answer: response?.answer ?? null,
+      message: response?.message ?? null,
+      answered_at: response?.answered_at ?? null,
+      seen_at: response?.seen_at ?? null,
+      ...(q.extra as object | undefined),
+    }
+  }
+  await page.route('**/rest/v1/rpc/quote_summaries', (route) => {
+    const ids = [...new Set(ew.quotes.map((q) => String(q.estimate_id)))]
+    return json(
+      route,
+      200,
+      ids.flatMap((id) => quoteSummary(id) ?? []),
+    )
+  })
+  await page.route('**/rest/v1/rpc/withdraw_quote', (route) => {
+    const { p_estimate_id } = route.request().postDataJSON() as { p_estimate_id: string }
+    let n = 0
+    for (const l of ew.quoteLinks)
+      if (l.estimate_id === p_estimate_id && l.revoked_at === null) {
+        l.revoked_at = new Date().toISOString()
+        n += 1
+      }
+    return json(route, 200, n)
+  })
+  await page.route('**/rest/v1/rpc/mark_quote_responses_seen', (route) => {
+    const { p_estimate_id } = (route.request().postDataJSON() ?? {}) as { p_estimate_id?: string }
+    let n = 0
+    for (const row of ew.quoteResponses)
       if (row.seen_at == null && (!p_estimate_id || row.estimate_id === p_estimate_id)) {
         row.seen_at = new Date().toISOString()
         n += 1
@@ -567,6 +657,204 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       return row ? { earlierResponse: { answer: row.answer, answeredAt: row.answered_at } } : {}
     }
 
+    // ---- Quotes (round 14) ----
+    const liveQuoteLink = (estimateId: unknown) =>
+      ew.quoteLinks.find((l) => l.estimate_id === estimateId && l.revoked_at === null)
+    const quoteNotice = (estimateToken: unknown) => {
+      const el = ew.links.find((x) => x.token === estimateToken)
+      const ql = el && liveQuoteLink(el.estimate_id)
+      const q = ql && ew.quotes.find((x) => x.id === ql.quote_version_id)
+      return q
+        ? {
+            quote: {
+              quoteNumber: `Q-${String(q.quote_number).padStart(4, '0')}`,
+              sentAt: q.created_at,
+            },
+          }
+        : {}
+    }
+    // The quote link a request names: its own token, or the estimate's (the job's live quote).
+    const quoteLinkFor = (b: Record<string, unknown>) => {
+      if (typeof b.token === 'string') return ew.quoteLinks.find((l) => l.token === b.token)
+      const el = ew.links.find((x) => x.token === b.estimateToken)
+      return el ? liveQuoteLink(el.estimate_id) : undefined
+    }
+    const storedQuoteAnswer = (ql: { token: string } | undefined) => {
+      const row = ql && ew.quoteResponses.find((x) => x.token === ql.token)
+      return row ? { answer: row.answer, message: row.message, answeredAt: row.answered_at } : null
+    }
+
+    if (name === 'quote-publish') {
+      ew.quoteCalls.push(body)
+      if (ew.house) return json(route, 403, { error: 'not_for_house' })
+      const e = ew.estimates.find((x) => x.id === body.estimateId)
+      if (!e) return json(route, 404, { error: 'not_found' })
+      if (!e.current_version_id) return json(route, 409, { error: 'not_sent' })
+      if (ew.quoteVersionChangedOnce) {
+        ew.quoteVersionChangedOnce = false
+        return json(route, 409, { error: 'version_changed' })
+      }
+      if (body.estimateVersionId !== e.current_version_id)
+        return json(route, 409, { error: 'version_changed' })
+      const until =
+        (body.validUntil as string | undefined) ??
+        (() => {
+          const d = new Date(`${today()}T12:00:00Z`)
+          d.setUTCDate(d.getUTCDate() + 30)
+          return d.toISOString().slice(0, 10)
+        })()
+      const yearOut = new Date(`${today()}T12:00:00Z`)
+      yearOut.setUTCDate(yearOut.getUTCDate() + 365)
+      if (until <= today() || until > yearOut.toISOString().slice(0, 10))
+        return json(route, 400, { error: 'bad_request', reason: 'valid_until' })
+      const note = cleanResponseMessage(body.note)
+      if (note !== null && [...note].length > 600)
+        return json(route, 400, { error: 'bad_request', reason: 'note_too_long' })
+      const version = ew.versions.find((v) => v.id === e.current_version_id)
+      const snap = (version?.snapshot ?? {}) as Record<string, unknown>
+      const scope = (body.scope ?? {
+        inclusions: snap.inclusions,
+        exclusions: snap.exclusions,
+        exclusionsNoneSpecified: snap.exclusionsNoneSpecified,
+      }) as Record<string, unknown>
+      const earlier = latestQuote(e.id)
+      const number =
+        earlier?.quote_number ??
+        ew.quotes.reduce((n, q) => Math.max(n, Number(q.quote_number)), 0) + 1
+      const b = businessIdentity()
+      const id = crypto.randomUUID()
+      const created = new Date().toISOString()
+      ew.quotes.push({
+        id,
+        estimate_id: e.id,
+        estimate_version_id: e.current_version_id,
+        quote_number: number,
+        version_number: (earlier ? Number(earlier.version_number) : 0) + 1,
+        price_cents: body.priceCents,
+        tax_label: snap.taxLabel ?? 'VAT included',
+        valid_until: until,
+        note,
+        created_at: created,
+        snapshot: {
+          schemaVersion: 1,
+          business: {
+            name: b.name,
+            logoUrl: null,
+            initials: b.initials ?? null,
+            phone: b.phone ?? null,
+            email: b.email ?? null,
+          },
+          jobTitle: (snap.jobTitle as string) ?? 'Job',
+          priceCents: body.priceCents,
+          taxLabel: snap.taxLabel ?? 'VAT included',
+          inclusions: scope.inclusions,
+          exclusions: scope.exclusions,
+          exclusionsNoneSpecified: scope.exclusionsNoneSpecified,
+          note,
+          validUntil: until,
+          quotedOn: today(),
+          estimateDate: String(version?.created_at ?? created).slice(0, 10),
+        },
+      })
+      // A new version replaces the job's earlier quote link at once; the number stays.
+      for (const l of ew.quoteLinks)
+        if (l.estimate_id === e.id && l.revoked_at === null) l.revoked_at = created
+      const t = crypto.randomUUID().replace(/-/g, '').padEnd(43, 'q').slice(0, 43)
+      ew.quoteLinks.push({
+        token: t,
+        id: crypto.randomUUID(),
+        quote_version_id: id,
+        estimate_id: e.id,
+        revoked_at: null,
+        first_viewed_at: null,
+      })
+      return json(route, 200, {
+        status: 'published',
+        quoteNumber: `Q-${String(number).padStart(4, '0')}`,
+        versionNumber: (earlier ? Number(earlier.version_number) : 0) + 1,
+        url: `http://127.0.0.1:${PORT}/#/q/${t}`,
+        validUntil: until,
+      })
+    }
+
+    if (name === 'public-quote') {
+      const ql = quoteLinkFor(body)
+      const q = ql && ew.quotes.find((x) => x.id === ql.quote_version_id)
+      if (!ql || !q || ql.revoked_at !== null) {
+        const row = ql && ew.quoteResponses.find((x) => x.token === ql.token)
+        const b = businessIdentity()
+        return json(route, 200, {
+          status: 'not_available',
+          ...(row
+            ? {
+                answered: {
+                  answer: row.answer,
+                  answeredAt: row.answered_at,
+                  business: { name: b.name, phone: b.phone ?? null, email: b.email ?? null },
+                },
+              }
+            : {}),
+        })
+      }
+      const snap = q.snapshot as Record<string, unknown>
+      if (String(q.valid_until) < today())
+        return json(route, 200, {
+          status: 'expired',
+          quoteNumber: `Q-${String(q.quote_number).padStart(4, '0')}`,
+          validUntil: q.valid_until,
+          business: { ...(snap.business as object) },
+          response: storedQuoteAnswer(ql),
+        })
+      ql.first_viewed_at ??= new Date().toISOString()
+      return json(route, 200, {
+        status: 'quote',
+        quote: {
+          ...snap,
+          quoteNumber: `Q-${String(q.quote_number).padStart(4, '0')}`,
+          versionNumber: q.version_number,
+          sentAt: q.created_at,
+          ...(q.extraPublic as object | undefined),
+        },
+        response: storedQuoteAnswer(ql),
+        answersEnabled: !ew.quoteAnswersOff,
+      })
+    }
+
+    if (name === 'public-quote-respond') {
+      ew.quoteCalls.push(body)
+      if (ew.respondFails === 'rate_limited') return json(route, 429, { error: 'rate_limited' })
+      const ql = quoteLinkFor(body)
+      const q = ql && ew.quotes.find((x) => x.id === ql.quote_version_id)
+      if (!ql || !q || ql.revoked_at !== null) return json(route, 200, { status: 'not_available' })
+      if (!ql.first_viewed_at) return json(route, 409, { error: 'not_viewed' })
+      const existing = ew.quoteResponses.find((x) => x.token === ql.token)
+      if (!existing && String(q.valid_until) < today())
+        return json(route, 409, { error: 'quote_expired' })
+      if (!existing && ew.quoteAnswersOff) return json(route, 409, { error: 'quote_answers_off' })
+      const answer = body.answer
+      if (answer !== 'accepted' && answer !== 'declined')
+        return json(route, 400, { error: 'bad_request' })
+      const message = cleanResponseMessage(body.message)
+      if (message !== null && [...message].length > RESPONSE_MESSAGE_MAX)
+        return json(route, 400, { error: 'bad_request', reason: 'message_too_long' })
+      if (existing) {
+        if (existing.answer !== answer)
+          return json(route, 409, { error: 'conflict', response: storedQuoteAnswer(ql) })
+        return json(route, 200, { status: 'answered', response: storedQuoteAnswer(ql) })
+      }
+      ew.quoteResponses.push({
+        token: ql.token,
+        id: crypto.randomUUID(),
+        estimate_id: ql.estimate_id,
+        quote_version_id: q.id,
+        answer,
+        message,
+        answered_at: new Date().toISOString(),
+        seen_at: null,
+      })
+      return json(route, 200, { status: 'answered', response: storedQuoteAnswer(ql) })
+    }
+
     if (name === 'public-estimate') {
       const l = link(body.token)
       if (!l) return json(route, 200, { status: 'not_available', ...deadAnswered(body.token) })
@@ -576,6 +864,7 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         business: { name: b.name, logoUrl: null, initials: b.initials },
         ...(ew.house ? { house: true } : {}),
         response: stored(body.token),
+        ...quoteNotice(body.token),
       })
     }
 
@@ -589,6 +878,9 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       if (!l || !e || e.current_version_id !== l.version_id)
         return json(route, 200, { status: 'not_available' })
       if (!l.first_viewed_at) return json(route, 409, { error: 'not_viewed' })
+      // Once a quote is out, the estimate's own answers stop (an answer already given still reads).
+      if (liveQuoteLink(e.id) && !ew.responses.some((x) => x.token === body.token))
+        return json(route, 409, { error: 'quote_sent' })
       const answer = body.answer
       if (answer !== 'wants_quote' && answer !== 'declined')
         return json(route, 400, { error: 'bad_request' })
@@ -638,6 +930,7 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         estimate: { ...(version?.snapshot as object), ...(nextStep ? { nextStep } : {}) },
         response: stored(body.token),
         ...earlier(body.token),
+        ...quoteNotice(body.token),
       })
     }
 

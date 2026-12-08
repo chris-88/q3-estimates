@@ -54,6 +54,10 @@ export function PrivacyPage() {
           the estimate.
         </li>
         <li>
+          The quotes you send, and your customer&apos;s answer to each (accepted or not) with any
+          short message they add, stored and shown to you.
+        </li>
+        <li>
           Your customers&apos; contact details that you enter (such as a name, phone number, email
           or address) so that you can send them an estimate.
         </li>
@@ -150,6 +154,13 @@ export function TermsPage() {
         the VAT treatment and anything else you send to your customer, and for any agreement you
         make with them. We do not see your customer&apos;s job and cannot know whether a price is
         right for it.
+      </p>
+
+      <h2>Quotes</h2>
+      <p>
+        A quote you send through Q3 Estimates is your own price for the work. If your customer
+        accepts it, that is an agreement between your customer and you; [seller&apos;s legal name]
+        is not a party to it.
       </p>
 
       <h2>Your account</h2>

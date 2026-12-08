@@ -1,4 +1,8 @@
 import { useEffect, useState } from 'react'
+import { useQuoteSummaries, useMarkQuoteResponsesSeen } from '@/api/quotes'
+import { Fold } from '@/components/fold'
+import { QuoteBox } from '@/components/quote-box'
+import { useSender } from '@/session'
 import { Link, Navigate, useParams } from 'react-router'
 import { useDelivery, useEstimate, useRevoke } from '@/api/estimates'
 import { AppLayout } from '@/components/layout'
@@ -30,6 +34,24 @@ import { cn } from '@/lib/utils'
 
 const day = (iso: string) => formatDay(dublinDate(new Date(iso)))
 
+/** The estimate's own details: open as before, or folded under the quote once there is one. */
+function EstimatePart({
+  folded,
+  summary,
+  children,
+}: {
+  folded: boolean
+  summary: string
+  children: React.ReactNode
+}) {
+  if (!folded) return <>{children}</>
+  return (
+    <Fold label={summary} startOpen={false}>
+      <div className="flex flex-col gap-6">{children}</div>
+    </Fold>
+  )
+}
+
 /**
  * The customer's answer to the version he sent (round 13; UX review 7, mock 7): the chip, who
  * answered and when, the message as typed (plain text, line breaks kept), the next step after a
@@ -40,11 +62,14 @@ function AnswerBox({
   customerName,
   phone,
   email,
+  sendQuote = null,
 }: {
   response: EstimateResponseRow
   customerName: string | null
   phone: string | null
   email: string | null
+  /** The quote screen's address, when a quote can be sent from here (round 14). */
+  sendQuote?: string | null
 }) {
   const yes = answerKind(response.answer) === 'wants_quote'
   const who = firstName(customerName)
@@ -85,6 +110,11 @@ function AnswerBox({
           {NEXT_STEP} {phone ? 'Ring first to check the details.' : ''}
         </p>
       )}
+      {yes && sendQuote && (
+        <Link to={sendQuote} className={cn(buttonVariants(), 'h-12 w-full text-base')}>
+          Send a quote
+        </Link>
+      )}
       {actions.map((action, index) => (
         <a
           key={action.label}
@@ -92,7 +122,9 @@ function AnswerBox({
           {...(action.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
           className={cn(
             // A yes has one filled action (the first); a no has none filled.
-            buttonVariants({ variant: yes && index === 0 ? 'default' : 'outline' }),
+            buttonVariants({
+              variant: yes && index === 0 && !sendQuote ? 'default' : 'outline',
+            }),
             'h-12 w-full text-base',
           )}
         >
@@ -110,6 +142,16 @@ export function EstimateStatusPage() {
   const delivery = useDelivery(estimate.data)
   const revoke = useRevoke()
   const [confirming, setConfirming] = useState(false)
+  const sender = useSender()
+  const house = sender.kind === 'house'
+  const quotes = useQuoteSummaries(!house)
+  const quote = (quotes.data ?? []).find((q) => q.estimate_id === id) ?? null
+  const markQuoteSeen = useMarkQuoteResponsesSeen()
+  const unseenQuote = quote !== null && quote.answer !== null && quote.seen_at === null
+  const { mutate: markQuoteSeenNow } = markQuoteSeen
+  useEffect(() => {
+    if (unseenQuote) markQuoteSeenNow(id)
+  }, [unseenQuote, id, markQuoteSeenNow])
   const responses = useEstimateResponses()
   const markSeen = useMarkResponsesSeen()
   const unseenHere = (responses.data ?? []).some((r) => r.estimate_id === id && r.seen_at === null)
@@ -161,131 +203,156 @@ export function EstimateStatusPage() {
         {row.customer_name && <p className="text-muted-foreground">{row.customer_name}</p>}
       </div>
 
-      {answer && (
-        <AnswerBox
-          response={answer}
-          customerName={row.customer_name}
-          phone={row.customer_phone}
-          email={row.customer_email}
-        />
+      {quote && <QuoteBox quote={quote} estimateId={row.id} customerName={row.customer_name} />}
+      {quotes.isError && (
+        <p role="alert" className="text-destructive">
+          Could not load the quote.{' '}
+          <button type="button" className="underline" onClick={() => void quotes.refetch()}>
+            Try again
+          </button>
+        </p>
       )}
-      {earlier && (
+
+      <EstimatePart
+        folded={quote !== null}
+        summary={`The estimate${version ? ` · ${formatEuroRange(version.lower_cents, version.upper_cents)}` : ''} · ${answer ? responseLabel(answer.answer) : STATE_LABELS[state]}`}
+      >
+        {answer && (
+          <AnswerBox
+            response={answer}
+            customerName={row.customer_name}
+            phone={row.customer_phone}
+            email={row.customer_email}
+            sendQuote={!house && !quote ? `/estimates/${row.id}/quote` : null}
+          />
+        )}
+        {earlier && (
+          <p className="text-muted-foreground text-sm">
+            An earlier version was answered: {responseLabel(earlier.answer)},{' '}
+            {answeredDay(earlier.answered_at)}. The version you sent last has no answer yet.
+          </p>
+        )}
+        {responses.isError && (
+          <p role="alert" className="text-destructive">
+            Could not load your customer's answer.{' '}
+            <button type="button" className="underline" onClick={() => void responses.refetch()}>
+              Try again
+            </button>
+          </p>
+        )}
+
+        <h2 className="text-title font-medium">The link</h2>
+        <dl className="bg-soft grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-md p-4">
+          <dt className="text-muted-foreground">Status</dt>
+          <dd className="font-medium">{STATE_LABELS[state]}</dd>
+          {version && (
+            <>
+              <dt className="text-muted-foreground">Sent</dt>
+              <dd>
+                {formatEuroRange(version.lower_cents, version.upper_cents)}
+                {version.version_number > 1 ? ` · version ${version.version_number}` : ''}
+                {` · ${day(version.created_at)}`}
+              </dd>
+            </>
+          )}
+          {link?.first_viewed_at && (
+            <>
+              <dt className="text-muted-foreground">Opened</dt>
+              <dd>{day(link.first_viewed_at)}</dd>
+            </>
+          )}
+          {linkLive && link.expires_at && (
+            <>
+              <dt className="text-muted-foreground">Link works until</dt>
+              <dd>{day(link.expires_at)}</dd>
+            </>
+          )}
+        </dl>
+        {delivery.isError && (
+          <p role="alert" className="text-destructive">
+            Could not load the delivery details.{' '}
+            <button type="button" className="underline" onClick={() => void delivery.refetch()}>
+              Try again
+            </button>
+          </p>
+        )}
         <p className="text-muted-foreground text-sm">
-          An earlier version was answered: {responseLabel(earlier.answer)},{' '}
-          {answeredDay(earlier.answered_at)}. The version you sent last has no answer yet.
+          An estimate counts as delivered when your customer taps View estimate on the link.
         </p>
-      )}
-      {responses.isError && (
-        <p role="alert" className="text-destructive">
-          Could not load your customer's answer.{' '}
-          <button type="button" className="underline" onClick={() => void responses.refetch()}>
-            Try again
-          </button>
-        </p>
-      )}
 
-      <h2 className="text-title font-medium">The link</h2>
-      <dl className="bg-soft grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-md p-4">
-        <dt className="text-muted-foreground">Status</dt>
-        <dd className="font-medium">{STATE_LABELS[state]}</dd>
-        {version && (
-          <>
-            <dt className="text-muted-foreground">Sent</dt>
-            <dd>
-              {formatEuroRange(version.lower_cents, version.upper_cents)}
-              {version.version_number > 1 ? ` · version ${version.version_number}` : ''}
-              {` · ${day(version.created_at)}`}
-            </dd>
-          </>
-        )}
-        {link?.first_viewed_at && (
-          <>
-            <dt className="text-muted-foreground">Opened</dt>
-            <dd>{day(link.first_viewed_at)}</dd>
-          </>
-        )}
-        {linkLive && link.expires_at && (
-          <>
-            <dt className="text-muted-foreground">Link works until</dt>
-            <dd>{day(link.expires_at)}</dd>
-          </>
-        )}
-      </dl>
-      {delivery.isError && (
-        <p role="alert" className="text-destructive">
-          Could not load the delivery details.{' '}
-          <button type="button" className="underline" onClick={() => void delivery.refetch()}>
-            Try again
-          </button>
-        </p>
-      )}
-      <p className="text-muted-foreground text-sm">
-        An estimate counts as delivered when your customer taps View estimate on the link.
-      </p>
+        <section aria-labelledby="change-heading" className="flex flex-col gap-3">
+          <h2 id="change-heading" className="text-title font-medium">
+            Change it
+          </h2>
+          <p className="text-sm">
+            Sending a revised version makes a new link and withdraws the one you sent before.
+          </p>
+          <Link
+            to={`/estimates/${row.id}/edit`}
+            className={cn(buttonVariants({ variant: 'outline' }), 'h-12 w-full text-base')}
+          >
+            Edit and send a revised version
+          </Link>
+        </section>
 
-      <section aria-labelledby="change-heading" className="flex flex-col gap-3">
-        <h2 id="change-heading" className="text-title font-medium">
-          Change it
-        </h2>
-        <p className="text-sm">
-          Sending a revised version makes a new link and withdraws the one you sent before.
-        </p>
+        {linkLive && (
+          <section aria-labelledby="withdraw-heading" className="flex flex-col gap-3">
+            <h2 id="withdraw-heading" className="text-title font-medium">
+              Withdraw the link
+            </h2>
+            {!confirming ? (
+              <Button
+                variant="outline"
+                className="h-12 w-full text-base"
+                onClick={() => setConfirming(true)}
+              >
+                Withdraw the link
+              </Button>
+            ) : (
+              <div
+                role="alertdialog"
+                aria-labelledby="withdraw-confirm"
+                className="border-destructive flex flex-col gap-3 rounded-md border p-4"
+              >
+                <p id="withdraw-confirm" className="font-medium">
+                  Withdraw this link? Your customer will see that the estimate is not available.
+                </p>
+                {revoke.isError && (
+                  <p role="alert" className="text-destructive">
+                    Could not withdraw it. Check your signal and try again.
+                  </p>
+                )}
+                <Button
+                  variant="destructive"
+                  className="h-12 w-full text-base"
+                  disabled={revoke.isPending}
+                  onClick={() => revoke.mutate(row.id, { onSuccess: () => setConfirming(false) })}
+                >
+                  {revoke.isPending ? 'Withdrawing…' : 'Yes, withdraw it'}
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="h-12 w-full text-base"
+                  onClick={() => setConfirming(false)}
+                >
+                  Keep it
+                </Button>
+              </div>
+            )}
+          </section>
+        )}
+        {revoke.isSuccess && (
+          <output className="block">The link is withdrawn. It no longer opens.</output>
+        )}
+      </EstimatePart>
+      {/* No answer, or a no: a quote can still be sent, but nothing pushes it. */}
+      {!house && !quote && answerKind(answer?.answer) !== 'wants_quote' && (
         <Link
-          to={`/estimates/${row.id}/edit`}
+          to={`/estimates/${row.id}/quote`}
           className={cn(buttonVariants({ variant: 'outline' }), 'h-12 w-full text-base')}
         >
-          Edit and send a revised version
+          Send a quote
         </Link>
-      </section>
-
-      {linkLive && (
-        <section aria-labelledby="withdraw-heading" className="flex flex-col gap-3">
-          <h2 id="withdraw-heading" className="text-title font-medium">
-            Withdraw the link
-          </h2>
-          {!confirming ? (
-            <Button
-              variant="outline"
-              className="h-12 w-full text-base"
-              onClick={() => setConfirming(true)}
-            >
-              Withdraw the link
-            </Button>
-          ) : (
-            <div
-              role="alertdialog"
-              aria-labelledby="withdraw-confirm"
-              className="border-destructive flex flex-col gap-3 rounded-md border p-4"
-            >
-              <p id="withdraw-confirm" className="font-medium">
-                Withdraw this link? Your customer will see that the estimate is not available.
-              </p>
-              {revoke.isError && (
-                <p role="alert" className="text-destructive">
-                  Could not withdraw it. Check your signal and try again.
-                </p>
-              )}
-              <Button
-                variant="destructive"
-                className="h-12 w-full text-base"
-                disabled={revoke.isPending}
-                onClick={() => revoke.mutate(row.id, { onSuccess: () => setConfirming(false) })}
-              >
-                {revoke.isPending ? 'Withdrawing…' : 'Yes, withdraw it'}
-              </Button>
-              <Button
-                variant="ghost"
-                className="h-12 w-full text-base"
-                onClick={() => setConfirming(false)}
-              >
-                Keep it
-              </Button>
-            </div>
-          )}
-        </section>
-      )}
-      {revoke.isSuccess && (
-        <output className="block">The link is withdrawn. It no longer opens.</output>
       )}
     </AppLayout>
   )

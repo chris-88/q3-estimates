@@ -54,7 +54,7 @@ export function customerAnsweredLine(answer: unknown, business: string, iso: str
     case 'wants_quote':
       return `You asked for a quote on ${answeredAt(iso)}.`
     case 'declined':
-      return `You told ${business} you won't go ahead on ${answeredAt(iso)}.`
+      return `On ${answeredAt(iso)} you told ${business} you won't go ahead.`
     default:
       return `You answered this estimate on ${answeredAt(iso)}.`
   }
@@ -82,7 +82,7 @@ export function deadAnsweredLine(answer: unknown, business: string, iso: string)
     case 'wants_quote':
       return `You asked for a quote on ${answeredDay(iso)}. ${business} has your answer.`
     case 'declined':
-      return `You told ${business} you won't go ahead on ${answeredDay(iso)}. ${business} has your answer.`
+      return `On ${answeredDay(iso)} you told ${business} you won't go ahead. ${business} has your answer.`
     default:
       return `You answered this estimate on ${answeredDay(iso)}. ${business} has your answer.`
   }

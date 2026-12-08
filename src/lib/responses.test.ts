@@ -38,7 +38,7 @@ describe('the customer answer, in words', () => {
       'You asked for a quote on 8 Dec at 14:20.',
     )
     expect(customerAnsweredLine('declined', 'Pat Sample Plumbing', at)).toBe(
-      "You told Pat Sample Plumbing you won't go ahead on 8 Dec at 14:20.",
+      "On 8 Dec at 14:20 you told Pat Sample Plumbing you won't go ahead.",
     )
     expect(customerAnsweredLine('maybe_later', 'Pat Sample Plumbing', at)).toBe(
       'You answered this estimate on 8 Dec at 14:20.',
