@@ -205,7 +205,7 @@ describe('the customer answers (round 13)', () => {
     await user.click(await screen.findByRole('button', { name: "Yes, I'd like a quote" }))
     await user.click(screen.getByRole('button', { name: "Send: yes, I'd like a quote" }))
     expect(
-      await screen.findByText("You told Murphy Plastering you won't go ahead on 8 Dec at 09:05."),
+      await screen.findByText("On 8 Dec at 09:05 you told Murphy Plastering you won't go ahead."),
     ).toBeInTheDocument()
     expect(screen.getByText('This estimate was already answered.')).toBeInTheDocument()
   })
@@ -285,7 +285,7 @@ describe('an earlier answer, and a dead link that was answered (round 13e)', () 
     ).toBeInTheDocument()
     expect(
       screen.getByText(
-        "You told Murphy Plastering you won't go ahead on 8 Dec. Murphy Plastering has your answer.",
+        "On 8 Dec you told Murphy Plastering you won't go ahead. Murphy Plastering has your answer.",
       ),
     ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '087 123 4567' })).toHaveAttribute(

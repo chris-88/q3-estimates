@@ -206,7 +206,9 @@ test('a no: quieter, no filled action, and it still says the answer', async ({ p
   await settle(page)
   await snap(page, 'customer-confirm-no', false)
   await page.getByRole('button', { name: "Send: no, I won't go ahead" }).click()
-  await expect(page.getByText(/^You told Pat Sample Plumbing you won't go ahead on/)).toBeVisible()
+  await expect(
+    page.getByText(/^On \d+ \w+ at \d\d:\d\d you told Pat Sample Plumbing you won't go ahead\.$/),
+  ).toBeVisible()
 
   await page.goto('/#/home')
   const card = page.getByRole('region', { name: 'Liam Sample said no to Kitchen tap' })
@@ -326,7 +328,7 @@ test('a different answer given first is shown, not overwritten', async ({ page }
   await expect(page.getByText('This estimate was already answered.')).toBeVisible()
   await expect(page.locator('output').filter({ hasText: "won't go ahead" })).toBeFocused()
   await expect(
-    page.getByText(/^You told Pat Sample Plumbing you won't go ahead on 8 Dec/),
+    page.getByText(/^On 8 Dec at \d\d:\d\d you told Pat Sample Plumbing you won't go ahead\.$/),
   ).toBeVisible()
 })
 
@@ -408,7 +410,7 @@ test('a revised link notes the earlier answer; the replaced link keeps it (round
   // Answered: only this link's answer.
   await page.getByRole('button', { name: "No, I won't go ahead" }).click()
   await page.getByRole('button', { name: "Send: no, I won't go ahead" }).click()
-  await expect(page.getByText(/you won't go ahead on/)).toBeVisible()
+  await expect(page.getByText(/you told Pat Sample Plumbing you won't go ahead\./)).toBeVisible()
   await expect(page.getByText(/asking again/)).toHaveCount(0)
 
   // The replaced link: the answer it holds, and the contact, nothing else.
@@ -436,7 +438,7 @@ test('a withdrawn link that was answered no keeps the answer; an unanswered one 
   await openAsCustomer(page, answered)
   await page.getByRole('button', { name: "No, I won't go ahead" }).click()
   await page.getByRole('button', { name: "Send: no, I won't go ahead" }).click()
-  await expect(page.getByText(/you won't go ahead on/)).toBeVisible()
+  await expect(page.getByText(/you told Pat Sample Plumbing you won't go ahead\./)).toBeVisible()
   for (const id of [A, B]) {
     await page.goto(`/#/estimates/${id}`)
     await page.getByRole('button', { name: 'Withdraw the link' }).click()
@@ -447,7 +449,7 @@ test('a withdrawn link that was answered no keeps the answer; an unanswered one 
   await page.reload()
   await expect(
     page.getByText(
-      /^You told Pat Sample Plumbing you won't go ahead on \d+ \w+\. Pat Sample Plumbing has your answer\.$/,
+      /^On \d+ \w+ you told Pat Sample Plumbing you won't go ahead\. Pat Sample Plumbing has your answer\.$/,
     ),
   ).toBeVisible()
   await page.goto(`/#/e/${unanswered}`)

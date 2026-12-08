@@ -84,6 +84,7 @@ export function CustomerAnswer({
   initial,
   earlier = null,
   onAnswered,
+  onQuoteSent,
 }: {
   token: string
   business: string
@@ -92,6 +93,8 @@ export function CustomerAnswer({
   /** A revised link: the earlier version's answer (shown only while this link has none). */
   earlier?: { answer: string; answeredAt: string } | null
   onAnswered?: () => void
+  /** The estimate's answers stopped because a quote went out meanwhile (409 quote_sent). */
+  onQuoteSent?: () => void
 }) {
   const id = useId()
   const [stage, setStage] = useState<Stage>(
@@ -197,6 +200,10 @@ export function CustomerAnswer({
         })
       onAnswered?.()
     } catch (error) {
+      if (error instanceof FunctionError && error.code === 'quote_sent' && onQuoteSent) {
+        onQuoteSent()
+        return
+      }
       setProblem(sendProblem(error))
     } finally {
       setSending(false)
