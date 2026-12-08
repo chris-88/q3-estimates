@@ -124,7 +124,8 @@ export function HomePage() {
   const history = useEstimateHistory(user.id)
   // Answers he has not opened yet (round 13): their card ranks first of all cards.
   const responses = useEstimateResponses()
-  const fresh = unseen(responses.data ?? [])
+  // Only once History is in, so the card names the customer and the job from the first frame.
+  const fresh = history.data ? unseen(responses.data ?? []) : []
   const answersAbove = fresh.length > 0 && answersCardAbove(fresh)
   const needsPicks =
     sender.kind === 'business' &&

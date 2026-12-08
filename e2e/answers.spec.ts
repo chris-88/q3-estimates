@@ -331,3 +331,23 @@ test("Q3's own estimate: the next step stays, outlined once the customer has ans
   await settle(page)
   await snap(page, 'house-after-answer', false)
 })
+
+test('moving from one link to another without a page load starts afresh', async ({ page }) => {
+  ew.estimates.push(
+    draft(A),
+    draft(B, { customer_name: 'Liam Sample', draft: { ...draft(B).draft, title: 'Kitchen tap' } }),
+  )
+  await signIn(page)
+  const first = await send(page, A)
+  const second = await send(page, B)
+  await openAsCustomer(page, first)
+  await page.getByRole('button', { name: "Yes, I'd like a quote" }).click()
+  await page.getByRole('button', { name: "Send: yes, I'd like a quote" }).click()
+  await expect(page.getByText(/^You asked for a quote on/)).toBeVisible()
+  // Same document, another link (a hash change, as an in-app link would do).
+  await page.evaluate((t) => (window.location.hash = `#/e/${t}`), second)
+  await expect(page.getByRole('button', { name: 'View estimate' })).toBeVisible()
+  await page.getByRole('button', { name: 'View estimate' }).click()
+  await expect(page.getByRole('heading', { name: 'Kitchen tap' })).toBeVisible()
+  await expect(page.getByRole('button', { name: "Yes, I'd like a quote" })).toBeVisible()
+})
