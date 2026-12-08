@@ -72,13 +72,13 @@ async function publish(db: FakeDb) {
   const res = await handlePublish(OWNER, request(), deps(db))
   assertEquals(res.status, 200)
   const body = res.body as { url: string; versionNumber: number; expiresAt: string }
-  return { ...body, token: body.url.split('#/e/')[1] ?? '' }
+  return { ...body, token: body.url.split('/').pop() ?? '' }
 }
 
 Deno.test('publish prices on the server and returns a 256-bit link once', async () => {
   const db = setup()
   const { url, token, versionNumber } = await publish(db)
-  assertMatch(url, /^https:\/\/est\.q3interiors\.ie\/#\/e\/[A-Za-z0-9_-]{43}$/)
+  assertMatch(url, /^https:\/\/e\.q3interiors\.ie\/[A-Za-z0-9_-]{43}$/)
   assertEquals(versionNumber, 1)
   const stored = db.published[0]
   assert(stored)

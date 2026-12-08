@@ -291,7 +291,8 @@ paid estimate not yet charged, else 0 (free, house, or already charged). If the 
 is under €1 the answer is `402 insufficient_balance` with `requiredMicros`, `availableMicros`,
 `shortfallMicros`, and nothing is published: offer top-up. More than 50 new estimates in 24
 hours answers `429 rate_limited` with `reason: 'daily_sends'`.
-`url` is `https://est.q3interiors.ie/#/e/<token>`, shown once: only the token's SHA-256 is
+`url` is `https://e.q3interiors.ie/<token>` (round 12: the `link` preview; before it,
+`https://est.q3interiors.ie/#/e/<token>`, which still works), shown once: only the token's SHA-256 is
 stored, so it cannot be shown again. A retry with the same `idempotencyKey` re-issues the link of
 that version (the unseen first link stops working). Then call `mark_estimate_shared` once the
 share opens.
