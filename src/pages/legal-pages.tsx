@@ -49,6 +49,11 @@ export function PrivacyPage() {
         </li>
         <li>The estimates you create, including the scope, prices and notes you enter.</li>
         <li>
+          When a customer answers an estimate (asks for a quote or says they won&apos;t go ahead),
+          their answer and any short message they add are stored and shown to the tradesman who sent
+          the estimate.
+        </li>
+        <li>
           Your customers&apos; contact details that you enter (such as a name, phone number, email
           or address) so that you can send them an estimate.
         </li>

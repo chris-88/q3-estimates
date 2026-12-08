@@ -1,0 +1,236 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import { FunctionError } from '@/api/functions'
+import { sendCustomerAnswer } from '@/api/responses'
+import { Button } from '@/components/ui/button'
+import { RESPONSE_MESSAGE_MAX, type CustomerResponse } from '@/lib/estimate'
+import { answerExplainer, customerAnsweredLine, customerNextLine } from '@/lib/responses'
+
+/*
+ * The customer's two answers, after the price (round 13; UX review 7, mock 1 to 4). The first tap
+ * sends nothing: it opens a confirm panel in place, with an optional message, focus on its
+ * heading. One answer per link; afterwards the page shows what was answered and when. The message
+ * is plain text everywhere (React escapes it; line breaks are kept by CSS, never markup).
+ */
+
+type Answer = 'wants_quote' | 'declined'
+
+type Stage =
+  | { kind: 'choose' }
+  | { kind: 'confirm'; answer: Answer }
+  | { kind: 'answered'; response: CustomerResponse; conflict?: boolean }
+  | { kind: 'gone' }
+
+function sendProblem(error: unknown): string {
+  if (error instanceof FunctionError) {
+    if (error.code === 'rate_limited')
+      return 'Too many tries from this connection. Wait a few minutes, then try again.'
+    if (error.code === 'offline')
+      return 'Could not send your answer. Check your connection and try again.'
+    if (error.code === 'bad_request' && error.body.reason === 'message_too_long')
+      return `Your message is too long: keep it to ${RESPONSE_MESSAGE_MAX} characters.`
+  }
+  return 'Could not send your answer. Try again in a minute.'
+}
+
+export function AnsweredBlock({
+  response,
+  business,
+}: {
+  response: CustomerResponse
+  business: string
+}) {
+  const next = customerNextLine(response.answer, business)
+  return (
+    <div className="flex flex-col gap-3">
+      <output className="bg-soft border-action flex flex-col gap-1 rounded-md border-l-4 p-4">
+        <span className="block font-medium">
+          {customerAnsweredLine(response.answer, business, response.answeredAt)}
+        </span>
+        {next && <span className="block">{next}</span>}
+        {response.message && (
+          // Plain text as typed: React escapes it; CSS keeps the line breaks.
+          <span className="block break-words whitespace-pre-line">
+            Your message: “{response.message}”
+          </span>
+        )}
+      </output>
+      <p>Changed your mind? Ring or email {business}.</p>
+    </div>
+  )
+}
+
+export function CustomerAnswer({
+  token,
+  business,
+  house,
+  initial,
+  onAnswered,
+}: {
+  token: string
+  business: string
+  house: boolean
+  /** The stored answer when the page loads (null: not answered yet). */
+  initial: CustomerResponse | null
+  onAnswered?: () => void
+}) {
+  const id = useId()
+  const [stage, setStage] = useState<Stage>(
+    initial ? { kind: 'answered', response: initial } : { kind: 'choose' },
+  )
+  const [message, setMessage] = useState('')
+  const [sending, setSending] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const panelHeading = useRef<HTMLHeadingElement>(null)
+  const yesButton = useRef<HTMLButtonElement>(null)
+  const noButton = useRef<HTMLButtonElement>(null)
+  // Where focus goes next: the panel's heading on opening, the button tapped on Go back.
+  const [focusTo, setFocusTo] = useState<'panel' | Answer | null>(null)
+
+  useEffect(() => {
+    if (focusTo === 'panel') panelHeading.current?.focus()
+    if (focusTo === 'wants_quote') yesButton.current?.focus()
+    if (focusTo === 'declined') noButton.current?.focus()
+  }, [focusTo, stage])
+
+  if (stage.kind === 'answered')
+    return (
+      <section aria-labelledby={`${id}-answered`} className="flex flex-col gap-3">
+        <h2 id={`${id}-answered`} className="sr-only">
+          Your answer
+        </h2>
+        {stage.conflict && (
+          <p className="text-muted-foreground text-sm">This estimate was already answered.</p>
+        )}
+        <AnsweredBlock response={stage.response} business={business} />
+      </section>
+    )
+
+  if (stage.kind === 'gone')
+    return (
+      <output className="block">
+        This estimate can no longer be answered. Ring or email {business} if you would like to go
+        ahead.
+      </output>
+    )
+
+  if (stage.kind === 'choose')
+    return (
+      <section aria-labelledby={`${id}-choose`} className="flex flex-col gap-3">
+        <h2 id={`${id}-choose`} className="text-title font-medium">
+          What would you like to do?
+        </h2>
+        <p>{answerExplainer(business, house)}</p>
+        <Button
+          ref={yesButton}
+          className="h-12 w-full text-base"
+          onClick={() => {
+            setProblem(null)
+            setStage({ kind: 'confirm', answer: 'wants_quote' })
+            setFocusTo('panel')
+          }}
+        >
+          Yes, I'd like a quote
+        </Button>
+        <Button
+          ref={noButton}
+          variant="outline"
+          className="h-12 w-full text-base"
+          onClick={() => {
+            setProblem(null)
+            setStage({ kind: 'confirm', answer: 'declined' })
+            setFocusTo('panel')
+          }}
+        >
+          No, I won't go ahead
+        </Button>
+      </section>
+    )
+
+  const yes = stage.answer === 'wants_quote'
+  const length = [...message].length
+  async function send() {
+    if (sending) return
+    setSending(true)
+    setProblem(null)
+    try {
+      const outcome = await sendCustomerAnswer(
+        token,
+        stage.kind === 'confirm' ? stage.answer : 'wants_quote',
+        message.trim() === '' ? null : message,
+      )
+      if (outcome.kind === 'not_available') setStage({ kind: 'gone' })
+      else
+        setStage({
+          kind: 'answered',
+          response: outcome.response,
+          conflict: outcome.kind === 'conflict',
+        })
+      onAnswered?.()
+    } catch (error) {
+      setProblem(sendProblem(error))
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <section
+      aria-labelledby={`${id}-confirm`}
+      className="border-action flex flex-col gap-3 rounded-md border-2 p-4"
+    >
+      <h2 id={`${id}-confirm`} ref={panelHeading} tabIndex={-1} className="text-title font-medium">
+        {yes ? `Ask ${business} for a quote?` : `Tell ${business} you won't go ahead?`}
+      </h2>
+      <p>
+        {yes
+          ? `${business} will be in touch to confirm the details and send you one exact price.`
+          : "They'll see your answer. You won't be asked again about this estimate."}
+      </p>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={`${id}-message`} className="font-medium">
+          {yes ? 'Anything to add? (optional)' : 'Want to say why? (optional)'}
+        </label>
+        <textarea
+          id={`${id}-message`}
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          maxLength={RESPONSE_MESSAGE_MAX}
+          rows={3}
+          placeholder={
+            yes ? 'For example, a good time to ring.' : "It helps them, but you don't have to."
+          }
+          aria-describedby={`${id}-count`}
+          className="border-input min-h-24 rounded-md border bg-transparent px-3 py-2 text-base"
+        />
+        <p id={`${id}-count`} className="text-muted-foreground text-sm" aria-live="polite">
+          {`${length} of ${RESPONSE_MESSAGE_MAX}`}
+        </p>
+      </div>
+      {problem && (
+        <p role="alert" className="text-destructive">
+          {problem}
+        </p>
+      )}
+      <Button
+        variant={yes ? 'default' : 'outline'}
+        className="h-12 w-full text-base"
+        disabled={sending}
+        onClick={() => void send()}
+      >
+        {sending ? 'Sending…' : yes ? "Send: yes, I'd like a quote" : "Send: no, I won't go ahead"}
+      </Button>
+      <button
+        type="button"
+        className="inline-flex min-h-12 items-center justify-center underline"
+        disabled={sending}
+        onClick={() => {
+          setProblem(null)
+          setStage({ kind: 'choose' })
+          setFocusTo(stage.answer)
+        }}
+      >
+        Go back
+      </button>
+    </section>
+  )
+}

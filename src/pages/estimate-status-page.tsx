@@ -1,15 +1,107 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import { useDelivery, useEstimate, useRevoke } from '@/api/estimates'
 import { AppLayout } from '@/components/layout'
 import { formatDay } from '@/components/public-estimate-view'
 import { ErrorBlock, LoadingBlock } from '@/components/states'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { STATE_LABELS, displayState, dublinDate, readScope } from '@/lib/estimate'
+import { useEstimateResponses, useMarkResponsesSeen } from '@/api/responses'
+import { AnswerChip } from '@/components/answers-card'
+import {
+  STATE_LABELS,
+  displayState,
+  dublinDate,
+  readScope,
+  whatsAppNumber,
+  type EstimateResponseRow,
+} from '@/lib/estimate'
+import {
+  NEXT_STEP,
+  answerKind,
+  answeredDay,
+  currentAnswer,
+  earlierAnswer,
+  firstName,
+  responseLabel,
+  traderAnsweredLine,
+} from '@/lib/responses'
 import { formatEuroRange } from '@/lib/pricing'
 import { cn } from '@/lib/utils'
 
 const day = (iso: string) => formatDay(dublinDate(new Date(iso)))
+
+/**
+ * The customer's answer to the version he sent (round 13; UX review 7, mock 7): the chip, who
+ * answered and when, the message as typed (plain text, line breaks kept), the next step after a
+ * yes, and ways to reach the customer from what the estimate holds (none: no dead button).
+ */
+function AnswerBox({
+  response,
+  customerName,
+  phone,
+  email,
+}: {
+  response: EstimateResponseRow
+  customerName: string | null
+  phone: string | null
+  email: string | null
+}) {
+  const yes = answerKind(response.answer) === 'wants_quote'
+  const who = firstName(customerName)
+  const wa = phone ? whatsAppNumber(phone) : null
+  const actions: { label: string; href: string; external?: boolean }[] = []
+  if (phone)
+    actions.push({
+      label: who ? `Ring ${who}` : 'Ring your customer',
+      href: `tel:${phone.replace(/[^\d+]/g, '')}`,
+    })
+  if (wa)
+    actions.push({ label: 'Message on WhatsApp', href: `https://wa.me/${wa}`, external: true })
+  if (email)
+    actions.push({ label: who ? `Email ${who}` : 'Email your customer', href: `mailto:${email}` })
+  return (
+    <section
+      aria-labelledby="answer-heading"
+      className={cn(
+        'flex flex-col gap-3 rounded-md p-4',
+        yes ? 'border-action border-2' : 'border-rule border',
+      )}
+    >
+      <AnswerChip answer={response.answer} />
+      <h2 id="answer-heading" className="font-medium">
+        {traderAnsweredLine(response.answer, customerName, response.answered_at)}
+      </h2>
+      {response.message && (
+        <div className="flex flex-col gap-1">
+          <p className="text-muted-foreground text-sm">Message</p>
+          {/* Plain text as typed: React escapes it; CSS keeps the line breaks. */}
+          <p className="bg-soft rounded-md p-3 break-words whitespace-pre-line">
+            {response.message}
+          </p>
+        </div>
+      )}
+      {yes && (
+        <p>
+          {NEXT_STEP} {phone ? 'Ring first to check the details.' : ''}
+        </p>
+      )}
+      {actions.map((action, index) => (
+        <a
+          key={action.label}
+          href={action.href}
+          {...(action.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+          className={cn(
+            // A yes has one filled action (the first); a no has none filled.
+            buttonVariants({ variant: yes && index === 0 ? 'default' : 'outline' }),
+            'h-12 w-full text-base',
+          )}
+        >
+          {action.label}
+        </a>
+      ))}
+    </section>
+  )
+}
 
 /** A sent estimate: where it stands, a revised version, or withdrawing the link. */
 export function EstimateStatusPage() {
@@ -18,6 +110,14 @@ export function EstimateStatusPage() {
   const delivery = useDelivery(estimate.data)
   const revoke = useRevoke()
   const [confirming, setConfirming] = useState(false)
+  const responses = useEstimateResponses()
+  const markSeen = useMarkResponsesSeen()
+  const unseenHere = (responses.data ?? []).some((r) => r.estimate_id === id && r.seen_at === null)
+  // Opening the estimate clears its Home card.
+  const { mutate: markSeenNow } = markSeen
+  useEffect(() => {
+    if (unseenHere) markSeenNow(id)
+  }, [unseenHere, id, markSeenNow])
 
   if (estimate.isPending) {
     return (
@@ -47,6 +147,9 @@ export function EstimateStatusPage() {
   const version = delivery.data?.version ?? null
   const state = displayState({ state: row.state, linkExpiresAt: link?.expires_at ?? null })
   const linkLive = link !== null && link.revoked_at === null && state !== 'expired'
+  const rows = responses.data ?? []
+  const answer = currentAnswer(rows, row.id, row.current_version_id)
+  const earlier = answer ? null : earlierAnswer(rows, row.id, row.current_version_id)
 
   return (
     <AppLayout>
@@ -58,6 +161,30 @@ export function EstimateStatusPage() {
         {row.customer_name && <p className="text-muted-foreground">{row.customer_name}</p>}
       </div>
 
+      {answer && (
+        <AnswerBox
+          response={answer}
+          customerName={row.customer_name}
+          phone={row.customer_phone}
+          email={row.customer_email}
+        />
+      )}
+      {earlier && (
+        <p className="text-muted-foreground text-sm">
+          An earlier version was answered: {responseLabel(earlier.answer)},{' '}
+          {answeredDay(earlier.answered_at)}. The version you sent last has no answer yet.
+        </p>
+      )}
+      {responses.isError && (
+        <p role="alert" className="text-destructive">
+          Could not load your customer's answer.{' '}
+          <button type="button" className="underline" onClick={() => void responses.refetch()}>
+            Try again
+          </button>
+        </p>
+      )}
+
+      <h2 className="text-title font-medium">The link</h2>
       <dl className="bg-soft grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-md p-4">
         <dt className="text-muted-foreground">Status</dt>
         <dd className="font-medium">{STATE_LABELS[state]}</dd>

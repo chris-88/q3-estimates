@@ -13,6 +13,7 @@ import {
 } from '@/lib/estimate'
 import { calculatePrice, formatEuroRange } from '@/lib/pricing'
 import { estimateForPublish, readPricing } from './estimate-row'
+import { answerKind, responseLabel, type AnswerKind } from './responses'
 
 export type HistoryLine = {
   title: string
@@ -20,6 +21,8 @@ export type HistoryLine = {
   date: string
   range: string | null
   status: string
+  /** The customer's answer to the current version (round 13), which outranks the link state. */
+  answer: AnswerKind | null
 }
 
 /**
@@ -32,6 +35,7 @@ export function historyLine(
   business: BusinessIdentity,
   now = new Date(),
   house = false,
+  response: { answer: string } | null = null,
 ): HistoryLine {
   const { estimate, version, link } = entry
   // A house member's draft is priced as publish prices it: VAT included at the default rate.
@@ -60,6 +64,8 @@ export function historyLine(
     customer: estimate.customer_name,
     date: formatDay(dublinDate(new Date(version?.created_at ?? estimate.updated_at))),
     range,
-    status: STATE_LABELS[state],
+    // An answer outranks the link's state: a yes on a withdrawn link is still a customer waiting.
+    status: response ? responseLabel(response.answer) : STATE_LABELS[state],
+    answer: response ? answerKind(response.answer) : null,
   }
 }

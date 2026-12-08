@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { FunctionError, callPublicFunction } from '@/api/functions'
+import { CustomerAnswer } from '@/components/customer-answer'
 import { PublicEstimateView, SenderMark } from '@/components/public-estimate-view'
+import { answeredDay } from '@/lib/responses'
 import { LoadingBlock } from '@/components/states'
 import { Button } from '@/components/ui/button'
 import { PublicEstimateResponseSchema, PublicViewResponseSchema, TokenSchema } from '@/lib/estimate'
@@ -79,6 +81,8 @@ export function PublicEstimatePage() {
   const { token = '' } = useParams()
   const valid = TokenSchema.safeParse(token).success
   const [tapped, setTapped] = useState(false)
+  // Answered on this visit (the stored answer counts too, from the view's `response`).
+  const [answeredNow, setAnswered] = useState(false)
 
   const landing = useQuery({
     queryKey: ['public-estimate', token],
@@ -91,6 +95,8 @@ export function PublicEstimatePage() {
     mutationFn: () =>
       callPublicFunction('public-estimate-view', { token }, PublicViewResponseSchema),
   })
+  const answered =
+    answeredNow || (view.data?.status === 'viewed' && (view.data.response ?? null) !== null)
 
   if (!valid) {
     return (
@@ -101,9 +107,22 @@ export function PublicEstimatePage() {
   }
 
   if (tapped && view.data?.status === 'viewed') {
+    const estimate = view.data.estimate
     return (
       <Shell>
-        <PublicEstimateView estimate={view.data.estimate} />
+        <PublicEstimateView
+          estimate={estimate}
+          nextStepOutlined={answered}
+          answers={
+            <CustomerAnswer
+              token={token}
+              business={estimate.business.name}
+              house={estimate.house === true}
+              initial={view.data.response ?? null}
+              onAnswered={() => setAnswered(true)}
+            />
+          }
+        />
       </Shell>
     )
   }
@@ -149,6 +168,11 @@ export function PublicEstimatePage() {
         />
         <div className="flex flex-col gap-2">
           <h1 className="text-section font-medium">{business.name} has sent you an estimate</h1>
+          {landing.data.response && (
+            <p className="font-medium">
+              You answered this estimate on {answeredDay(landing.data.response.answeredAt)}.
+            </p>
+          )}
           <p className="text-muted-foreground">
             Tapping View estimate lets {business.name} know you have opened it.
           </p>
