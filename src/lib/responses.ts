@@ -60,6 +60,34 @@ export function customerAnsweredLine(answer: unknown, business: string, iso: str
   }
 }
 
+/**
+ * A revised link (round 13e): the earlier version was answered, this one not yet. The new
+ * estimate is answered afresh; this line says why the answers are back.
+ */
+export function earlierAnswerLine(answer: unknown, iso: string): string {
+  const again = "This is an updated estimate, so we're asking again."
+  switch (answerKind(answer)) {
+    case 'wants_quote':
+      return `You asked for a quote on ${answeredDay(iso)}. ${again}`
+    case 'declined':
+      return `You said you wouldn't go ahead on ${answeredDay(iso)}. ${again}`
+    default:
+      return `You answered an earlier version on ${answeredDay(iso)}. ${again}`
+  }
+}
+
+/** A dead link that was answered (round 13e, mock 9): the one fact that matters, kept. */
+export function deadAnsweredLine(answer: unknown, business: string, iso: string): string {
+  switch (answerKind(answer)) {
+    case 'wants_quote':
+      return `You asked for a quote on ${answeredDay(iso)}. ${business} has your answer.`
+    case 'declined':
+      return `You told ${business} you won't go ahead on ${answeredDay(iso)}. ${business} has your answer.`
+    default:
+      return `You answered this estimate on ${answeredDay(iso)}. ${business} has your answer.`
+  }
+}
+
 /** After a yes, what happens next. Nothing after a no. */
 export function customerNextLine(answer: unknown, business: string): string | null {
   return answerKind(answer) === 'wants_quote'

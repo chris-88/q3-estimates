@@ -378,3 +378,80 @@ test('moving from one link to another without a page load starts afresh', async 
   await expect(page.getByRole('heading', { name: 'Kitchen tap' })).toBeVisible()
   await expect(page.getByRole('button', { name: "Yes, I'd like a quote" })).toBeVisible()
 })
+
+test('a revised link notes the earlier answer; the replaced link keeps it (round 13e)', async ({
+  page,
+}) => {
+  ew.estimates.push(draft(A))
+  await signIn(page)
+  const first = await send(page, A)
+  await openAsCustomer(page, first)
+  await page.getByRole('button', { name: "Yes, I'd like a quote" }).click()
+  await page.getByRole('button', { name: "Send: yes, I'd like a quote" }).click()
+  await expect(page.getByText(/^You asked for a quote on/)).toBeVisible()
+
+  // He revises the estimate and sends the new version.
+  const second = await send(page, A)
+  expect(second).not.toBe(first)
+  await page.goto(`/#/e/${second}`)
+  await page.reload()
+  await page.getByRole('button', { name: 'View estimate' }).click()
+  await expect(
+    page.getByText(
+      /^You asked for a quote on \d+ \w+\. This is an updated estimate, so we're asking again\.$/,
+    ),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: "Yes, I'd like a quote" })).toBeVisible()
+  await page.getByRole('heading', { name: 'What would you like to do?' }).scrollIntoViewIfNeeded()
+  await settle(page)
+  await snap(page, 'revised-link', false)
+  // Answered: only this link's answer.
+  await page.getByRole('button', { name: "No, I won't go ahead" }).click()
+  await page.getByRole('button', { name: "Send: no, I won't go ahead" }).click()
+  await expect(page.getByText(/you won't go ahead on/)).toBeVisible()
+  await expect(page.getByText(/asking again/)).toHaveCount(0)
+
+  // The replaced link: the answer it holds, and the contact, nothing else.
+  await page.goto(`/#/e/${first}`)
+  await page.reload()
+  await expect(
+    page.getByRole('heading', { name: 'This estimate is no longer available' }),
+  ).toBeVisible()
+  await expect(
+    page.getByText(/^You asked for a quote on \d+ \w+\. Pat Sample Plumbing has your answer\.$/),
+  ).toBeVisible()
+  await expect(page.getByRole('link', { name: '087 765 4321' })).toBeVisible()
+  await expect(page.getByText(/€/)).toHaveCount(0)
+  await settle(page)
+  await snap(page, 'dead-answered', false)
+})
+
+test('a withdrawn link that was answered no keeps the answer; an unanswered one reads as before', async ({
+  page,
+}) => {
+  ew.estimates.push(draft(A), draft(B, { customer_name: 'Liam Sample' }))
+  await signIn(page)
+  const answered = await send(page, A)
+  const unanswered = await send(page, B)
+  await openAsCustomer(page, answered)
+  await page.getByRole('button', { name: "No, I won't go ahead" }).click()
+  await page.getByRole('button', { name: "Send: no, I won't go ahead" }).click()
+  await expect(page.getByText(/you won't go ahead on/)).toBeVisible()
+  for (const id of [A, B]) {
+    await page.goto(`/#/estimates/${id}`)
+    await page.getByRole('button', { name: 'Withdraw the link' }).click()
+    await page.getByRole('button', { name: 'Yes, withdraw it' }).click()
+    await expect(page.getByText('The link is withdrawn. It no longer opens.')).toBeVisible()
+  }
+  await page.goto(`/#/e/${answered}`)
+  await page.reload()
+  await expect(
+    page.getByText(
+      /^You told Pat Sample Plumbing you won't go ahead on \d+ \w+\. Pat Sample Plumbing has your answer\.$/,
+    ),
+  ).toBeVisible()
+  await page.goto(`/#/e/${unanswered}`)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'This estimate is not available' })).toBeVisible()
+  await expect(page.getByText(/has your answer/)).toHaveCount(0)
+})

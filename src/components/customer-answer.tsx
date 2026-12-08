@@ -3,7 +3,12 @@ import { FunctionError } from '@/api/functions'
 import { sendCustomerAnswer } from '@/api/responses'
 import { Button } from '@/components/ui/button'
 import { RESPONSE_MESSAGE_MAX, type CustomerResponse } from '@/lib/estimate'
-import { answerExplainer, customerAnsweredLine, customerNextLine } from '@/lib/responses'
+import {
+  answerExplainer,
+  customerAnsweredLine,
+  customerNextLine,
+  earlierAnswerLine,
+} from '@/lib/responses'
 
 /*
  * The customer's two answers, after the price (round 13; UX review 7, mock 1 to 4). The first tap
@@ -77,12 +82,15 @@ export function CustomerAnswer({
   token,
   business,
   initial,
+  earlier = null,
   onAnswered,
 }: {
   token: string
   business: string
   /** The stored answer when the page loads (null: not answered yet). */
   initial: CustomerResponse | null
+  /** A revised link: the earlier version's answer (shown only while this link has none). */
+  earlier?: { answer: string; answeredAt: string } | null
   onAnswered?: () => void
 }) {
   const id = useId()
@@ -135,6 +143,11 @@ export function CustomerAnswer({
         <h2 id={`${id}-choose`} className="text-title font-medium">
           What would you like to do?
         </h2>
+        {earlier && (
+          <p className="text-muted-foreground">
+            {earlierAnswerLine(earlier.answer, earlier.answeredAt)}
+          </p>
+        )}
         <p>{answerExplainer()}</p>
         <Button
           ref={yesButton}
