@@ -34,6 +34,30 @@ function link(row: Record<string, unknown> | undefined): ResolvedLink | null {
     : null
 }
 
+/** A respond_to_link / respond_to_quote answer in the functions' shape. */
+function respondOutcome(v: Record<string, unknown> | null): RespondOutcome {
+  const outcome = v?.outcome
+  if (outcome === 'answered' || outcome === 'conflict') {
+    const stored = {
+      answer: String(v?.answer),
+      message: (v?.message as string | null) ?? null,
+      answeredAt: iso(v?.answered_at),
+    }
+    return outcome === 'conflict'
+      ? { outcome, ...stored }
+      : {
+          outcome,
+          created: v?.created === true,
+          responseId: String(v?.response_id),
+          estimateId: String(v?.estimate_id),
+          ...stored,
+        }
+  }
+  if (outcome === 'not_viewed' || outcome === 'quote_sent' || outcome === 'expired')
+    return { outcome }
+  return { outcome: 'not_available' }
+}
+
 export function createDb(): Db {
   const q = sql()
   return {
@@ -80,25 +104,99 @@ export function createDb(): Db {
     },
     async respondToLink(tokenHash, answer, message) {
       const [r] = await q`select private.respond_to_link(${tokenHash}, ${answer}, ${message}) as r`
-      const v = r?.r as Record<string, unknown> | null
-      const outcome = v?.outcome
-      if (outcome === 'answered' || outcome === 'conflict') {
-        const stored = {
-          answer: String(v?.answer),
-          message: (v?.message as string | null) ?? null,
-          answeredAt: iso(v?.answered_at),
-        }
-        return outcome === 'conflict'
-          ? { outcome, ...stored }
-          : {
-              outcome,
-              created: v?.created === true,
-              responseId: String(v?.response_id),
-              estimateId: String(v?.estimate_id),
-              ...stored,
-            }
+      return respondOutcome(r?.r as Record<string, unknown> | null)
+    },
+    async respondToQuote(linkId, answer, message) {
+      const [r] = await q`select private.respond_to_quote(${linkId}, ${answer}, ${message}) as r`
+      return respondOutcome(r?.r as Record<string, unknown> | null)
+    },
+    async estimateForQuote(owner, estimateId) {
+      const [r] = await q`
+        select e.current_version_id, v.snapshot, v.price_input, v.logo_path
+        from public.estimates e
+        left join public.estimate_versions v on v.id = e.current_version_id
+        where e.id = ${estimateId} and e.owner_id = ${owner}`
+      if (!r) return null
+      return {
+        currentVersionId: r.current_version_id ?? null,
+        snapshot: r.snapshot ?? null,
+        priceInput: r.price_input ?? null,
+        logoPath: r.logo_path ?? null,
       }
-      return outcome === 'not_viewed' ? { outcome } : { outcome: 'not_available' }
+    },
+    async publishQuote(a) {
+      const [r] = await q`select private.publish_quote(${a.owner}, ${a.estimateId},
+        ${a.estimateVersionId}, ${a.publishKey}, ${a.tokenHash}, ${a.priceCents}, ${a.taxMode},
+        ${a.taxLabel}, ${a.validUntil}, ${a.note}, ${q.json(a.snapshot as postgres.JSONValue)},
+        ${a.logoPath}, ${a.channel}) as r`
+      const v = r?.r as Record<string, unknown> | undefined
+      if (v?.outcome === 'published')
+        return {
+          outcome: 'published',
+          quoteNumber: Number(v.quote_number),
+          versionNumber: Number(v.version_number),
+          validUntil: String(v.valid_until),
+        }
+      const o = String(v?.outcome)
+      if (o === 'not_sent' || o === 'house' || o === 'version_changed' || o === 'bad_valid_until')
+        return { outcome: o }
+      return { outcome: 'not_found' }
+    },
+    async resolveQuoteLink(tokenHash, viaEstimate) {
+      const [r] = await q`select private.resolve_quote_link(${tokenHash}, ${viaEstimate}) as id`
+      return (r?.id as string | null) ?? null
+    },
+    async readQuoteLink(linkId, countView) {
+      const [r] = await q`select private.read_quote_link(${linkId}, ${countView}) as r`
+      const v = r?.r as Record<string, unknown> | null
+      if (!v) return null
+      const resp = v.response as Record<string, unknown> | null
+      return {
+        state: v.state === 'live' || v.state === 'expired' ? v.state : 'dead',
+        linkId: String(v.link_id),
+        snapshot: v.snapshot,
+        logoPath: (v.logo_path as string | null) ?? null,
+        quoteNumber: Number(v.quote_number),
+        versionNumber: Number(v.version_number),
+        validUntil: String(v.valid_until),
+        sentAt: iso(v.sent_at),
+        response: resp
+          ? {
+              answer: String(resp.answer),
+              message: (resp.message as string | null) ?? null,
+              answeredAt: iso(resp.answered_at),
+            }
+          : null,
+      }
+    },
+    async quoteForEstimateLink(linkId) {
+      const [r] = await q`select private.quote_for_estimate_link(${linkId}) as r`
+      const v = r?.r as Record<string, unknown> | null
+      return v ? { quoteNumber: Number(v.quote_number), sentAt: iso(v.sent_at) } : null
+    },
+    async peekQuoteLink(tokenHash) {
+      const [r] = await q`select private.peek_quote_link(${tokenHash}) as link`
+      return link(r)
+    },
+    async claimQuoteResponseEmail(responseId) {
+      const [r] = await q`select private.claim_quote_response_email(${responseId}) as r`
+      const v = r?.r as Record<string, unknown> | null
+      if (!v || typeof v.to !== 'string') return null
+      return {
+        to: v.to,
+        businessName: String(v.business_name ?? ''),
+        customerName: (v.customer_name as string | null) ?? null,
+        jobTitle: (v.job_title as string | null) ?? null,
+        estimateId: String(v.estimate_id),
+        answer: String(v.answer),
+        message: (v.message as string | null) ?? null,
+        priceCents: Number(v.price_cents),
+        taxLabel: String(v.tax_label ?? ''),
+        quoteNumber: Number(v.quote_number),
+      }
+    },
+    async noteQuoteResponseEmailError(responseId, error) {
+      await q`select private.note_quote_response_email_error(${responseId}, ${error})`
     },
     async linkResponse(linkId) {
       const [r] = await q`select private.link_response(${linkId}) as r`

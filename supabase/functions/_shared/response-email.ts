@@ -1,7 +1,9 @@
 // The email to the tradesman when a customer answers an estimate (round 13). The words live in
 // COPY so the reviewer can reword them in one place; the message is the customer's own plain text,
 // escaped in the HTML and never turned into a link.
-import type { ResponseEmail } from './types.ts'
+import { formatEuro } from '../_lib/pricing/index.ts'
+import { formatQuoteNumber } from '../_lib/estimate/index.ts'
+import type { QuoteResponseEmail, ResponseEmail } from './types.ts'
 import type { Mail } from './smtp.ts'
 
 const APP = 'https://est.q3interiors.ie'
@@ -68,4 +70,65 @@ ${
 </body></html>
 `
   return { to: r.to, subject: COPY.subject[kind](who, job), text, html }
+}
+
+/** Round 14: the words for a quote answer (the reviewer's, review 8 section 3). */
+export const QUOTE_COPY = {
+  someone: 'Your customer',
+  untitled: 'your job',
+  subject: {
+    accepted: (who: string, job: string) => `${who} accepted your quote for ${job}`,
+    declined: (who: string, job: string) => `${who} said no to your quote for ${job}`,
+    other: (who: string, job: string) => `${who} answered your quote for ${job}`,
+  },
+  answer: {
+    accepted: (price: string) => `Their answer: I accept the quote (${price}).`,
+    declined: (price: string) => `Their answer: no, I won't go ahead (quote ${price}).`,
+    other: (price: string) => `They answered your quote (${price}).`,
+  },
+  next: { accepted: 'Your next step: agree a start date with them.', declined: null, other: null },
+  messageHeading: 'Their message:',
+  noMessage: 'They did not leave a message.',
+  open: 'Open the job',
+  footer: 'Sent by Q3 Estimates because a customer answered a quote you sent.',
+} as const
+
+type QuoteKind = 'accepted' | 'declined' | 'other'
+
+/** The email for a quote answer: the price may appear (his own figure), never the customer's
+ * contact details, and the message never in the subject. */
+export function quoteResponseEmail(r: QuoteResponseEmail): Mail {
+  const who = r.customerName?.trim() || QUOTE_COPY.someone
+  const job = r.jobTitle?.trim() || QUOTE_COPY.untitled
+  const kind: QuoteKind = r.answer === 'accepted' || r.answer === 'declined' ? r.answer : 'other'
+  const price = `${formatEuro(r.priceCents)}, ${r.taxLabel} · ${formatQuoteNumber(r.quoteNumber)}`
+  const link = `${APP}/#/estimates/${encodeURIComponent(r.estimateId)}`
+  const answer = QUOTE_COPY.answer[kind](price)
+  const next = QUOTE_COPY.next[kind]
+  const text = [
+    answer,
+    '',
+    r.message ? `${QUOTE_COPY.messageHeading}\n${r.message}` : QUOTE_COPY.noMessage,
+    ...(next ? ['', next] : []),
+    '',
+    `${QUOTE_COPY.open}: ${link}`,
+    '',
+    QUOTE_COPY.footer,
+    '',
+  ].join('\n')
+  const html = `<!doctype html>
+<html><body style="font-family: Roboto, Arial, sans-serif; color: #171717; line-height: 1.5">
+<p>${escape(answer)}</p>
+${
+  r.message
+    ? `<p style="margin-bottom: 4px">${escape(QUOTE_COPY.messageHeading)}</p>
+<p style="white-space: pre-wrap; margin-top: 0; padding: 12px; background: #f5f5f5">${escape(r.message)}</p>`
+    : `<p>${escape(QUOTE_COPY.noMessage)}</p>`
+}
+${next ? `<p>${escape(next)}</p>` : ''}
+<p><a href="${escape(link)}" style="color: #000000">${escape(QUOTE_COPY.open)}</a></p>
+<p style="color: #555555; font-size: 13px">${escape(QUOTE_COPY.footer)}</p>
+</body></html>
+`
+  return { to: r.to, subject: QUOTE_COPY.subject[kind](who, job), text, html }
 }

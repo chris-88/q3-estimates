@@ -44,6 +44,13 @@ export const ERROR_CODES = [
   'bridge_unavailable',
   // Round 13 (additive): an answer before the estimate was viewed.
   'not_viewed',
+  // Round 14 (additive): quotes.
+  'not_sent',
+  'not_for_house',
+  'version_changed',
+  'quote_sent',
+  'quote_expired',
+  'quote_answers_off',
 ] as const
 export type ErrorCode = (typeof ERROR_CODES)[number]
 
@@ -319,6 +326,8 @@ export const PublicLandingSchema = z.object({
     .object({ answer: z.string(), message: z.string().nullable(), answeredAt: z.string() })
     .nullable()
     .optional(),
+  /** Round 14: a quote exists for this job: open it with public-quote { estimateToken }. */
+  quote: z.object({ quoteNumber: z.string(), sentAt: z.string() }).optional(),
 })
 
 export const PublicEstimateResponseSchema = z.discriminatedUnion('status', [
@@ -339,6 +348,8 @@ export const PublicViewResponseSchema = z.discriminatedUnion('status', [
       .optional(),
     /** Round 13d: the latest answer on an earlier version of this estimate (no message). */
     earlierResponse: z.object({ answer: z.string(), answeredAt: z.string() }).optional(),
+    /** Round 14: a quote exists for this job: open it with public-quote { estimateToken }. */
+    quote: z.object({ quoteNumber: z.string(), sentAt: z.string() }).optional(),
   }),
   NotAvailableSchema,
 ])

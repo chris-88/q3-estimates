@@ -499,6 +499,134 @@ same rate limits):
   reason, which would need one more field), the answer line and the contact block from
   `answered.business`. Without it, today's "not available".
 
+## Quotes (round 14)
+
+After an estimate the tradesman sends one exact price; the customer accepts it or says no (vault
+`q3-estimates-quote-brief` v1.1.0 with the coordinator's rulings, `q3-ux-review-8-quote`).
+Migration `20261208200000_quotes`; schemas in `src/lib/estimate/quote.ts`.
+
+**Model.** A quote belongs to an estimate (one job, one History row). Each send is an immutable
+row in `quote_versions` (a trigger refuses update and delete): the typed `price_cents` (with "VAT
+included" it is the price including VAT; no VAT arithmetic), `tax_label` and `tax_mode` from the
+estimate's sent version, the scope as sent on the quote (seeded from the estimate's sent version,
+editable before sending), an optional `note` (cleaned like the answer message, at most 600),
+`valid_until` (a Europe/Dublin date, default 30 days, after today and within a year),
+`quote_number` and `version_number`, and the customer allowlist `snapshot`
+(`QuoteSnapshotSchema`). The number is per business, allocated at a job's first send from
+`private.quote_counters` (locked upsert, so concurrent sends never share one; a rolled-back send
+never issued its number) and kept by later versions: show it as `Q-0001` (`formatQuoteNumber`).
+Each send has its own link in `quote_links` (token hash only; viewed times); answers live in
+`quote_responses` (one per link, final, `accepted` or `declined`, optional message). The owner
+reads all three (links without the hash); anon nothing; writes go through the functions and RPCs
+below. Not for house members or house estimates (Q3's own are quoted in the staff console).
+
+**Free.** No hold, no debit, never `insufficient_balance`, allowed with zero credit;
+`supabase/tests/quotes.sql` proves the ledger, holds and estimate states do not move.
+
+### `quote-publish` (signed in)
+
+A separate function rather than an option on `publish`: it shares nothing with the money path,
+and keeping it apart means no quote can ever reach a hold.
+
+- Request `QuotePublishRequestSchema`: `{ estimateId, estimateVersionId, idempotencyKey,
+priceCents, validUntil?, scope?, note?, channel }`. `estimateVersionId` is the estimate's
+  `current_version_id` the screen showed. `scope` is `{ inclusions (1 to 50), exclusions,
+exclusionsNoneSpecified }`; without it, the estimate's sent scope. One idempotency key per
+  attempt: a retry returns the same version and number and a fresh link (the unseen one stops).
+- `200 { status: 'published', quoteNumber: 'Q-0001', versionNumber, url, validUntil }`. `url` is
+  `https://e.q3interiors.ie/<token>`, shown once. A new version replaces the job's earlier quote
+  link at once; the number stays.
+- Errors: `403 not_for_house`; `404 not_found`; `409 not_sent` (the estimate has no sent
+  version); `409 version_changed` (the estimate was revised since: reload); `400 bad_request`
+  with `reason: 'valid_until'` (today or earlier, or more than a year) or `'note_too_long'`.
+- Works whether or not the customer asked for a quote.
+
+### `public-quote` (anon key)
+
+- Request `{ token }` (the quote's own) or `{ estimateToken }` (the estimate's own token, which
+  reaches the job's latest quote: the old estimate page opens the quote this way, with no second
+  token anywhere). Rate limited 120 an hour per hashed address.
+- `{ status: 'quote', quote, response, answersEnabled }`: the snapshot plus `quoteNumber`,
+  `versionNumber`, `sentAt` and a signed `business.logoUrl`; `response` is the stored answer or
+  null. **No View tap:** the first read of a live quote counts as viewed (`quote_links`
+  `first_viewed_at`). The `link` preview never counts (it reads with `private.peek_quote_link`).
+- `{ status: 'expired', quoteNumber, validUntil, business, response }`: past its good-until date:
+  the contact block, the number and the date, never the price. An expired read is no view.
+- `{ status: 'not_available' }` for unknown, withdrawn or replaced links, with `answered` (the
+  answer, when, and the contact) when that link was answered, as round 13d.
+
+### `public-quote-respond` (anon key)
+
+- Request `{ token | estimateToken, answer: 'accepted' | 'declined', message? }` (exactly one
+  token; message cleaned, at most 500). Same rules as `public-estimate-respond`: the same answer
+  again is 200 with the stored one; a different one is `409 conflict` with `response`;
+  `409 not_viewed` before the first read; `200 not_available` for withdrawn or replaced;
+  `409 quote_expired` past the good-until date (no new answer; a stored one still reads);
+  `409 quote_answers_off` when switched off; `400 bad_request` (`message_too_long`);
+  `429 rate_limited` (30 an hour).
+- **The switch**: `Q3E_QUOTE_ACCEPT_ENABLED` in the functions container, on unless `"false"`.
+  When off, `public-quote` says `answersEnabled: false` (show "ring or email to accept" and the
+  contact block, no buttons) and every answer is refused with `quote_answers_off`.
+- After a new answer: the tradesman's email, once (`notifyQuoteAnswer`; words in `QUOTE_COPY`,
+  `supabase/functions/_shared/response-email.ts`): the subject names the customer and job, never
+  the message; the body has the answer with his price, number and VAT line, the message, the next
+  step after an accept, and the job link; no customer contact. A failure is logged masked and
+  kept in `quote_responses.email_error`.
+
+### The estimate's own link once a quote exists
+
+It stays openable. `public-estimate` and `public-estimate-view` add `quote: { quoteNumber,
+sentAt }` while the job has a live quote link; the page shows "There's a quote for this job now"
+and opens it with `public-quote { estimateToken }`. The estimate's own answers stop:
+`public-estimate-respond` answers `409 quote_sent` for a link not yet answered (an answer already
+given still reads). Withdrawing the estimate link does not withdraw the quote, and the other way
+round.
+
+### The link preview
+
+A quote token at `e.q3interiors.ie/<token>` previews as "Quote from <business>" with the same
+picture rules and no price, and sends the person to `https://est.q3interiors.ie/#/q/<token>` (a
+new app route). Withdrawn or replaced quote links preview as neutral.
+
+### The tradesman's side (signed in)
+
+- RPC `quote_summaries(p_estimate_id uuid default null)`: one row per job with a quote, its latest
+  version: `estimate_id, quote_number ('Q-0001'), version_number, price_cents, tax_label,
+valid_until, sent_at, viewed_at, state, response_id, answer, message, answered_at, seen_at`.
+  `state` is `withdrawn` (its link withdrawn and not answered) > `accepted` / `declined` >
+  `expired` > `viewed` > `sent`. Parse rows with `QuoteSummaryRowSchema` (loose); label with
+  `quoteStateLabel` (`QUOTE_STATE_LABELS`; an unknown state reads "Quote updated").
+- RPC `withdraw_quote(p_estimate_id)`: closes the job's live quote link; returns the count (null
+  when the estimate is not his). A revised quote is another `quote-publish`.
+- RPC `mark_quote_responses_seen(p_estimate_id uuid default null)`: as round 13, for the Home card.
+- Tables `quote_versions`, `quote_links`, `quote_responses` for anything more.
+
+### For the app builder (round 14)
+
+- Import from `src/lib/estimate`: `QuotePublishRequestSchema`, `QuotePublishResponseSchema`,
+  `QuoteSnapshotSchema`, `PublicQuoteRequestSchema`, `PublicQuoteResponseSchema`,
+  `PublicQuoteRespondRequestSchema`, `PublicQuoteRespondResponseSchema`, `QuoteSummaryRowSchema`,
+  `QUOTE_STATES`, `QUOTE_STATE_LABELS`, `quoteStateLabel`, `QUOTE_ANSWERS`, `QUOTE_NOTE_MAX`,
+  `QUOTE_DEFAULT_VALID_DAYS`, `formatQuoteNumber`, `EstimateQuoteNoticeSchema`. New error codes:
+  `not_sent`, `not_for_house`, `version_changed`, `quote_sent`, `quote_expired`,
+  `quote_answers_off`.
+- **One chip per job, highest first:** a quote that is not withdrawn shows its own state
+  (`Quote accepted`, `Quote declined`, `Quote expired`, `Quote viewed`, `Quote sent`, or "Quote
+  updated" for one this build does not know); otherwise the estimate's answer ("Wants a quote",
+  "Said no"); otherwise the estimate's link state. A withdrawn quote falls back to the estimate's
+  chip (the status page can say the quote was withdrawn). History's second line shows the quote's
+  price and date in place of the range while a quote shows.
+- Routes: the customer's quote page at `/#/q/:token` (`public-quote { token }`), and from the
+  estimate page's notice (`public-quote { estimateToken }`). Answers go to
+  `public-quote-respond` with the same token form used to read.
+- **Older bundles** (before round 14) keep working: History and the status page show the
+  estimate's state and answer (for example "Wants a quote") and never see quotes. On the customer
+  side an older page ignores `quote`; if the estimate was not answered it still offers the
+  answers, and a tap gets `409 quote_sent`, which it reads as a general error. A quote link opened
+  on an older bundle meets an unknown route and lands on the front page until the app updates.
+- The share message and anything sent in it must carry no price (the brief's line), as the
+  preview does not.
+
 ## States
 
 `ESTIMATE_STATES` (`src/lib/estimate/state.ts`, mirrored by `private.next_state` in SQL):
@@ -537,6 +665,9 @@ The only things reachable without a signed-in trader:
 7. (round 13) `public-estimate-respond`: the anon key and a valid, viewed, current token; stores
    one answer per link (`wants_quote` or `declined`, an optional cleaned message of at most 500);
    rate limited (30 an hour per hashed address); no money effect.
+8. (round 14) `public-quote` and `public-quote-respond`: the anon key and a valid quote token (or
+   the estimate's own live token); read a quote (the first read is its view) and answer it once;
+   rate limited; no money effect. The `link` preview also answers quote tokens, without a price.
 
 Anon has no table, view or RPC access (proven by `supabase/tests/*.sql`). The trader functions verify the user with GoTrue on every call.
 

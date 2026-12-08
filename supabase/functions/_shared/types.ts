@@ -106,6 +106,64 @@ export type RespondOutcome =
   | ({ outcome: 'conflict' } & StoredResponse)
   | { outcome: 'not_viewed' }
   | { outcome: 'not_available' }
+  /** Round 14: the job has a quote now (estimate answers stop); a quote past its date. */
+  | { outcome: 'quote_sent' }
+  | { outcome: 'expired' }
+
+/** Round 14: the sent estimate version a quote follows. */
+export type EstimateForQuote = {
+  currentVersionId: string | null
+  snapshot: unknown
+  priceInput: unknown
+  logoPath: string | null
+}
+
+export type PublishQuoteArgs = {
+  owner: string
+  estimateId: string
+  estimateVersionId: string
+  publishKey: string
+  tokenHash: string
+  priceCents: number
+  taxMode: string | null
+  taxLabel: string
+  validUntil: string
+  note: string | null
+  snapshot: unknown
+  logoPath: string | null
+  channel: string
+}
+
+export type PublishQuoteOutcome =
+  | { outcome: 'published'; quoteNumber: number; versionNumber: number; validUntil: string }
+  | { outcome: 'not_found' | 'not_sent' | 'house' | 'version_changed' | 'bad_valid_until' }
+
+/** Round 14: a quote link as the customer page reads it. */
+export type QuoteRead = {
+  state: 'live' | 'expired' | 'dead'
+  linkId: string
+  snapshot: unknown
+  logoPath: string | null
+  quoteNumber: number
+  versionNumber: number
+  validUntil: string
+  sentAt: string
+  response: StoredResponse | null
+}
+
+/** Round 14: what the quote answer email needs. */
+export type QuoteResponseEmail = {
+  to: string
+  businessName: string
+  customerName: string | null
+  jobTitle: string | null
+  estimateId: string
+  answer: string
+  message: string | null
+  priceCents: number
+  taxLabel: string
+  quoteNumber: number
+}
 
 /** Round 13d: what a withdrawn, expired or replaced link that was answered may still show. */
 export type AnsweredDeadLink = {
@@ -169,6 +227,16 @@ export interface Db {
   earlierResponse(linkId: string): Promise<{ answer: string; answeredAt: string } | null>
   /** Round 13d: a dead link's answer and sender contact, or null (live, unanswered, unknown). */
   answeredDeadLink(tokenHash: string): Promise<AnsweredDeadLink | null>
+  /** Round 14: quotes. */
+  estimateForQuote(owner: string, estimateId: string): Promise<EstimateForQuote | null>
+  publishQuote(args: PublishQuoteArgs): Promise<PublishQuoteOutcome>
+  resolveQuoteLink(tokenHash: string, viaEstimate: boolean): Promise<string | null>
+  readQuoteLink(linkId: string, countView: boolean): Promise<QuoteRead | null>
+  respondToQuote(linkId: string, answer: string, message: string | null): Promise<RespondOutcome>
+  quoteForEstimateLink(linkId: string): Promise<{ quoteNumber: number; sentAt: string } | null>
+  peekQuoteLink(tokenHash: string): Promise<ResolvedLink | null>
+  claimQuoteResponseEmail(responseId: string): Promise<QuoteResponseEmail | null>
+  noteQuoteResponseEmailError(responseId: string, error: string): Promise<void>
   /** Round 13: claim the answer's email (once); null when claimed, no email, or house. */
   claimResponseEmail(responseId: string): Promise<ResponseEmail | null>
   /** Round 13: why the answer's email was not sent (masked server reply). */
