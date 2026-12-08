@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest'
+import { OPTION_RULE_VERSION, optionPrices } from './index.ts'
+
+const cents = (basic: number) => optionPrices(basic).map((o) => o.cents)
+
+describe('three options from the basic', () => {
+  it('the brief example: 4,213.69 -> 4,424.37 and 4,635.06; rounded 4,200 / 4,400 / 4,650', () => {
+    const [basic, middle, top] = optionPrices(421_369)
+    // 4,213.69 x 1.05 = 4,424.3745 -> 4,424.37; x 1.10 = 4,635.059 -> 4,635.06
+    expect([basic!.exactCents, middle!.exactCents, top!.exactCents]).toEqual([
+      421_369, 442_437, 463_506,
+    ])
+    // From €2,000 to the nearest €50: 4,200 / 4,400 (4,424.37 is nearer 4,400 than 4,450) / 4,650
+    expect([basic!.cents, middle!.cents, top!.cents]).toEqual([420_000, 440_000, 465_000])
+    expect(OPTION_RULE_VERSION).toBe('basic-plus5-plus10-rounded-rising-v1')
+  })
+
+  it('a round €4,000: 4,000 / 4,200 / 4,400', () => {
+    expect(cents(400_000)).toEqual([400_000, 420_000, 440_000])
+  })
+
+  it('under €2,000 rounds to €10: 1,234.00 -> 1,230 / 1,300 (1,295.70) / 1,360 (1,357.40)', () => {
+    expect(optionPrices(123_400).map((o) => o.exactCents)).toEqual([123_400, 129_570, 135_740])
+    expect(cents(123_400)).toEqual([123_000, 130_000, 136_000])
+  })
+
+  it('crossing €2,000: 1,950 -> 1,950 / 2,050 (2,047.50) / 2,150 (2,145)', () => {
+    expect(cents(195_000)).toEqual([195_000, 205_000, 214_500 + 500])
+  })
+
+  it('tiny prices never show two equal options: each is raised one step above the one before', () => {
+    // €100: 100 / 105 -> 110 (half up) / 110 -> raised to 120
+    expect(cents(10_000)).toEqual([10_000, 11_000, 12_000])
+    // €40: 40 / 42 -> 40 -> raised to 50 / 44 -> 40 -> raised to 60
+    expect(cents(4_000)).toEqual([4_000, 5_000, 6_000])
+    // €3: the basic keeps the €10 floor of the range rule
+    expect(cents(300)).toEqual([1_000, 2_000, 3_000])
+  })
+
+  it('always strictly rising, across a sweep of prices', () => {
+    for (let basic = 1; basic < 2_000_000; basic += 9_973) {
+      const [a, b, c] = cents(basic)
+      expect(a! < b! && b! < c!).toBe(true)
+    }
+  })
+
+  it('refuses a price that is not whole cents', () => {
+    expect(() => optionPrices(0)).toThrow()
+    expect(() => optionPrices(10.5)).toThrow()
+  })
+})

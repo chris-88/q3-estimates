@@ -12,8 +12,13 @@ const TEN_EUROS = 1_000n
 const FIFTY_EUROS = 5_000n
 const STEP_CHANGE = 200_000n
 
+/** The step a figure rounds to: €10 under €2,000, €50 from €2,000. */
+export function roundingStep(cents: bigint): bigint {
+  return cents < STEP_CHANGE ? TEN_EUROS : FIFTY_EUROS
+}
+
 /** One end in whole cents to its step, half up (BigInt, as the rest of the engine). */
-function roundEnd(cents: bigint): bigint {
+export function roundEnd(cents: bigint): bigint {
   const step = cents < STEP_CHANGE ? TEN_EUROS : FIFTY_EUROS
   return ((2n * cents + step) / (2n * step)) * step
 }

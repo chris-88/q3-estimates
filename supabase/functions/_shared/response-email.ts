@@ -40,7 +40,21 @@ const escape = (text: string) =>
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;')
 
+/**
+ * Round 15: the words for a choice among the three options (the brief's: "<Name> chose Standard:
+ * €X. Quote Q-0001 has been sent. Next: take the 10% deposit (€Y) and agree a start date.").
+ */
+export const CHOICE_COPY = {
+  subject: (who: string, option: string, job: string) => `${who} chose ${option}: ${job}`,
+  lead: (who: string, option: string, price: string, quote: string) =>
+    `${who} chose ${option}: ${price}. Quote ${quote} has been sent.`,
+  next: (deposit: string) => `Next: take the 10% deposit (${deposit}) and agree a start date.`,
+  noDeposit: 'Next: agree a start date.',
+} as const
+
 export function responseEmail(r: ResponseEmail): Mail {
+  if (r.answer === 'chose' && r.optionName && r.priceCents != null && r.quoteNumber != null)
+    return choiceEmail(r)
   const who = r.customerName?.trim() || COPY.someone
   const job = r.jobTitle?.trim() || COPY.untitled
   const kind = kindOf(r.answer)
@@ -70,6 +84,45 @@ ${
 </body></html>
 `
   return { to: r.to, subject: COPY.subject[kind](who, job), text, html }
+}
+
+function choiceEmail(r: ResponseEmail): Mail {
+  const who = r.customerName?.trim() || COPY.someone
+  const job = r.jobTitle?.trim() || COPY.untitled
+  const option = r.optionName!
+  const price = `${formatEuro(r.priceCents!)}${r.taxLabel ? `, ${r.taxLabel}` : ''}`
+  const quote = formatQuoteNumber(r.quoteNumber!)
+  const link = `${APP}/#/estimates/${encodeURIComponent(r.estimateId)}`
+  const lead = CHOICE_COPY.lead(who, option, price, quote)
+  const next =
+    r.depositCents != null ? CHOICE_COPY.next(formatEuro(r.depositCents)) : CHOICE_COPY.noDeposit
+  const text = [
+    lead,
+    '',
+    r.message ? `${COPY.messageHeading}\n${r.message}` : COPY.noMessage,
+    '',
+    next,
+    '',
+    `${COPY.open}: ${link}`,
+    '',
+    COPY.footer,
+    '',
+  ].join('\n')
+  const html = `<!doctype html>
+<html><body style="font-family: Roboto, Arial, sans-serif; color: #171717; line-height: 1.5">
+<p>${escape(lead)}</p>
+${
+  r.message
+    ? `<p style="margin-bottom: 4px">${escape(COPY.messageHeading)}</p>
+<p style="white-space: pre-wrap; margin-top: 0; padding: 12px; background: #f5f5f5">${escape(r.message)}</p>`
+    : `<p>${escape(COPY.noMessage)}</p>`
+}
+<p>${escape(next)}</p>
+<p><a href="${escape(link)}" style="color: #000000">${escape(COPY.open)}</a></p>
+<p style="color: #555555; font-size: 13px">${escape(COPY.footer)}</p>
+</body></html>
+`
+  return { to: r.to, subject: CHOICE_COPY.subject(who, option, job), text, html }
 }
 
 /** Round 14: the words for a quote answer (the reviewer's, review 8 section 3). */

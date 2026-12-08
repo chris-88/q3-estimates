@@ -10,7 +10,10 @@ import type {
   OutboxRow,
   PublishArgs,
   PublishOutcome,
+  ChooseOutcome,
+  ChosenQuote,
   EstimateForQuote,
+  LinkOptions,
   PublishQuoteArgs,
   PublishQuoteOutcome,
   QuoteRead,
@@ -402,6 +405,103 @@ export class FakeDb implements Db {
   noteQuoteResponseEmailError(responseId: string, error: string) {
     this.quoteEmailErrors.set(responseId, error)
     return Promise.resolve()
+  }
+  // Round 15: three options. The SQL behind them is proven in supabase/tests/options.sql.
+  trades = new Map<string, string>()
+  firstTrade(owner: string) {
+    return Promise.resolve(this.trades.get(owner) ?? null)
+  }
+  /** link id (the fake's estimate id) or token hash -> the stored options. */
+  storedOptions = new Map<string, unknown>()
+  versionOptions(linkId: string) {
+    return Promise.resolve(this.storedOptions.get(linkId) ?? null)
+  }
+  linkOptions(tokenHash: string): Promise<LinkOptions | null> {
+    const l = this.links.get(tokenHash)
+    if (!l || l.revoked) return Promise.resolve(null)
+    const options = this.storedOptions.get(l.estimateId) ?? null
+    return Promise.resolve({
+      linkId: l.estimateId,
+      presentation: options ? 'options' : 'range',
+      options,
+      snapshot: l.snapshot,
+      priceInput: l.priceInput,
+      logoPath: l.logoPath,
+    })
+  }
+  choices = new Map<
+    string,
+    { id: string; choice: string; message: string | null; quote: ChosenQuote | null }
+  >()
+  chooseCalls: { choice: string; quoteSnapshot: unknown; validUntil: string }[] = []
+  chooseOption(a: {
+    tokenHash: string
+    choice: string
+    message: string | null
+    quoteTokenHash: string
+    quoteSnapshot: unknown
+    validUntil: string
+  }): Promise<ChooseOutcome> {
+    this.chooseCalls.push({
+      choice: a.choice,
+      quoteSnapshot: a.quoteSnapshot,
+      validUntil: a.validUntil,
+    })
+    const l = this.links.get(a.tokenHash)
+    if (!l || l.revoked) return Promise.resolve({ outcome: 'not_available' as const })
+    const options = this.storedOptions.get(l.estimateId) as
+      | {
+          items: {
+            key: string
+            name: string
+            summary: string
+            points: string[]
+            priceCents: number
+          }[]
+        }
+      | undefined
+    if (!options) return Promise.resolve({ outcome: 'not_options' as const })
+    if (l.views === 0) return Promise.resolve({ outcome: 'not_viewed' as const })
+    let c = this.choices.get(l.estimateId)
+    let created = false
+    if (!c) {
+      let quote: ChosenQuote | null = null
+      if (a.choice !== 'declined') {
+        const item = options.items.find((i) => i.key === a.choice)!
+        if ((a.quoteSnapshot as { priceCents?: number }).priceCents !== item.priceCents)
+          return Promise.resolve({ outcome: 'mismatch' as const })
+        const n = (this.quoteCounters.get(l.owner) ?? 0) + 1
+        this.quoteCounters.set(l.owner, n)
+        quote = {
+          quoteNumber: n,
+          priceCents: item.priceCents,
+          taxLabel: 'VAT included',
+          validUntil: a.validUntil,
+          option: { key: item.key, name: item.name, summary: item.summary, points: item.points },
+          depositPct: 10,
+          depositCents: Math.floor((item.priceCents + 5) / 10),
+        }
+      }
+      c = { id: crypto.randomUUID(), choice: a.choice, message: a.message, quote }
+      this.choices.set(l.estimateId, c)
+      created = true
+    }
+    const same = c.choice === a.choice
+    return Promise.resolve({
+      outcome: !same
+        ? ('conflict' as const)
+        : c.choice === 'declined'
+          ? ('answered' as const)
+          : ('chose' as const),
+      created,
+      responseId: c.id,
+      estimateId: l.estimateId,
+      answer: c.choice === 'declined' ? 'declined' : 'chose',
+      optionKey: c.choice === 'declined' ? null : c.choice,
+      message: c.message,
+      answeredAt: '2026-12-08T14:00:00.000Z',
+      quote: c.quote,
+    })
   }
   emailErrors = new Map<string, string>()
   noteResponseEmailError(responseId: string, error: string) {

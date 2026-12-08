@@ -16,7 +16,7 @@
     "test:coverage": "vitest run --coverage",
     "db:migrate": "scripts/db-migrate.sh",
     "test:db": "scripts/db-test.sh",
-    "functions:check": "cd supabase/functions && deno check --config deno.jsonc process/index.ts publish/index.ts revoke/index.ts public-estimate/index.ts public-estimate-view/index.ts cleanup/index.ts checkout/index.ts stripe-webhook/index.ts house-status/index.ts enquiry-prefill/index.ts link/index.ts public-estimate-respond/index.ts quote-publish/index.ts public-quote/index.ts public-quote-respond/index.ts",
+    "functions:check": "cd supabase/functions && deno check --config deno.jsonc process/index.ts publish/index.ts revoke/index.ts public-estimate/index.ts public-estimate-view/index.ts cleanup/index.ts checkout/index.ts stripe-webhook/index.ts house-status/index.ts enquiry-prefill/index.ts link/index.ts public-estimate-respond/index.ts quote-publish/index.ts public-quote/index.ts public-quote-respond/index.ts public-estimate-choose/index.ts",
     "glyphs:initials": "node scripts/initials-glyphs.cjs",
     "functions:test": "cd supabase/functions && deno test --config deno.jsonc --allow-net=none --allow-env _shared/",
     "functions:deploy": "scripts/functions-deploy.sh",
