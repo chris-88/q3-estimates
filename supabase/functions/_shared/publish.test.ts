@@ -128,6 +128,39 @@ Deno.test('client totals are compared, never trusted', async () => {
   assertEquals(db.published.length, 0)
 })
 
+Deno.test(
+  'VAT included adds 13.5% before the range; the version keeps the VAT figures',
+  async () => {
+    const db = setup(row({ taxMode: 'included' }))
+    // A phone on the bundle from before VAT confirms the before-VAT range: told the new one.
+    const old = await handlePublish(OWNER, request(), deps(db))
+    assertEquals(old, {
+      status: 409,
+      body: { lowerCents: 380_000, upperCents: 465_000, error: 'price_changed' },
+    })
+    const res = await handlePublish(
+      OWNER,
+      request({ confirmedLowerCents: 380_000, confirmedUpperCents: 465_000 }),
+      deps(db),
+    )
+    assertEquals(res.status, 200)
+    const stored = db.published[0]
+    assert(stored)
+    // 3,712.50 + 13.5% (501.19) = 4,213.69; ± 10% = 3,792.32 – 4,635.06 -> €3,800 – €4,650
+    assertEquals(
+      [stored.lowerCents, stored.centralCents, stored.upperCents],
+      [380_000, 421_369, 465_000],
+    )
+    const quote = stored.quote as Record<string, unknown>
+    assertEquals(
+      [quote.beforeVatCents, quote.vatCents, quote.vatRatePct, quote.vatRuleVersion],
+      [371_250, 50_119, 13.5, 'included-adds-vat-to-detailed-v1'],
+    )
+    assertEquals([quote.exactLowerCents, quote.exactUpperCents], [379_232, 463_506])
+    assertEquals((stored.snapshot as Record<string, unknown>).taxLabel, 'VAT included')
+  },
+)
+
 Deno.test('an incomplete estimate is refused with what is missing', async () => {
   const db = setup(row({ draft: {}, singleInputs: 'junk', detailedInputs: null }))
   const res = await handlePublish(OWNER, request({ channel: 'email' }), deps(db))

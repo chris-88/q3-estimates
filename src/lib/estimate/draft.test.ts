@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   activePriceInput,
   canPublish,
+  asHouseEstimate,
   effectiveTax,
+  houseIdentity,
+  priceTax,
   emptyDetailed,
   emptyScope,
   isValidPhone,
@@ -68,6 +71,42 @@ describe('canPublish', () => {
     expect(result.quote.centralCents).toBe(371_250)
     expect(result.quote.lowerCents).toBe(335_000)
     expect(result.taxLabel).toBe('No VAT')
+  })
+
+  it('adds VAT for VAT included (13.5% unless a rate is set) and labels it', () => {
+    const result = canPublish({ ...ready(), taxMode: 'included' }, business)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    // 3,712.50 + 501.19 = 4,213.69; ± 10% -> €3,800 – €4,650
+    expect(result.quote.beforeVatCents).toBe(371_250)
+    expect(result.quote.vatCents).toBe(50_119)
+    expect(result.quote.centralCents).toBe(421_369)
+    expect([result.quote.lowerCents, result.quote.upperCents]).toEqual([380_000, 465_000])
+    expect(result.taxLabel).toBe('VAT included')
+  })
+
+  it("takes VAT included from the business and the estimate's own rate before the business's", () => {
+    const vatBusiness = { ...business, taxMode: 'included', taxRatePct: 23 }
+    expect(priceTax(ready(), vatBusiness)).toEqual({ mode: 'included', ratePct: 23 })
+    expect(priceTax({ taxMode: null, taxRatePct: 13.5 }, vatBusiness)).toEqual({
+      mode: 'included',
+      ratePct: 13.5,
+    })
+    expect(priceTax({ taxMode: 'included', taxRatePct: null }, business)).toEqual({
+      mode: 'included',
+      ratePct: null,
+    })
+    expect(priceTax({ taxMode: 'none', taxRatePct: null }, vatBusiness).mode).toBe('none')
+  })
+
+  it('prices a house estimate with VAT included at 13.5%, whatever the estimate says', () => {
+    const house = houseIdentity({ name: 'Q3 Interiors', phone: null, email: 'hello@example.com' })
+    const result = canPublish(asHouseEstimate({ ...ready(), taxMode: 'none' }), house)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.quote.vatRatePct).toBe(13.5)
+    expect(result.quote.centralCents).toBe(421_369)
+    expect(result.taxLabel).toBe('VAT included')
   })
 
   it('lists everything missing from an empty draft', () => {
