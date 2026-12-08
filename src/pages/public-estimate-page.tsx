@@ -9,7 +9,12 @@ import { PublicEstimateView, SenderMark } from '@/components/public-estimate-vie
 import { answeredDay, deadAnsweredLine } from '@/lib/responses'
 import { LoadingBlock } from '@/components/states'
 import { Button } from '@/components/ui/button'
-import { PublicEstimateResponseSchema, PublicViewResponseSchema, TokenSchema } from '@/lib/estimate'
+import {
+  PublicEstimateResponseSchema,
+  PublicViewResponseSchema,
+  TokenSchema,
+  initialsFor,
+} from '@/lib/estimate'
 
 /*
  * The customer's page, `/#/e/<token>`. No sign-in, the trader's branding, and nothing about the
@@ -61,7 +66,12 @@ function NotAvailable({ answered = null }: { answered?: Answered | null }) {
   // that matters, the answer arrived, and how to reach the sender. No price, scope or message.
   if (answered)
     return (
-      <div className="flex flex-col gap-4 pt-8">
+      <div className="flex flex-col gap-4 pt-4">
+        <SenderMark
+          name={answered.business.name}
+          logoUrl={null}
+          initials={initialsFor(answered.business.name)}
+        />
         <h1 className="text-section font-medium">This estimate is no longer available</h1>
         <output className="bg-soft border-action block rounded-md border-l-4 p-4 font-medium">
           {deadAnsweredLine(answered.answer, answered.business.name, answered.answeredAt)}

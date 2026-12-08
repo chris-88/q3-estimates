@@ -6,7 +6,7 @@ import { ContactBlock, Shell, loadProblemText, useNoIndex } from '@/components/p
 import { QuoteAnswer, QuoteAnsweredBlock } from '@/components/quote-answer'
 import { LoadingBlock } from '@/components/states'
 import { Button } from '@/components/ui/button'
-import { TokenSchema, dublinDate, type PublicQuoteResponse } from '@/lib/estimate'
+import { TokenSchema, dublinDate, initialsFor, type PublicQuoteResponse } from '@/lib/estimate'
 import { formatEuroWhole } from '@/lib/pricing'
 import { deadQuoteLine, quoteDate, quoteFigure } from '@/lib/quotes'
 
@@ -31,8 +31,18 @@ function Lines({ lines }: { lines: string[] }) {
   )
 }
 
-function QuoteDocument({ quote, children }: { quote: Quote; children?: React.ReactNode }) {
+export function QuoteDocument({
+  quote,
+  preview = false,
+  children,
+}: {
+  quote: Quote
+  /** Inside the trader's confirm: the title is not the page's heading there. */
+  preview?: boolean
+  children?: React.ReactNode
+}) {
   const { business } = quote
+  const Title = preview ? 'h3' : 'h1'
   const sentOn = formatDay(dublinDate(new Date(quote.sentAt)))
   return (
     <article className="flex flex-col gap-6">
@@ -41,7 +51,7 @@ function QuoteDocument({ quote, children }: { quote: Quote; children?: React.Rea
         <p className="text-muted-foreground text-sm">
           Quote {quote.quoteNumber} · {sentOn}
         </p>
-        <h1 className="text-section font-medium">{quote.jobTitle}</h1>
+        <Title className="text-section font-medium">{quote.jobTitle}</Title>
       </div>
       <section
         aria-label="Quote: the price for this work"
@@ -107,7 +117,14 @@ export function QuoteScreen({ quoteKey }: { quoteKey: QuoteKey }) {
   if (data.status === 'not_available') {
     const answered = data.answered
     return (
-      <div className="flex flex-col gap-4 pt-8">
+      <div className="flex flex-col gap-4 pt-4">
+        {answered && (
+          <SenderMark
+            name={answered.business.name}
+            logoUrl={null}
+            initials={initialsFor(answered.business.name)}
+          />
+        )}
         <h1 className="text-section font-medium">
           {answered ? 'This quote is no longer available' : 'This quote is not available'}
         </h1>

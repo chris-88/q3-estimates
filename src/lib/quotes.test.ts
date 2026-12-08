@@ -4,6 +4,7 @@ import {
   deadQuoteLine,
   defaultValidUntil,
   jobChip,
+  outsideRangeLine,
   outsideRangeNote,
   quoteAnsweredLine,
   quoteCardLine,
@@ -32,6 +33,15 @@ describe('the quote, in words', () => {
     )
     expect(outsideRangeNote(800000, 855000, 1045000)).toMatch(/^€8,000 is €550 below your estimate/)
     expect(outsideRangeNote(980000, 855000, 1045000)).toBeNull()
+  })
+
+  it('repeats the short outside line in the confirm, so a slipped zero is caught', () => {
+    expect(outsideRangeLine(1120000, 855000, 1045000)).toBe('€11,200 is €750 above your estimate.')
+    expect(outsideRangeLine(2000000, 855000, 1045000)).toBe(
+      '€20,000 is €9,550 above your estimate.',
+    )
+    expect(outsideRangeLine(800000, 855000, 1045000)).toBe('€8,000 is €550 below your estimate.')
+    expect(outsideRangeLine(855000, 855000, 1045000)).toBeNull()
   })
 
   it('keeps good-until within the server limits, 30 days by default', () => {

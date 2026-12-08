@@ -4,7 +4,14 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEstimate } from '@/api/estimates'
 import { useMarkResponsesSeen } from '@/api/responses'
 import { FunctionError } from '@/api/functions'
-import { publishQuote, quoteSummariesKey, useSentEstimate, type SentEstimate } from '@/api/quotes'
+import {
+  publishQuote,
+  quoteSummariesKey,
+  useQuoteSummaries,
+  useSentEstimate,
+  type SentEstimate,
+} from '@/api/quotes'
+import { QuoteDocument } from '@/pages/public-quote-page'
 import { AppLayout } from '@/components/layout'
 import { ScopeList } from '@/components/scope-list'
 import { ErrorBlock, LoadingBlock } from '@/components/states'
@@ -15,6 +22,7 @@ import {
   QUOTE_MAX_CENTS,
   QUOTE_NOTE_MAX,
   effectiveTax,
+  initialsFor,
   newItemId,
   readScope,
   type QuotePublishResponse,
@@ -24,6 +32,7 @@ import { estimateForPublish, type EstimateRow } from '@/lib/estimate-row'
 import { formatEuroRange } from '@/lib/pricing'
 import {
   addDays,
+  outsideRangeLine,
   confirmCommitment,
   defaultValidUntil,
   dublinToday,
@@ -130,6 +139,11 @@ function Compose({ row, sent }: { row: EstimateRow; sent: SentEstimate }) {
   const cents = price.trim() === '' ? null : eurosToCents(price)
   const priceOk = cents !== null && cents > 0 && cents <= QUOTE_MAX_CENTS
   const outside = priceOk ? outsideRangeNote(cents, sent.lowerCents, sent.upperCents) : null
+  const outsideLine = priceOk ? outsideRangeLine(cents, sent.lowerCents, sent.upperCents) : null
+  const [previewing, setPreviewing] = useState(false)
+  const summaries = useQuoteSummaries()
+  const existingNumber =
+    (summaries.data ?? []).find((q) => q.estimate_id === row.id)?.quote_number ?? null
   const figure = priceOk ? quoteFigure(cents, sent.taxLabel) : null
   const included = texts(inclusions)
   const excluded = texts(exclusions)
@@ -211,9 +225,20 @@ function Compose({ row, sent }: { row: EstimateRow; sent: SentEstimate }) {
           value={price}
           onChange={(e) => setPrice(e.target.value)}
           aria-invalid={errors.price ? true : undefined}
-          aria-describedby={`${id}-range`}
+          aria-describedby={[outside ? `${id}-outside` : '', `${id}-range`]
+            .filter(Boolean)
+            .join(' ')}
           className="h-12 w-44 text-base"
         />
+        {outside && (
+          // A note, not an error: directly under the price so it shows with the keyboard up.
+          <p
+            id={`${id}-outside`}
+            className="rounded-md border-l-4 border-amber-600 bg-amber-50 p-3 text-sm"
+          >
+            {outside}
+          </p>
+        )}
         <p id={`${id}-range`} className="text-muted-foreground text-sm">
           Your estimate was {formatEuroRange(sent.lowerCents, sent.upperCents)}.
         </p>
@@ -223,11 +248,6 @@ function Compose({ row, sent }: { row: EstimateRow; sent: SentEstimate }) {
           </p>
         )}
       </div>
-
-      {outside && (
-        // A note, not an error: a price outside the estimate is fine when the job changed.
-        <p className="rounded-md border-l-4 border-amber-600 bg-amber-50 p-3 text-sm">{outside}</p>
-      )}
 
       <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2">
         <dt className="text-muted-foreground">Your customer sees</dt>
@@ -278,12 +298,15 @@ function Compose({ row, sent }: { row: EstimateRow; sent: SentEstimate }) {
           <div className="flex flex-col gap-4">
             <ScopeList
               title="What's included"
+              hideTitle
+              removeOnly
               items={inclusions}
               addLabel="Add a line, like Strip out the old suite"
               onChange={setInclusions}
             />
             <ScopeList
               title="Not included"
+              removeOnly
               items={exclusions}
               addLabel="Add a line, like Supply of tiles"
               onChange={setExclusions}
@@ -369,7 +392,46 @@ function Compose({ row, sent }: { row: EstimateRow; sent: SentEstimate }) {
               {excluded.length}
             </dd>
           </dl>
+          {outsideLine && <p className="font-medium">{outsideLine}</p>}
           <p>{confirmCommitment(row.customer_name)}</p>
+          <button
+            type="button"
+            className={cn(buttonVariants({ variant: 'outline' }), 'h-12 w-full text-base')}
+            aria-expanded={previewing}
+            onClick={() => setPreviewing(!previewing)}
+          >
+            {previewing ? 'Hide the preview' : `Preview what ${customer ?? 'your customer'} sees`}
+          </button>
+          {previewing && cents !== null && (
+            <div className="border-rule rounded-md border p-3">
+              <QuoteDocument
+                preview
+                quote={{
+                  schemaVersion: 1,
+                  business: {
+                    name: identity.name ?? '',
+                    logoUrl: null,
+                    initials: initialsFor(identity.name ?? ''),
+                    phone: identity.phone,
+                    email: identity.email,
+                  },
+                  jobTitle: title,
+                  priceCents: cents,
+                  taxLabel: sent.taxLabel ?? '',
+                  inclusions: included,
+                  exclusions: excluded,
+                  exclusionsNoneSpecified: excluded.length === 0 && noneSpecified,
+                  note: note.trim() === '' ? null : note,
+                  validUntil,
+                  quotedOn: today,
+                  estimateDate: sent.sentOn,
+                  quoteNumber: existingNumber ?? 'Q-…',
+                  versionNumber: 1,
+                  sentAt: `${today}T12:00:00.000Z`,
+                }}
+              />
+            </div>
+          )}
           {problem && (
             <p role="alert" className="text-destructive">
               {problem}

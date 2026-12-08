@@ -26,6 +26,19 @@ export function quotePriceLabel(taxMode: string | null): string {
   return 'Your price (€)'
 }
 
+/** "€11,200 is €750 above your estimate.", or null inside the range (repeated in the confirm). */
+export function outsideRangeLine(
+  priceCents: number,
+  lowerCents: number,
+  upperCents: number,
+): string | null {
+  if (priceCents > upperCents)
+    return `${formatEuroWhole(priceCents)} is ${formatEuroWhole(priceCents - upperCents)} above your estimate.`
+  if (priceCents < lowerCents)
+    return `${formatEuroWhole(priceCents)} is ${formatEuroWhole(lowerCents - priceCents)} below your estimate.`
+  return null
+}
+
 /** The amber note when the typed price is outside the estimate's range: a note, not an error. */
 export function outsideRangeNote(
   priceCents: number,

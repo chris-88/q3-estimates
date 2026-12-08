@@ -5,7 +5,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { parseQuoteState, quoteStateLabel, type QuoteSummaryRow } from '@/lib/estimate'
 import { formatEuroWhole } from '@/lib/pricing'
 import { QUOTE_NEXT_STEP, quoteDate, traderQuoteAnsweredLine } from '@/lib/quotes'
-import { answeredDay } from '@/lib/responses'
+import { answeredDay, firstName } from '@/lib/responses'
 import { cn } from '@/lib/utils'
 
 /*
@@ -39,6 +39,7 @@ export function QuoteBox({
 }) {
   const withdraw = useWithdrawQuote()
   const [confirming, setConfirming] = useState(false)
+  const [askingUpdate, setAskingUpdate] = useState(false)
   const state = parseQuoteState(quote.state)
   const accepted = quote.answer === 'accepted'
   const live = state === 'sent' || state === 'viewed'
@@ -87,12 +88,49 @@ export function QuoteBox({
           {accepted && <p>{QUOTE_NEXT_STEP}</p>}
         </div>
       )}
-      <Link
-        to={`/estimates/${estimateId}/quote`}
-        className={cn(buttonVariants({ variant: 'outline' }), 'h-12 w-full text-base')}
-      >
-        Edit and send an updated quote
-      </Link>
+      {accepted ? (
+        // An accepted price is an agreement: replacing it is asked first, and the control is quiet.
+        !askingUpdate ? (
+          <button
+            type="button"
+            className="inline-flex min-h-12 items-center self-start underline"
+            onClick={() => setAskingUpdate(true)}
+          >
+            Edit and send an updated quote
+          </button>
+        ) : (
+          <div
+            role="alertdialog"
+            aria-labelledby="update-quote-confirm"
+            className="border-rule flex flex-col gap-3 rounded-md border p-4"
+          >
+            <p id="update-quote-confirm" className="font-medium">
+              {firstName(customerName) ?? 'Your customer'} accepted{' '}
+              {formatEuroWhole(quote.price_cents)}. An updated quote replaces it and asks again.
+            </p>
+            <Link
+              to={`/estimates/${estimateId}/quote`}
+              className={cn(buttonVariants({ variant: 'outline' }), 'h-12 w-full text-base')}
+            >
+              Continue
+            </Link>
+            <Button
+              variant="ghost"
+              className="h-12 w-full text-base"
+              onClick={() => setAskingUpdate(false)}
+            >
+              Go back
+            </Button>
+          </div>
+        )
+      ) : (
+        <Link
+          to={`/estimates/${estimateId}/quote`}
+          className={cn(buttonVariants({ variant: 'outline' }), 'h-12 w-full text-base')}
+        >
+          Edit and send an updated quote
+        </Link>
+      )}
       {live &&
         (!confirming ? (
           <Button
@@ -109,7 +147,9 @@ export function QuoteBox({
             className="border-destructive flex flex-col gap-3 rounded-md border p-4"
           >
             <p id="withdraw-quote-confirm" className="font-medium">
-              Withdraw this quote? Your customer will see that it is not available.
+              {accepted
+                ? `${firstName(customerName) ?? 'Your customer'} accepted ${formatEuroWhole(quote.price_cents)}. Withdraw it? They will see that it is not available.`
+                : 'Withdraw this quote? Your customer will see that it is not available.'}
             </p>
             {withdraw.isError && (
               <p role="alert" className="text-destructive">
