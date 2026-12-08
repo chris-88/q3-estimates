@@ -99,7 +99,14 @@ async function preview(token: string | null, deps: LinkDeps): Promise<Preview> {
 async function quotePreview(hash: string, deps: LinkDeps): Promise<Preview> {
   const link = await deps.db.peekQuoteLink(hash)
   const parsed = link ? QuoteSnapshotSchema.safeParse(link.snapshot) : null
-  if (!link || !parsed?.success) return NEUTRAL
+  if (!link || !parsed?.success) {
+    // Round 14c: a withdrawn or replaced quote link still goes to the quote page, which says it
+    // was answered or no longer available in the quote's own words. The preview stays neutral.
+    // Only the holder of a real quote token can see this route; unknown and malformed tokens are
+    // sent to /#/e/ as before, so guessing learns nothing new.
+    const known = await deps.db.resolveQuoteLink(hash, false).catch(() => null)
+    return known ? { ...NEUTRAL, route: 'q' } : NEUTRAL
+  }
   const { business } = parsed.data
   const picture = (await logo(link.logoPath, deps)) ?? {
     kind: 'tile' as const,

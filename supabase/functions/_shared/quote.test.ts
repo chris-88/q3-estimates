@@ -404,3 +404,45 @@ Deno.test('the quote email for a no has no next step; unknown answers read plain
     'Your customer answered your quote for your job',
   )
 })
+
+Deno.test(
+  '14c: a replaced, withdrawn or expired quote link lands on the quote page; unknown and malformed do not',
+  async () => {
+    const db = setup()
+    const first = tokenOf((await send(db)).body)
+    const second = tokenOf((await send(db)).body)
+    const deps = { db, storage: new FakeStorage(), addressSecret: 's' }
+    const open = async (token: string) =>
+      await (
+        await handleLink(
+          new Request('http://functions:9000/link', {
+            headers: { 'x-q3e-link-path': `/${token}` },
+          }),
+          deps,
+        )
+      ).text()
+    // Replaced: neutral preview, quote route.
+    const replaced = await open(first)
+    assert(replaced.includes('<meta property="og:title" content="Estimate">'), 'neutral title')
+    assert(replaced.includes(`https://est.q3interiors.ie/#/q/${first}`), 'to the quote page')
+    for (const price of ['9,800', '980000']) assert(!replaced.includes(price))
+    // Withdrawn: the same.
+    db.quoteLinks.get(await sha256Hex(second))!.revoked = true
+    const withdrawn = await open(second)
+    assert(withdrawn.includes(`https://est.q3interiors.ie/#/q/${second}`))
+    assert(withdrawn.includes('<meta property="og:title" content="Estimate">'))
+    // Expired (still a live link): its own title, the quote page.
+    const third = tokenOf((await send(db)).body)
+    db.quoteLinks.get(await sha256Hex(third))!.expired = true
+    const expired = await open(third)
+    assert(expired.includes('<meta property="og:title" content="Quote from Doyle Plumbing">'))
+    assert(expired.includes(`https://est.q3interiors.ie/#/q/${third}`))
+    // Unknown and malformed: exactly as before, to the estimate route.
+    const unknown = 'U'.repeat(43)
+    const malformed = 'abcdefghijklmnopqrstuvwxyz'
+    const u = (await open(unknown)).replaceAll(unknown, 'TOKEN')
+    const m = (await open(malformed)).replaceAll(malformed, 'TOKEN')
+    assertEquals(u, m)
+    assert(u.includes('https://est.q3interiors.ie/#/e/TOKEN'))
+  },
+)

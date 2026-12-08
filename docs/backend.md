@@ -586,7 +586,10 @@ round.
 
 A quote token at `e.q3interiors.ie/<token>` previews as "Quote from <business>" with the same
 picture rules and no price, and sends the person to `https://est.q3interiors.ie/#/q/<token>` (a
-new app route). Withdrawn or replaced quote links preview as neutral.
+new app route). Withdrawn or replaced quote links preview as neutral
+but still land on `/#/q/<token>` (round 14c), so the quote page can say it was answered or is no
+longer available; an expired one keeps its "Quote from" title and lands there too. Unknown and
+malformed tokens still land on `/#/e/<token>`, exactly as before.
 
 ### The tradesman's side (signed in)
 
