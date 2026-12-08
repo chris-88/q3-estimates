@@ -160,6 +160,8 @@ export interface Db {
   linkResponse(linkId: string): Promise<StoredResponse | null>
   /** Round 13: claim the answer's email (once); null when claimed, no email, or house. */
   claimResponseEmail(responseId: string): Promise<ResponseEmail | null>
+  /** Round 13: why the answer's email was not sent (masked server reply). */
+  noteResponseEmailError(responseId: string, error: string): Promise<void>
   outboxClaim(limit: number, estimateId: string | null): Promise<OutboxRow[]>
   outboxDelivered(id: number): Promise<void>
   outboxFailed(id: number, error: string): Promise<void>

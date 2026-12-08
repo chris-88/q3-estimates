@@ -220,6 +220,11 @@ export class FakeDb implements Db {
       r ? { answer: r.answer, message: r.message, answeredAt: r.answeredAt } : null,
     )
   }
+  emailErrors = new Map<string, string>()
+  noteResponseEmailError(responseId: string, error: string) {
+    this.emailErrors.set(responseId, error)
+    return Promise.resolve()
+  }
   claimResponseEmail(responseId: string) {
     const r = [...this.responses.values()].find((x) => x.id === responseId)
     if (!r || r.emailed || !this.emailBusiness || this.emailBusiness.house)

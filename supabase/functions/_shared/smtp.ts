@@ -20,9 +20,39 @@ export interface Mailer {
 }
 
 export class SmtpError extends Error {
-  constructor(readonly code: string) {
+  /** `reason`: the server's reply when it refused, masked (maskReply); empty otherwise. */
+  constructor(
+    readonly code: string,
+    readonly reason = '',
+  ) {
     super(code)
   }
+}
+
+const REASON_MAX = 200
+
+/** Is this code point a control character (C0 or DEL)? */
+const control = (c: string) => (c.codePointAt(0) ?? 0) <= 0x1f || c === '\u007f'
+
+/**
+ * A server reply made safe to log and store: the SMTP settings (host, user, password, sender)
+ * replaced by [setting], every address cut to its domain (…@example.com), control characters
+ * dropped, at most 200 characters. Never carries the message body or a token (neither is in a
+ * reply the client asks for).
+ */
+export function maskReply(lines: string[], settings: (string | null | undefined)[]): string {
+  let text = lines.join(' ')
+  const secret = settings
+    .filter((v): v is string => typeof v === 'string' && v.length >= 4)
+    .sort((a, b) => b.length - a.length)
+  for (const v of secret) text = text.split(v).join('[setting]')
+  text = [...text]
+    .map((c) => (control(c) ? ' ' : c))
+    .join('')
+    .replace(/[^\s<>()[\]"',;:@]+@([A-Za-z0-9.-]+)/g, '…@$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return [...text].slice(0, REASON_MAX).join('')
 }
 
 /** The byte stream the client talks over: a Deno connection, or a fake in tests. */
@@ -97,7 +127,14 @@ export function buildMessage(mail: Mail, config: MailConfig, now = new Date()): 
 class Session {
   private buffer = ''
   private decoder = new TextDecoder()
-  constructor(public conn: Conn) {}
+  constructor(
+    public conn: Conn,
+    private settings: (string | null | undefined)[] = [],
+  ) {}
+
+  refused(code: string, lines: string[]): SmtpError {
+    return new SmtpError(code, maskReply(lines, this.settings))
+  }
 
   async reply(): Promise<{ code: number; lines: string[] }> {
     const lines: string[] = []
@@ -128,7 +165,7 @@ class Session {
     await this.write(`${line}\r\n`)
     const r = await this.reply()
     if (!expect.includes(r.code))
-      throw new SmtpError(`smtp_${line.split(/[ :]/)[0]!.toLowerCase()}_${r.code}`)
+      throw this.refused(`smtp_${line.split(/[ :]/)[0]!.toLowerCase()}_${r.code}`, r.lines)
     return r
   }
 }
@@ -141,10 +178,15 @@ export async function sendMail(
 ): Promise<void> {
   if (!safeAddress(mail.to) || !safeAddress(config.from)) throw new SmtpError('smtp_bad_address')
   let tls = config.port === 465
-  const s = new Session(await transport.open(config.host, config.port, tls))
+  const s = new Session(await transport.open(config.host, config.port, tls), [
+    config.host,
+    config.user,
+    config.pass,
+    config.from,
+  ])
   try {
     const hello = await s.reply()
-    if (hello.code !== 220) throw new SmtpError(`smtp_greeting_${hello.code}`)
+    if (hello.code !== 220) throw s.refused(`smtp_greeting_${hello.code}`, hello.lines)
     let ehlo = await s.command('EHLO q3-estimates', [250])
     if (!tls && ehlo.lines.some((l) => /^250[ -]STARTTLS\b/i.test(l))) {
       await s.command('STARTTLS', [220])
@@ -163,7 +205,7 @@ export async function sendMail(
     const body = buildMessage(mail, config, now).replace(/^\./gm, '..')
     await s.write(`${body}\r\n.\r\n`)
     const done = await s.reply()
-    if (done.code !== 250) throw new SmtpError(`smtp_data_${done.code}`)
+    if (done.code !== 250) throw s.refused(`smtp_data_${done.code}`, done.lines)
     await s.write('QUIT\r\n').catch(() => undefined)
   } finally {
     try {
