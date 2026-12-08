@@ -77,8 +77,14 @@ function Problem({ error, onRetry }: { error: unknown; onRetry: () => void }) {
 }
 
 export function PublicEstimatePage() {
-  useNoIndex()
   const { token = '' } = useParams()
+  // One page per link: moving to another link without a page load starts afresh, never showing
+  // the last link's estimate or answer.
+  return <PublicEstimate key={token} token={token} />
+}
+
+function PublicEstimate({ token }: { token: string }) {
+  useNoIndex()
   const valid = TokenSchema.safeParse(token).success
   const [tapped, setTapped] = useState(false)
   // Answered on this visit (the stored answer counts too, from the view's `response`).
