@@ -74,7 +74,7 @@ describe('the customer answer, in words', () => {
   it('words an earlier answer and a dead answered link, an unknown one as answered', () => {
     const at = '2026-12-08T14:20:00Z'
     expect(earlierAnswerLine('declined', at)).toBe(
-      "You said you wouldn't go ahead on 8 Dec. This is an updated estimate, so we're asking again.",
+      "You said you wouldn't go ahead on 8 Dec. This is an updated estimate, so you can answer again.",
     )
     expect(deadAnsweredLine('wants_quote', 'Pat Sample Plumbing', at)).toBe(
       'You asked for a quote on 8 Dec. Pat Sample Plumbing has your answer.',

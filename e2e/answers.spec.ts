@@ -400,7 +400,7 @@ test('a revised link notes the earlier answer; the replaced link keeps it (round
   await page.getByRole('button', { name: 'View estimate' }).click()
   await expect(
     page.getByText(
-      /^You asked for a quote on \d+ \w+\. This is an updated estimate, so we're asking again\.$/,
+      /^You asked for a quote on \d+ \w+\. This is an updated estimate, so you can answer again\.$/,
     ),
   ).toBeVisible()
   await expect(page.getByRole('button', { name: "Yes, I'd like a quote" })).toBeVisible()
@@ -424,6 +424,12 @@ test('a revised link notes the earlier answer; the replaced link keeps it (round
   ).toBeVisible()
   await expect(page.getByRole('link', { name: '087 765 4321' })).toBeVisible()
   await expect(page.getByText(/€/)).toHaveCount(0)
+  // Whose estimate it was: the sender mark above the heading (round 14d).
+  const mark = page.getByText('Pat Sample Plumbing', { exact: true })
+  const deadHeading = page.getByRole('heading', { name: 'This estimate is no longer available' })
+  expect((await mark.boundingBox())?.y ?? 1e9).toBeLessThan(
+    (await deadHeading.boundingBox())?.y ?? 0,
+  )
   await settle(page)
   await snap(page, 'dead-answered', false)
 })

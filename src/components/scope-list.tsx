@@ -17,6 +17,7 @@ export function ScopeList({
   addLabel,
   children,
   hideTitle = false,
+  removeOnly = false,
 }: {
   title: string
   hint?: string
@@ -26,6 +27,8 @@ export function ScopeList({
   children?: React.ReactNode
   /** Inside a fold whose own line already names it: the title is kept for screen readers only. */
   hideTitle?: boolean
+  /** Lines that are all his own (the quote's scope): only the ✕, no tick as well. */
+  removeOnly?: boolean
 }) {
   const id = useId()
   const [draft, setDraft] = useState('')
@@ -48,9 +51,16 @@ export function ScopeList({
   return (
     <section aria-labelledby={`${id}-title`} className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-2">
-        <h3 id={`${id}-title`} className={hideTitle ? 'sr-only' : 'text-base font-medium'}>
-          {title}
-        </h3>
+        {hideTitle ? (
+          // The heading is already outside (a fold or the quote's own): name the list, no repeat.
+          <span id={`${id}-title`} className="sr-only">
+            {title}
+          </span>
+        ) : (
+          <h3 id={`${id}-title`} className="text-base font-medium">
+            {title}
+          </h3>
+        )}
         {toCheck > 0 && (
           <span className="border-primary rounded-sm border px-1.5 text-sm font-medium">
             {toCheck} to check
@@ -73,17 +83,19 @@ export function ScopeList({
                 <span className="text-sm font-medium">Suggested from your notes: tick to keep</span>
               )}
               <div className="flex w-full items-center gap-2">
-                <label className="flex size-12 shrink-0 cursor-pointer items-center justify-center">
-                  <input
-                    type="checkbox"
-                    className="size-5"
-                    checked={item.confirmed}
-                    onChange={(event) => update(item.id, { confirmed: event.target.checked })}
-                  />
-                  <span className="sr-only">
-                    Keep line {index + 1} of {title}
-                  </span>
-                </label>
+                {!removeOnly && (
+                  <label className="flex size-12 shrink-0 cursor-pointer items-center justify-center">
+                    <input
+                      type="checkbox"
+                      className="size-5"
+                      checked={item.confirmed}
+                      onChange={(event) => update(item.id, { confirmed: event.target.checked })}
+                    />
+                    <span className="sr-only">
+                      Keep line {index + 1} of {title}
+                    </span>
+                  </label>
+                )}
                 <Input
                   aria-label={`${title}, line ${index + 1}`}
                   value={item.text}

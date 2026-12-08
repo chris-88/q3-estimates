@@ -65,7 +65,7 @@ export function customerAnsweredLine(answer: unknown, business: string, iso: str
  * estimate is answered afresh; this line says why the answers are back.
  */
 export function earlierAnswerLine(answer: unknown, iso: string): string {
-  const again = "This is an updated estimate, so we're asking again."
+  const again = 'This is an updated estimate, so you can answer again.'
   switch (answerKind(answer)) {
     case 'wants_quote':
       return `You asked for a quote on ${answeredDay(iso)}. ${again}`

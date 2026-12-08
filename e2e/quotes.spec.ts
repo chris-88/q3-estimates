@@ -280,6 +280,14 @@ test('a no, an updated quote, and a withdrawn one', async ({ page }) => {
       /^On \d+ \w+ you told Pat Sample Plumbing you won't go ahead\. Pat Sample Plumbing has your answer\.$/,
     ),
   ).toBeVisible()
+  // Whose quote it was: the sender mark above the heading (round 14d).
+  const mark = page.getByText('Pat Sample Plumbing', { exact: true })
+  const deadHeading = page.getByRole('heading', { name: 'This quote is no longer available' })
+  expect((await mark.boundingBox())?.y ?? 1e9).toBeLessThan(
+    (await deadHeading.boundingBox())?.y ?? 0,
+  )
+  await settle(page)
+  await snap(page, 'dead-quote-answered', false)
   await page.goto(`/#/q/${second}`)
   await page.reload()
   await expect(page.getByRole('button', { name: 'Accept the quote' })).toBeVisible()
@@ -440,4 +448,97 @@ test('the job screen never shows the outlined Send a quote before the answers ar
     'background-color',
     'rgb(0, 0, 0)',
   )
+})
+
+test('the grade fixes: the note by the price, the confirm repeats it, a guarded update', async ({
+  page,
+}) => {
+  ew.estimates.push(draft(A))
+  await signIn(page)
+  const estimateToken = await sendEstimate(page, A)
+  await askForQuote(page, estimateToken)
+  await page.goto(`/#/estimates/${A}/quote`)
+
+  // A slipped zero: the note sits directly under the price and describes it.
+  const price = page.getByLabel('Your price, VAT included (€)')
+  await price.fill('20000')
+  const note = page.getByText(/^€20,000 is €9,550 above your estimate\. That's fine/)
+  await expect(price).toHaveAccessibleDescription(/€20,000 is €9,550 above your estimate\./)
+  type L = ReturnType<Page['getByText']>
+  const top = async (l: L) => (await l.boundingBox())?.y ?? 0
+  const bottom = async (l: L) => {
+    const box = await l.boundingBox()
+    return (box?.y ?? 0) + (box?.height ?? 0)
+  }
+  expect(await top(note)).toBeGreaterThanOrEqual(await bottom(price))
+  expect(await top(note)).toBeLessThan(await top(page.getByText(/^Your estimate was/)))
+  expect(await top(note)).toBeLessThan(await top(page.getByText('Your customer sees')))
+
+  // A small phone with the keyboard up: the field and the note both in view.
+  await page.setViewportSize({ width: 360, height: 360 })
+  await price.focus()
+  await price.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await expect(price).toBeInViewport()
+  await expect(note).toBeInViewport({ ratio: 1 })
+  await settle(page)
+  await snap(page, 'quote-outside-360x360', false)
+  await page.setViewportSize({ width: 390, height: 844 })
+
+  // Change what's included: the ✕ only, and the heading once.
+  await page.getByRole('button', { name: /^Change/ }).click()
+  await expect(
+    page.getByRole('button', { name: /^Remove line 1 of What's included/ }),
+  ).toBeVisible()
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: "What's included" })).toHaveCount(1)
+  await settle(page)
+  await snap(page, 'quote-change-scope', false)
+
+  // The confirm repeats the line, and previews the customer's page.
+  await page.getByRole('button', { name: 'Check and send' }).click()
+  await expect(
+    page.getByText('€20,000 is €9,550 above your estimate.', { exact: true }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'Preview what Aoife sees' }).click()
+  const preview = page.getByRole('region', { name: 'Quote: the price for this work' })
+  await expect(preview).toContainText('€20,000')
+  await expect(page.getByRole('heading', { level: 3, name: 'Bathroom refit' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+  await settle(page)
+  await snap(page, 'quote-confirm-outside', true)
+  await page.getByRole('button', { name: 'Not yet' }).click()
+
+  // He fixes it and sends; Aoife accepts.
+  await price.fill('1000')
+  await page.getByRole('button', { name: 'Check and send' }).click()
+  await page.getByRole('button', { name: 'Yes, create the quote link' }).click()
+  await expect(page.getByRole('heading', { name: 'Your quote link is ready' })).toBeVisible()
+  const quoteToken = (await page.getByLabel('The link').inputValue()).split('/').pop() ?? ''
+  await page.goto(`/#/q/${quoteToken}`)
+  await page.reload()
+  await page.getByRole('button', { name: 'Accept the quote' }).click()
+  await page.getByRole('button', { name: 'Send: I accept the quote' }).click()
+  await expect(page.getByText(/^You accepted this quote on/)).toBeVisible()
+
+  // The job: updating an accepted quote is quiet and asked first; no withdraw after an accept.
+  await page.goto(`/#/estimates/${A}`)
+  const update = page.getByRole('button', { name: 'Edit and send an updated quote' })
+  await expect(update).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Edit and send an updated quote' })).toHaveCount(0)
+  await expect(update).toHaveCSS('border-top-width', '0px')
+  await expect(page.getByRole('button', { name: 'Withdraw the quote' })).toHaveCount(0)
+  await settle(page)
+  await snap(page, 'job-accepted-quiet-update', false)
+  await update.click()
+  const ask = page.getByRole('alertdialog', {
+    name: 'Aoife accepted €1,000. An updated quote replaces it and asks again.',
+  })
+  await expect(ask).toBeVisible()
+  await settle(page)
+  await snap(page, 'job-accepted-update-ask', false)
+  await ask.getByRole('button', { name: 'Go back' }).click()
+  await expect(ask).toHaveCount(0)
+  await update.click()
+  await page.getByRole('link', { name: 'Continue' }).click()
+  await expect(page).toHaveURL(new RegExp(`#/estimates/${A}/quote$`))
 })

@@ -235,7 +235,7 @@ describe('an earlier answer, and a dead link that was answered (round 13e)', () 
     await user.click(await screen.findByRole('button', { name: 'View estimate' }))
     expect(
       await screen.findByText(
-        "You asked for a quote on 8 Dec. This is an updated estimate, so we're asking again.",
+        'You asked for a quote on 8 Dec. This is an updated estimate, so you can answer again.',
       ),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: "Yes, I'd like a quote" })).toBeInTheDocument()
@@ -258,7 +258,7 @@ describe('an earlier answer, and a dead link that was answered (round 13e)', () 
     await user.click(await screen.findByRole('button', { name: 'View estimate' }))
     expect(
       await screen.findByText(
-        "You answered an earlier version on 8 Dec. This is an updated estimate, so we're asking again.",
+        'You answered an earlier version on 8 Dec. This is an updated estimate, so you can answer again.',
       ),
     ).toBeInTheDocument()
   })
@@ -283,6 +283,8 @@ describe('an earlier answer, and a dead link that was answered (round 13e)', () 
     expect(
       await screen.findByRole('heading', { name: 'This estimate is no longer available' }),
     ).toBeInTheDocument()
+    // Whose estimate it was: the sender mark (initials, as the contract returns no logo) above.
+    expect(screen.getByText('MP')).toBeInTheDocument()
     expect(
       screen.getByText(
         "On 8 Dec you told Murphy Plastering you won't go ahead. Murphy Plastering has your answer.",

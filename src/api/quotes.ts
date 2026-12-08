@@ -8,6 +8,7 @@ import {
   QuotePublishResponseSchema,
   QuoteSnapshotSchema,
   QuoteSummaryRowSchema,
+  dublinDate,
   type CustomerResponse,
   type PublicQuoteResponse,
   type QuotePublishRequest,
@@ -72,6 +73,8 @@ export type SentEstimate = {
   inclusions: string[]
   exclusions: string[]
   exclusionsNoneSpecified: boolean
+  /** The Dublin day the estimate went out (YYYY-MM-DD), for the preview of the quote. */
+  sentOn: string
 }
 
 const SentSnapshotSchema = z.looseObject({
@@ -88,11 +91,16 @@ export function useSentEstimate(versionId: string | null) {
     queryFn: async (): Promise<SentEstimate> => {
       const { data, error } = await supabase
         .from('estimate_versions')
-        .select('lower_cents, upper_cents, snapshot')
+        .select('lower_cents, upper_cents, snapshot, created_at')
         .eq('id', versionId ?? '')
         .single()
       if (error) throw toApiError(error)
-      const row = data as { lower_cents: number; upper_cents: number; snapshot: unknown }
+      const row = data as {
+        lower_cents: number
+        upper_cents: number
+        snapshot: unknown
+        created_at: string
+      }
       const snap = SentSnapshotSchema.safeParse(row.snapshot)
       const s = snap.success ? snap.data : {}
       return {
@@ -102,6 +110,7 @@ export function useSentEstimate(versionId: string | null) {
         inclusions: s.inclusions ?? [],
         exclusions: s.exclusions ?? [],
         exclusionsNoneSpecified: s.exclusionsNoneSpecified ?? false,
+        sentOn: dublinDate(new Date(row.created_at)),
       }
     },
   })
