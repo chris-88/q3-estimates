@@ -24,7 +24,7 @@ import { useCreditSummary } from '@/api/credits'
 import { emailLink, shareMessage, whatsAppLink } from '@/lib/share'
 import { cn } from '@/lib/utils'
 import { useServerNotes } from '@/api/estimates'
-import { enquiryConsoleUrl, senderIdentity, senderName } from '@/lib/sender'
+import { enquiryConsoleUrl, senderIdentity, senderName, asSent } from '@/lib/sender'
 import { useSender } from '@/session'
 
 export function SendPage() {
@@ -72,7 +72,9 @@ function Send({ row }: { row: EstimateRow }) {
   const [now] = useState(() => new Date())
 
   const identity = senderIdentity(sender)
-  const forPublish = estimateForPublish(row)
+  // Priced as publish prices it: a house member's always "VAT included" (asHouseEstimate), so a
+  // stale tax mode on a house draft never brings price_changed.
+  const forPublish = asSent(sender, estimateForPublish(row))
   const check = canPublish(forPublish, identity)
 
   if (published) {

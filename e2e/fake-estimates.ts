@@ -1,6 +1,7 @@
 import type { Page, Route } from '@playwright/test'
 import {
   buildPublicSnapshot,
+  asHouseEstimate,
   canPublish,
   houseIdentity,
   readScope,
@@ -144,21 +145,21 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       initials: (b.initials as string) ?? null,
     }
   }
-  const check = (e: FakeEstimate) =>
-    canPublish(
-      {
-        scope: readScope(e.draft),
-        pricing: pricingOf(e),
-        delivery: {
-          channel: (e.channel as string) ?? null,
-          customerEmail: (e.customer_email as string) ?? null,
-          customerPhone: (e.customer_phone as string) ?? null,
-        },
-        taxMode: (e.tax_mode as string) ?? null,
-        taxRatePct: (e.tax_rate_pct as number) ?? null,
+  // As publish: a house member's estimate is priced "VAT included" at the default rate.
+  const check = (e: FakeEstimate) => {
+    const estimate = {
+      scope: readScope(e.draft),
+      pricing: pricingOf(e),
+      delivery: {
+        channel: (e.channel as string) ?? null,
+        customerEmail: (e.customer_email as string) ?? null,
+        customerPhone: (e.customer_phone as string) ?? null,
       },
-      businessIdentity(),
-    )
+      taxMode: (e.tax_mode as string) ?? null,
+      taxRatePct: (e.tax_rate_pct as number) ?? null,
+    }
+    return canPublish(ew.house ? asHouseEstimate(estimate) : estimate, businessIdentity())
+  }
 
   await page.route('**/rest/v1/estimates**', async (route) => {
     const request = route.request()
@@ -191,6 +192,13 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
     }
     if (request.method() === 'PATCH') {
       const body = request.postDataJSON() as Record<string, unknown>
+      const mode = body.tax_mode
+      const rate = body.tax_rate_pct
+      if (
+        (mode != null && !['unset', 'none', 'included', 'plus'].includes(mode as string)) ||
+        (rate != null && (typeof rate !== 'number' || rate <= 0 || rate > 100))
+      )
+        return json(route, 400, { code: '23514', message: 'violates check constraint (tax)' })
       if (ew.slowWritesMs) await new Promise((done) => setTimeout(done, ew.slowWritesMs))
       const rows = filterRows(ew.estimates, url.searchParams)
       for (const row of rows) {

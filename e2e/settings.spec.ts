@@ -133,11 +133,13 @@ test('pricing shows the year first, from the pricing library', async ({ page }) 
   // VAT: three plain choices, each with how the customer reads it.
   for (const [choice, shown, name] of [
     ['None', '€3,600 – €4,400, No VAT', 'vat-none'],
-    ['Included', '€3,600 – €4,400, VAT included', 'vat-included'],
+    // VAT added to the €4,000 (round 11b): €4,540, read through the range.
+    ['Included', /€4,\d{3} – €5,\d{3}, VAT included/, 'vat-included'],
   ] as const) {
     await page.getByRole('radio', { name: choice }).check()
-    await expect(page.getByText(shown)).toBeVisible()
-    await page.getByText(shown).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    const line = page.getByText(shown).last()
+    await expect(line).toBeVisible()
+    await line.evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await snap(page, name, false)
   }
   await page.getByRole('radio', { name: 'Plus VAT' }).check()

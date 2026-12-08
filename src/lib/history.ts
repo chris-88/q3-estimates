@@ -4,6 +4,7 @@ import {
   STATE_LABELS,
   activePriceInput,
   canPublish,
+  asHouseEstimate,
   priceTax,
   displayState,
   dublinDate,
@@ -30,11 +31,15 @@ export function historyLine(
   entry: HistoryEntry,
   business: BusinessIdentity,
   now = new Date(),
+  house = false,
 ): HistoryLine {
   const { estimate, version, link } = entry
+  // A house member's draft is priced as publish prices it: VAT included at the default rate.
+  const forPublish = house
+    ? asHouseEstimate(estimateForPublish(estimate))
+    : estimateForPublish(estimate)
   const scope = readScope(estimate.draft)
-  const publishable =
-    estimate.state === 'draft' ? canPublish(estimateForPublish(estimate), business).ok : false
+  const publishable = estimate.state === 'draft' ? canPublish(forPublish, business).ok : false
   const state = displayState({
     state: estimate.state,
     publishable,
@@ -46,7 +51,7 @@ export function historyLine(
   else {
     const priced = calculatePrice({
       ...activePriceInput(readPricing(estimate)),
-      tax: priceTax(estimateForPublish(estimate), business),
+      tax: priceTax(forPublish, business),
     })
     if (priced.ok) range = formatEuroRange(priced.quote.lowerCents, priced.quote.upperCents)
   }

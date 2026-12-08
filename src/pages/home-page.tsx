@@ -70,7 +70,7 @@ function History() {
     body = (
       <ul className="divide-rule border-rule flex flex-col divide-y rounded-md border">
         {history.data.map((entry) => {
-          const line = historyLine(entry, identity)
+          const line = historyLine(entry, identity, undefined, sender.kind === 'house')
           return (
             <li key={entry.estimate.id}>
               <Link

@@ -61,6 +61,9 @@ export function cleanScope(scope: ScopeDraft): ScopeDraft {
 }
 
 /** The row update for a save. */
+/** "Plus VAT" shows the rate; "VAT included" adds VAT at it (null: the default rate). */
+const rateKept = (mode: string | null) => mode === 'plus' || mode === 'included'
+
 export function editorToPatch(state: EditorState): EstimatePatch {
   return {
     draft: cleanScope(state.scope),
@@ -73,7 +76,7 @@ export function editorToPatch(state: EditorState): EstimatePatch {
     single_inputs: state.pricing.single,
     range_pct: state.pricing.rangePct,
     tax_mode: state.taxMode,
-    tax_rate_pct: state.taxMode === 'plus' ? state.taxRatePct : null,
+    tax_rate_pct: rateKept(state.taxMode) ? state.taxRatePct : null,
   }
 }
 
@@ -87,7 +90,7 @@ export function editorForPublish(state: EditorState): EstimateForPublish {
       customerPhone: blank(state.customerPhone),
     },
     taxMode: state.taxMode,
-    taxRatePct: state.taxMode === 'plus' ? state.taxRatePct : null,
+    taxRatePct: rateKept(state.taxMode) ? state.taxRatePct : null,
   }
 }
 

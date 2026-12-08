@@ -1,4 +1,4 @@
-import { houseIdentity, type BusinessIdentity, type House } from '@/lib/estimate'
+import { asHouseEstimate, houseIdentity, type BusinessIdentity, type House } from '@/lib/estimate'
 import type { BusinessRow } from './business'
 import { businessIdentity } from './estimate-row'
 
@@ -10,6 +10,18 @@ import { businessIdentity } from './estimate-row'
 export type Sender =
   | { kind: 'business'; business: BusinessRow }
   | { kind: 'house'; house: House; business: BusinessRow | null; admin: boolean }
+
+/**
+ * An estimate as publish will price it: a house member's always "VAT included" at the default
+ * rate (`asHouseEstimate`), whatever its own tax mode says, so a preview never differs from the
+ * server's figure (a stale mode on a house draft used to bring `price_changed`).
+ */
+export function asSent<T extends { taxMode: string | null; taxRatePct: number | null }>(
+  sender: Sender,
+  estimate: T,
+): T {
+  return sender.kind === 'house' ? asHouseEstimate(estimate) : estimate
+}
 
 export function senderIdentity(sender: Sender): BusinessIdentity {
   return sender.kind === 'house' ? houseIdentity(sender.house) : businessIdentity(sender.business)

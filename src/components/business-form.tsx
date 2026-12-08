@@ -105,6 +105,7 @@ export function BusinessForm({
     planDays,
     planWeeks,
     email,
+    includedRate,
   ] = useWatch({
     control,
     name: [
@@ -119,6 +120,7 @@ export function BusinessForm({
       'planDays',
       'planWeeks',
       'email',
+      'includedRate',
     ],
   })
   const hasLogo =
@@ -271,7 +273,16 @@ export function BusinessForm({
           register={register}
           errors={errors}
           taxMode={taxMode}
-          values={{ dailyRate, companyCostPct, profitPct, rangePct, taxRate, planDays, planWeeks }}
+          values={{
+            dailyRate,
+            companyCostPct,
+            profitPct,
+            rangePct,
+            taxRate,
+            planDays,
+            planWeeks,
+            includedRate,
+          }}
           onRange={(value) =>
             setValue('rangePct', String(value), { shouldDirty: true, shouldValidate: true })
           }

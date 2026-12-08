@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { formatEuroRange, formatEuroWhole } from '@/lib/pricing'
+import type { PriceTax } from '@/lib/pricing'
 import { EXAMPLE_JOB_CENTS, exampleRange } from '@/lib/worked-figures'
 
 /*
@@ -24,6 +25,7 @@ export function RangeSlider({
   label = 'Price range',
   hint = 'How far either side of your price the range runs.',
   showUnset = false,
+  tax = null,
 }: {
   value: number | null
   onChange: (value: number) => void
@@ -31,12 +33,20 @@ export function RangeSlider({
   hint?: string
   /** Say "Not set" for no value (on an estimate, where a range is needed to send). */
   showUnset?: boolean
+  /** The tax choice in force: with "VAT included" the example shows the VAT added. */
+  tax?: PriceTax | null
 }) {
   const id = useId()
   const position = sliderPosition(value)
   const shown = value ?? RANGE_DEFAULT
-  const example = exampleRange(shown)
+  const example = exampleRange(shown, tax)
   const exampleText = example ? formatEuroRange(example.lowerCents, example.upperCents) : ''
+  const job = formatEuroWhole(EXAMPLE_JOB_CENTS)
+  // From the library: VAT added for "VAT included", so the example never claims less.
+  const exampleLead = example?.vatAdded
+    ? `A job that works out at ${job} before VAT reads`
+    : `A ${job} job reads`
+  const exampleTail = example?.vatAdded ? ', VAT included' : ''
   const kept = value !== null && (value > RANGE_MAX || !Number.isInteger(value))
   return (
     <div className="flex flex-col gap-2">
@@ -56,7 +66,7 @@ export function RangeSlider({
         max={RANGE_MAX}
         step={1}
         value={position}
-        aria-valuetext={`${shown} percent: a ${formatEuroWhole(EXAMPLE_JOB_CENTS)} job reads ${exampleText}`}
+        aria-valuetext={`${shown} percent: ${exampleLead.charAt(0).toLowerCase()}${exampleLead.slice(1)} ${exampleText}${exampleTail}`}
         onChange={(event) => onChange(Number(event.target.value))}
         className="accent-action h-12 w-full cursor-pointer"
       />
@@ -65,8 +75,8 @@ export function RangeSlider({
         <span>{RANGE_MAX}%</span>
       </div>
       <p className="text-sm">
-        A {formatEuroWhole(EXAMPLE_JOB_CENTS)} job reads{' '}
-        <span className="font-medium">{exampleText}</span>
+        {exampleLead} <span className="font-medium">{exampleText}</span>
+        {exampleTail}
       </p>
       {value === null && showUnset && (
         <div className="flex flex-wrap items-center gap-2">

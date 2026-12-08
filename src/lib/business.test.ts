@@ -78,6 +78,50 @@ describe('the business form', () => {
     expect(messages(filled({ taxMode: 'plus', taxRate: '13.5' }))).toEqual({})
   })
 
+  it('"VAT included" shows the default rate, saves it with the mode, and the default as null', () => {
+    expect(emptyBusinessForm().includedRate).toBe('13.5')
+    expect(formToWrite(filled({ taxMode: 'included' }))).toMatchObject({
+      tax_mode: 'included',
+      tax_rate_pct: null,
+    })
+    expect(formToWrite(filled({ taxMode: 'included', includedRate: '23' }))).toMatchObject({
+      tax_mode: 'included',
+      tax_rate_pct: 23,
+    })
+    expect(messages(filled({ taxMode: 'included', includedRate: '0' }))).toHaveProperty(
+      'includedRate',
+    )
+    // "Plus VAT" is never prefilled with the "included" rate.
+    expect(formToWrite(filled({ taxMode: 'none', includedRate: '23' }))).toMatchObject({
+      tax_rate_pct: null,
+    })
+  })
+
+  it('reads a saved "VAT included" rate, and never carries it into "plus VAT"', () => {
+    const row = (over: Record<string, unknown>) =>
+      businessRowSchema.parse({
+        owner_id: 'u',
+        name: 'Murphy Plastering',
+        logo_path: null,
+        initials: null,
+        phone: null,
+        email: null,
+        daily_rate_cents: null,
+        company_cost_pct: null,
+        profit_pct: null,
+        range_pct: null,
+        tax_mode: 'included',
+        tax_rate_pct: null,
+        ...over,
+      })
+    expect(rowToForm(row({}))).toMatchObject({ includedRate: '13.5', taxRate: '' })
+    expect(rowToForm(row({ tax_rate_pct: 23 }))).toMatchObject({ includedRate: '23', taxRate: '' })
+    expect(rowToForm(row({ tax_mode: 'plus', tax_rate_pct: 23 }))).toMatchObject({
+      taxRate: '23',
+      includedRate: '13.5',
+    })
+  })
+
   it('checks the email and phone only when given', () => {
     expect(messages(filled({ email: 'not-an-email' }))).toHaveProperty('email')
     expect(messages(filled({ phone: '087 123 4567', email: 'jo@example.com' }))).toEqual({})

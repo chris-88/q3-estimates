@@ -1,3 +1,4 @@
+import { calculatePrice } from '@/lib/pricing'
 import { clampPlan, exampleRange, yearFigures, yearPayCents } from './worked-figures'
 
 describe('the year worked out', () => {
@@ -48,7 +49,21 @@ describe('the year worked out', () => {
   })
 
   it('gives the example range on a €4,000 job', () => {
-    expect(exampleRange(10)).toEqual({ lowerCents: 360_000, upperCents: 440_000 })
-    expect(exampleRange(25)).toEqual({ lowerCents: 300_000, upperCents: 500_000 })
+    expect(exampleRange(10)).toEqual({ lowerCents: 360_000, upperCents: 440_000, vatAdded: false })
+    expect(exampleRange(25)).toEqual({ lowerCents: 300_000, upperCents: 500_000, vatAdded: false })
+    // "Plus VAT" and "No VAT" add nothing.
+    expect(exampleRange(10, { mode: 'plus', ratePct: 23 })).toMatchObject({ vatAdded: false })
+    expect(exampleRange(10, { mode: 'none', ratePct: null })).toMatchObject({ vatAdded: false })
+  })
+
+  it('adds VAT to the example for "VAT included", at the default or the typed rate', () => {
+    // €4,000 before VAT plus 13.5% is €4,540, read through the same range as any price.
+    const at = (centralCents: number) => {
+      const r = calculatePrice({ mode: 'single', single: { centralCents }, rangePct: 10 })
+      if (!r.ok) throw new Error('price')
+      return { lowerCents: r.quote.lowerCents, upperCents: r.quote.upperCents, vatAdded: true }
+    }
+    expect(exampleRange(10, { mode: 'included', ratePct: null })).toEqual(at(454_000))
+    expect(exampleRange(10, { mode: 'included', ratePct: 23 })).toEqual(at(492_000))
   })
 })

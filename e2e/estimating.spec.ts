@@ -107,7 +107,7 @@ test('dictated notes with no AI configured, through to a shared link and the cus
 
   // Single price keeps the detailed figures.
   await page.getByRole('button', { name: 'Single price' }).click()
-  await page.getByLabel('Your price (€)').fill('4000')
+  await page.getByLabel(/^Your price/).fill('4000')
   await expect(result).toContainText('€3,600 – €4,400')
   await page.getByRole('heading', { name: 'The price' }).evaluate((el) => el.scrollIntoView())
   await snap(page, '09-pricing-single', false)
