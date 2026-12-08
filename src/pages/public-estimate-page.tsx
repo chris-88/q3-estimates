@@ -2,6 +2,10 @@ import { useState } from 'react'
 import { useParams } from 'react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { callPublicFunction } from '@/api/functions'
+import { readPublicQuote } from '@/api/quotes'
+import { readEstimateView, type ChooseOutcome, type PublicOption } from '@/api/options'
+import { ChosenQuote, OptionChoice, type ChosenView } from '@/components/option-choice'
+import { depositFor } from '@/lib/options'
 import { AnsweredBlock, CustomerAnswer } from '@/components/customer-answer'
 import { QuoteScreen } from '@/pages/public-quote-page'
 import { ContactBlock, Shell, loadProblemText, useNoIndex } from '@/components/public-shell'
@@ -11,9 +15,11 @@ import { LoadingBlock } from '@/components/states'
 import { Button } from '@/components/ui/button'
 import {
   PublicEstimateResponseSchema,
-  PublicViewResponseSchema,
   TokenSchema,
+  dublinDate,
   initialsFor,
+  type CustomerResponse,
+  type PublicSnapshot,
 } from '@/lib/estimate'
 
 /*
@@ -122,10 +128,8 @@ function PublicEstimate({ token }: { token: string }) {
     gcTime: 0,
     queryFn: () => callPublicFunction('public-estimate', { token }, PublicEstimateResponseSchema),
   })
-  const view = useMutation({
-    mutationFn: () =>
-      callPublicFunction('public-estimate-view', { token }, PublicViewResponseSchema),
-  })
+  const view = useMutation({ mutationFn: () => readEstimateView(token) })
+  const [chosen, setChosen] = useState<{ view: ChosenView; conflict: boolean } | null>(null)
 
   if (!valid) {
     return (
@@ -144,10 +148,53 @@ function PublicEstimate({ token }: { token: string }) {
     )
   }
 
-  if (tapped && view.data?.status === 'viewed') {
-    const estimate = view.data.estimate
-    const quote = view.data.quote ?? (quoteSentNow ? { quoteNumber: '', sentAt: '' } : null)
-    const stored = view.data.response ?? null
+  // Round 15: chosen just now (or first, elsewhere): the page becomes the quote.
+  if (chosen) {
+    return (
+      <Shell>
+        <ChosenQuote view={chosen.view} conflict={chosen.conflict} takeFocus />
+      </Shell>
+    )
+  }
+
+  if (tapped && view.data?.view.status === 'viewed') {
+    const { options, optionKey } = view.data
+    const data = view.data.view
+    const estimate = data.estimate
+    const quote = data.quote ?? (quoteSentNow ? { quoteNumber: '', sentAt: '' } : null)
+    const stored = data.response ?? null
+    // Three options (never on Q3's own estimates): chosen already, or still to choose.
+    if (options && estimate.house !== true) {
+      if (stored?.answer === 'chose')
+        return (
+          <Shell>
+            <Reopened token={token} options={options} optionKey={optionKey} stored={stored} />
+          </Shell>
+        )
+      if (!quote)
+        return (
+          <Shell>
+            <PublicEstimateView
+              estimate={estimate}
+              priceSlot={
+                <OptionChoice
+                  token={token}
+                  business={estimate.business.name}
+                  taxLabel={estimate.taxLabel}
+                  options={options}
+                  initial={stored}
+                  onChosen={(outcome) => {
+                    const made = chosenFromAnswer(outcome, estimate)
+                    if (made) setChosen({ view: made, conflict: outcome.kind === 'conflict' })
+                    else view.mutate()
+                  }}
+                  onQuoteSent={() => setQuoteSentNow(true)}
+                />
+              }
+            />
+          </Shell>
+        )
+    }
     return (
       <Shell>
         {quote && (
@@ -168,7 +215,7 @@ function PublicEstimate({ token }: { token: string }) {
                 token={token}
                 business={estimate.business.name}
                 initial={stored}
-                earlier={stored ? null : (view.data.earlierResponse ?? null)}
+                earlier={stored ? null : (data.earlierResponse ?? null)}
                 onQuoteSent={() => setQuoteSentNow(true)}
               />
             )
@@ -177,10 +224,10 @@ function PublicEstimate({ token }: { token: string }) {
       </Shell>
     )
   }
-  if (tapped && view.data?.status === 'not_available') {
+  if (tapped && view.data?.view.status === 'not_available') {
     return (
       <Shell>
-        <NotAvailable answered={view.data.answered ?? null} />
+        <NotAvailable answered={view.data.view.answered ?? null} />
       </Shell>
     )
   }
@@ -246,4 +293,82 @@ function PublicEstimate({ token }: { token: string }) {
       </div>
     </Shell>
   )
+}
+
+/** The quote a choice made, from the choice's own answer and the estimate as sent. */
+function chosenFromAnswer(
+  outcome: Extract<ChooseOutcome, { kind: 'chose' | 'conflict' }>,
+  estimate: PublicSnapshot,
+): ChosenView | null {
+  const { quote, response } = outcome
+  if (!quote) return null
+  return {
+    business: estimate.business,
+    house: estimate.house === true,
+    jobTitle: estimate.jobTitle,
+    quoteNumber: quote.quoteNumber,
+    quotedOn: dublinDate(new Date(response.answeredAt)),
+    priceCents: quote.priceCents,
+    taxLabel: quote.taxLabel,
+    validUntil: quote.validUntil,
+    option: quote.option,
+    depositCents: quote.deposit.cents,
+    answeredAt: response.answeredAt,
+    message: response.message,
+    inclusions: estimate.inclusions,
+    exclusions: estimate.exclusions,
+    exclusionsNoneSpecified: estimate.exclusionsNoneSpecified,
+  }
+}
+
+/**
+ * The link opened again after a choice: the quote it made, read by the estimate's own token, with
+ * the option's words as sent on this link. An updated quote sent by hand since (version 2 on) is
+ * the round 14 quote page, with its own accept or no.
+ */
+function Reopened({
+  token,
+  options,
+  optionKey,
+  stored,
+}: {
+  token: string
+  options: PublicOption[]
+  optionKey: string | null
+  stored: CustomerResponse
+}) {
+  const quoteKey = { estimateToken: token }
+  const read = useQuery({
+    queryKey: ['public-quote', quoteKey],
+    retry: false,
+    gcTime: 0,
+    queryFn: () => readPublicQuote(quoteKey),
+  })
+  const option = options.find((o) => o.key === optionKey) ?? null
+  if (read.isPending) return <LoadingBlock label="Loading the quote" />
+  const data = read.data
+  if (data?.status === 'quote' && data.quote.versionNumber === 1 && option) {
+    const q = data.quote
+    return (
+      <ChosenQuote
+        view={{
+          business: q.business,
+          jobTitle: q.jobTitle,
+          quoteNumber: q.quoteNumber,
+          quotedOn: q.quotedOn,
+          priceCents: q.priceCents,
+          taxLabel: q.taxLabel,
+          validUntil: q.validUntil,
+          option,
+          depositCents: depositFor(q.priceCents),
+          answeredAt: stored.answeredAt,
+          message: stored.message,
+          inclusions: q.inclusions,
+          exclusions: q.exclusions,
+          exclusionsNoneSpecified: q.exclusionsNoneSpecified,
+        }}
+      />
+    )
+  }
+  return <QuoteScreen quoteKey={quoteKey} />
 }

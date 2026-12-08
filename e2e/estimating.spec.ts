@@ -98,7 +98,11 @@ test('dictated notes with no AI configured, through to a shared link and the cus
   await page.getByLabel('Days', { exact: true }).fill('5')
   const result = page.getByRole('region', { name: 'Price result' })
   await expect(result).toContainText('€4,213.69')
-  await expect(result).toContainText('€3,800 – €4,650')
+  // Round 15: a tradesman's estimate offers three options (the library's prices, never a range).
+  await expect(result).toContainText('Standard · your price€4,200')
+  await expect(result).toContainText('Upgraded · +5%, €200 more€4,400')
+  await expect(result).toContainText('Premium · +10%, €450 more€4,650')
+  await expect(result).toContainText('Is €200 enough for the better fittings?')
   await expect(result).toContainText('VAT included')
   await expectNoSidewaysScroll(page)
   await snap(page, '07-review')
@@ -108,12 +112,13 @@ test('dictated notes with no AI configured, through to a shared link and the cus
   // Single price keeps the detailed figures.
   await page.getByRole('button', { name: 'Single price' }).click()
   await page.getByLabel(/^Your price/).fill('4000')
-  await expect(result).toContainText('€3,600 – €4,400')
+  await expect(result).toContainText('Standard · your price€4,000')
+  await expect(result).toContainText('Premium · +10%, €400 more€4,400')
   await page.getByRole('heading', { name: 'The price' }).evaluate((el) => el.scrollIntoView())
   await snap(page, '09-pricing-single', false)
   await page.getByRole('button', { name: 'Detailed costing' }).click()
   await expect(page.getByLabel('Materials (€)')).toHaveValue('1200')
-  await expect(result).toContainText('€3,800 – €4,650')
+  await expect(result).toContainText('Premium · +10%, €450 more€4,650')
 
   // Still needed until a way to send is chosen.
   await expect(page.getByRole('region', { name: 'Still needed before you send' })).toContainText(
@@ -126,7 +131,7 @@ test('dictated notes with no AI configured, through to a shared link and the cus
 
   await tap(page.getByRole('button', { name: 'Check and send' }).click())
   await expect(
-    page.getByRole('heading', { name: 'Send €3,800 – €4,650, VAT included?' }),
+    page.getByRole('heading', { name: 'Send €4,200 · €4,400 · €4,650, VAT included?' }),
   ).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Bathroom refit' })).toBeVisible()
   await expectNoSidewaysScroll(page)
@@ -135,9 +140,11 @@ test('dictated notes with no AI configured, through to a shared link and the cus
 
   await expect(page.getByRole('heading', { name: 'Your link is ready' })).toBeVisible()
   expect(ew.publishCalls[0]).toMatchObject({
-    confirmedLowerCents: 380000,
+    confirmedLowerCents: 420000,
     confirmedUpperCents: 465000,
     channel: 'whatsapp',
+    presentation: 'options',
+    options: { trade: 'plasterer' },
   })
   const whatsApp = page.getByRole('link', { name: 'Send on WhatsApp' })
   await expect(whatsApp).toHaveAttribute('href', /^https:\/\/wa\.me\/353871234567\?text=Hi%20Aoife/)
@@ -162,7 +169,8 @@ test('dictated notes with no AI configured, through to a shared link and the cus
   await snap(page, '12-public-before')
   await page.getByRole('button', { name: 'View estimate' }).click()
   await expect(page.getByRole('heading', { name: 'Bathroom refit' })).toBeVisible()
-  await expect(page.getByText('€3,800 – €4,650')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Choose an option' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Choose Premium' })).toBeVisible()
   await expect(page.getByText('Supply of tiles')).toBeVisible()
   await expectNoSidewaysScroll(page)
   await snap(page, '13-public-after')
@@ -171,7 +179,7 @@ test('dictated notes with no AI configured, through to a shared link and the cus
   await page.goto('/#/home')
   const item = page.getByRole('link', { name: /Bathroom refit/ })
   await expect(item).toContainText('Viewed by customer')
-  await expect(item).toContainText('€3,800 – €4,650')
+  await expect(item).toContainText('€4,200 – €4,650')
   await snap(page, '14-history')
   await item.click()
   await expect(page.getByText('Sending a revised version makes a new link')).toBeVisible()
@@ -286,14 +294,15 @@ test('edits made just before leaving the estimate are kept (UX review 6, finding
   await expect(page.getByLabel('Add a line, like Walls are sound')).toBeHidden()
   await page.getByText('The customer supplies (optional)').click()
 
-  // Range and VAT set from the saved defaults: one line, opened in place by Change.
-  const terms = page.getByText('± 10% · VAT included')
-  await expect(terms).toBeVisible()
+  // VAT set from the saved defaults: one line, opened in place by Change. With three options
+  // (round 15) there is no range slider on a tradesman's estimate.
+  const terms = page.getByText('VAT included', { exact: true }).first()
+  await expect(page.getByRole('button', { name: 'Change the VAT line' })).toBeVisible()
   await expect(page.getByRole('slider', { name: 'Price range' })).toHaveCount(0)
   await terms.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await snap(page, 'fixes/review-folded-line', false)
-  await page.getByRole('button', { name: 'Change the price range and VAT' }).click()
-  await expect(page.getByRole('slider', { name: 'Price range' })).toBeVisible()
+  await page.getByRole('button', { name: 'Change the VAT line' }).click()
+  await expect(page.getByRole('slider', { name: 'Price range' })).toHaveCount(0)
   await expect(page.getByRole('radio', { name: /VAT included/ })).toBeChecked()
   await expect(page.getByLabel('Add a line, like Tiles and grout')).toBeVisible()
   await page.getByText('The customer supplies (optional)').click()

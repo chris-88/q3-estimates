@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { useQuoteSummaries, useMarkQuoteResponsesSeen } from '@/api/quotes'
 import { Fold } from '@/components/fold'
 import { QuoteBox } from '@/components/quote-box'
+import { chosenName, useEstimateOptions } from '@/api/options'
+import { choiceChipLabel } from '@/lib/options'
 import { useSender } from '@/session'
 import { Link, Navigate, useParams } from 'react-router'
 import { useDelivery, useEstimate, useRevoke } from '@/api/estimates'
@@ -58,12 +60,14 @@ function EstimatePart({
  * yes, and ways to reach the customer from what the estimate holds (none: no dead button).
  */
 function AnswerBox({
+  label,
   response,
   customerName,
   phone,
   email,
   sendQuote = null,
 }: {
+  label: string
   response: EstimateResponseRow
   customerName: string | null
   phone: string | null
@@ -92,7 +96,7 @@ function AnswerBox({
         yes ? 'border-action border-2' : 'border-rule border',
       )}
     >
-      <AnswerChip answer={response.answer} />
+      <AnswerChip answer={response.answer} label={label} />
       <h2 id="answer-heading" className="font-medium">
         {traderAnsweredLine(response.answer, customerName, response.answered_at)}
       </h2>
@@ -153,6 +157,7 @@ export function EstimateStatusPage() {
     if (unseenQuote) markQuoteSeenNow(id)
   }, [unseenQuote, id, markQuoteSeenNow])
   const responses = useEstimateResponses()
+  const storedOptions = useEstimateOptions(!house)
   const markSeen = useMarkResponsesSeen()
   const unseenHere = (responses.data ?? []).some((r) => r.estimate_id === id && r.seen_at === null)
   // Opening the estimate clears its Home card.
@@ -190,6 +195,17 @@ export function EstimateStatusPage() {
   const state = displayState({ state: row.state, linkExpiresAt: link?.expires_at ?? null })
   const linkLive = link !== null && link.revoked_at === null && state !== 'expired'
   const rows = responses.data ?? []
+  // Round 15: a choice reads "Chose Upgraded", from the option's stored name.
+  const answerLabel = (r: EstimateResponseRow) =>
+    r.answer === 'chose'
+      ? choiceChipLabel(
+          chosenName(
+            storedOptions.data ?? [],
+            r.version_id,
+            (r as Record<string, unknown>).option_key,
+          ),
+        )
+      : responseLabel(r.answer)
   const answer = currentAnswer(rows, row.id, row.current_version_id)
   const earlier = answer ? null : earlierAnswer(rows, row.id, row.current_version_id)
 
@@ -203,7 +219,16 @@ export function EstimateStatusPage() {
         {row.customer_name && <p className="text-muted-foreground">{row.customer_name}</p>}
       </div>
 
-      {quote && <QuoteBox quote={quote} estimateId={row.id} customerName={row.customer_name} />}
+      {quote && (
+        <QuoteBox
+          quote={quote}
+          estimateId={row.id}
+          customerName={row.customer_name}
+          phone={row.customer_phone}
+          email={row.customer_email}
+          choiceMessage={answer?.answer === 'chose' ? answer.message : null}
+        />
+      )}
       {quotes.isError && (
         <p role="alert" className="text-destructive">
           Could not load the quote.{' '}
@@ -215,10 +240,11 @@ export function EstimateStatusPage() {
 
       <EstimatePart
         folded={quote !== null}
-        summary={`The estimate${version ? ` · ${formatEuroRange(version.lower_cents, version.upper_cents)}` : ''} · ${answer ? responseLabel(answer.answer) : STATE_LABELS[state]}`}
+        summary={`The estimate${version ? ` · ${formatEuroRange(version.lower_cents, version.upper_cents)}` : ''} · ${answer ? answerLabel(answer) : STATE_LABELS[state]}`}
       >
         {answer && (
           <AnswerBox
+            label={answerLabel(answer)}
             response={answer}
             customerName={row.customer_name}
             phone={row.customer_phone}

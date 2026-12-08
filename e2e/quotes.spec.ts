@@ -7,7 +7,12 @@ import {
   snap,
   type World,
 } from './fake-backend'
-import { fakeEstimates, newEstimatesWorld, type EstimatesWorld } from './fake-estimates'
+import {
+  fakeEstimates,
+  newEstimatesWorld,
+  seedRangeSend,
+  type EstimatesWorld,
+} from './fake-estimates'
 
 /*
  * Round 14: the tradesman sends a quote (one exact price); the customer accepts it or says no.
@@ -84,11 +89,12 @@ async function signIn(page: Page, email = 'pat@example.com') {
   await expect(page.getByRole('link', { name: 'New estimate' })).toBeVisible()
 }
 
-async function sendEstimate(page: Page, id: string): Promise<string> {
-  await page.goto(`/#/estimates/${id}/send`)
-  await page.getByRole('button', { name: 'Yes, create the link' }).click()
-  await expect(page.getByRole('heading', { name: 'Your link is ready' })).toBeVisible()
-  return (await page.getByLabel('The link').inputValue()).split('/').pop() ?? ''
+/**
+ * A range estimate, as sent before round 15 (trader estimates now go out with options, which
+ * options.spec.ts covers); the round 13 and 14 answers still apply to these.
+ */
+async function sendEstimate(_page: Page, id: string): Promise<string> {
+  return seedRangeSend(ew, world, id)
 }
 
 async function askForQuote(page: Page, token: string) {

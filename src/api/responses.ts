@@ -28,7 +28,7 @@ export function useEstimateResponses(enabled = true) {
     queryFn: async (): Promise<EstimateResponseRow[]> => {
       const { data, error } = await supabase
         .from('estimate_responses')
-        .select('id,estimate_id,version_id,answer,message,answered_at,seen_at')
+        .select('id,estimate_id,version_id,answer,message,answered_at,seen_at,option_key')
         .order('answered_at', { ascending: false })
       if (error) throw toApiError(error)
       return (data ?? []).flatMap((row: unknown) => {

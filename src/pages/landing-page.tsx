@@ -13,7 +13,7 @@ const STEPS = [
   },
   {
     title: 'Check',
-    text: 'The scope, the exclusions and a price range come back to you to change. The price is always yours.',
+    text: 'The scope, the exclusions and your price come back to you to change. The price is always yours.',
   },
   {
     title: 'Send',

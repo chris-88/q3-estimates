@@ -6,6 +6,14 @@ import { parseQuoteState, quoteStateLabel, type QuoteSummaryRow } from '@/lib/es
 import { formatEuroWhole } from '@/lib/pricing'
 import { QUOTE_NEXT_STEP, quoteDate, traderQuoteAnsweredLine } from '@/lib/quotes'
 import { answeredDay, firstName } from '@/lib/responses'
+import { whatsAppNumber } from '@/lib/estimate'
+import {
+  choiceChipLabel,
+  choiceNextLine,
+  summaryChoice,
+  traderChoiceLine,
+  updateAfterChoiceAsk,
+} from '@/lib/options'
 import { cn } from '@/lib/utils'
 
 /*
@@ -29,6 +37,40 @@ export function QuoteChip({ state }: { state: string }) {
 }
 
 export function QuoteBox({
+  quote,
+  estimateId,
+  customerName,
+  phone = null,
+  email = null,
+  choiceMessage = null,
+}: {
+  quote: QuoteSummaryRow
+  estimateId: string
+  customerName: string | null
+  /** Round 15: the customer's contact, for the choice box's Ring. */
+  phone?: string | null
+  email?: string | null
+  /** Round 15: the message sent with the choice (it is on the estimate's answer). */
+  choiceMessage?: string | null
+}) {
+  const choice = summaryChoice(quote)
+  if (choice.automatic && parseQuoteState(quote.state) !== 'withdrawn')
+    return (
+      <ChoiceBox
+        quote={quote}
+        estimateId={estimateId}
+        customerName={customerName}
+        phone={phone}
+        email={email}
+        message={choiceMessage}
+        optionName={choice.optionName}
+        depositCents={choice.depositCents}
+      />
+    )
+  return <TraderQuoteBox quote={quote} estimateId={estimateId} customerName={customerName} />
+}
+
+function TraderQuoteBox({
   quote,
   estimateId,
   customerName,
@@ -173,6 +215,115 @@ export function QuoteBox({
             </Button>
           </div>
         ))}
+    </section>
+  )
+}
+
+/**
+ * The customer chose an option and the quote went out by itself (round 15; UX review 9, mock 6):
+ * "Aoife chose Upgraded: €10,000. Quote Q-0001 has been sent.", the message as typed, the next
+ * step with the deposit, Ring filled, and an updated quote asked first (mock 7).
+ */
+function ChoiceBox({
+  quote,
+  estimateId,
+  customerName,
+  phone,
+  email,
+  message,
+  optionName,
+  depositCents,
+}: {
+  quote: QuoteSummaryRow
+  estimateId: string
+  customerName: string | null
+  phone: string | null
+  email: string | null
+  message: string | null
+  optionName: string | null
+  depositCents: number | null
+}) {
+  const [asking, setAsking] = useState(false)
+  const who = firstName(customerName)
+  const wa = phone ? whatsAppNumber(phone) : null
+  const actions: { label: string; href: string; external?: boolean }[] = []
+  if (phone)
+    actions.push({
+      label: who ? `Ring ${who}` : 'Ring your customer',
+      href: `tel:${phone.replace(/[^\d+]/g, '')}`,
+    })
+  if (wa)
+    actions.push({ label: 'Message on WhatsApp', href: `https://wa.me/${wa}`, external: true })
+  if (email)
+    actions.push({ label: who ? `Email ${who}` : 'Email your customer', href: `mailto:${email}` })
+  return (
+    <section
+      aria-labelledby="quote-heading"
+      className="border-action flex flex-col gap-3 rounded-md border-2 p-4"
+    >
+      <span className="bg-panel text-on-panel border-panel inline-flex shrink-0 items-center self-start rounded-full border px-2.5 py-0.5 text-sm font-medium">
+        {choiceChipLabel(optionName)}
+      </span>
+      <h2 id="quote-heading" className="font-medium">
+        {traderChoiceLine(customerName, optionName, quote.price_cents, quote.quote_number)}
+      </h2>
+      <p className="text-muted-foreground text-sm">
+        {quote.tax_label} · good until {quoteDate(quote.valid_until)}
+        {quote.answered_at ? ` · chosen ${answeredDay(quote.answered_at)}` : ''}
+      </p>
+      {message && (
+        <div className="flex flex-col gap-1">
+          <p className="text-muted-foreground text-sm">Message</p>
+          {/* Plain text as typed: React escapes it; CSS keeps the line breaks. */}
+          <p className="bg-soft rounded-md p-3 break-words whitespace-pre-line">{message}</p>
+        </div>
+      )}
+      <p>{choiceNextLine(depositCents)}</p>
+      {actions.map((action, index) => (
+        <a
+          key={action.label}
+          href={action.href}
+          {...(action.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+          className={cn(
+            buttonVariants({ variant: index === 0 ? 'default' : 'outline' }),
+            'h-12 w-full text-base',
+          )}
+        >
+          {action.label}
+        </a>
+      ))}
+      {!asking ? (
+        <button
+          type="button"
+          className="inline-flex min-h-12 items-center self-center underline"
+          onClick={() => setAsking(true)}
+        >
+          Send an updated quote
+        </button>
+      ) : (
+        <div
+          role="alertdialog"
+          aria-labelledby="update-choice-confirm"
+          className="border-rule flex flex-col gap-3 rounded-md border p-4"
+        >
+          <p id="update-choice-confirm" className="font-medium">
+            {updateAfterChoiceAsk(customerName, optionName, quote.price_cents)}
+          </p>
+          <Link
+            to={`/estimates/${estimateId}/quote`}
+            className={cn(buttonVariants({ variant: 'outline' }), 'h-12 w-full text-base')}
+          >
+            Continue
+          </Link>
+          <Button
+            variant="ghost"
+            className="h-12 w-full text-base"
+            onClick={() => setAsking(false)}
+          >
+            Go back
+          </Button>
+        </div>
+      )}
     </section>
   )
 }

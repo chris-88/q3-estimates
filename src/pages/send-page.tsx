@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import {
   NotPublishableSchema,
   PriceChangedSchema,
+  buildEstimateOptions,
   buildPublicSnapshot,
   canPublish,
   dublinDate,
@@ -25,7 +26,18 @@ import { emailLink, shareMessage, whatsAppLink } from '@/lib/share'
 import { cn } from '@/lib/utils'
 import { useServerNotes } from '@/api/estimates'
 import { enquiryConsoleUrl, senderIdentity, senderName, asSent } from '@/lib/sender'
-import { useSender } from '@/session'
+import { useSender, useUser } from '@/session'
+import { useTraderProfile } from '@/api/profile'
+import { forgetWords, keepWords, startingWords, type DraftWords } from '@/api/options'
+import { OptionWordsSheet, OptionsRow } from '@/components/option-words'
+import {
+  SEND_OPTIONS_WAY_OUT,
+  optionPricesLine,
+  sendOptionsCommitment,
+  withOptionsRange,
+  wordsProblem,
+  wordsToSend,
+} from '@/lib/options'
 
 export function SendPage() {
   const { id = '' } = useParams()
@@ -47,7 +59,26 @@ export function SendPage() {
       </AppLayout>
     )
   }
-  return <Send row={estimate.data} />
+  return <SendGate row={estimate.data} />
+}
+
+/**
+ * Round 15: a tradesman's estimate goes out with three options, their words starting from his
+ * first trade's copy, so his profile is read first. Q3's own keep the range.
+ */
+function SendGate({ row }: { row: EstimateRow }) {
+  const sender = useSender()
+  const user = useUser()
+  const house = sender.kind === 'house'
+  const profile = useTraderProfile(user.id, !house)
+  if (!house && profile.isPending)
+    return (
+      <AppLayout>
+        <LoadingBlock label="Loading the estimate" />
+      </AppLayout>
+    )
+  const firstTrade = profile.data?.trades?.[0] ?? null
+  return <Send row={row} startWords={house ? null : startingWords(row.id, firstTrade)} />
 }
 
 type Problem =
@@ -58,9 +89,12 @@ type Problem =
   | { kind: 'rate_limited' }
   | { kind: 'other' }
 
-function Send({ row }: { row: EstimateRow }) {
+function Send({ row, startWords }: { row: EstimateRow; startWords: DraftWords | null }) {
   const sender = useSender()
   const house = sender.kind === 'house'
+  // Three options for a tradesman's estimate; Q3's own keep the range (the server refuses them).
+  const [draftWords, setDraftWords] = useState(startWords)
+  const [wordsOpen, setWordsOpen] = useState(false)
   const logo = useLogoUrl(sender.kind === 'business' ? sender.business.logo_path : null)
   const extras = useServerNotes(row.id)
   const delivery = useDelivery(row)
@@ -74,7 +108,7 @@ function Send({ row }: { row: EstimateRow }) {
   const identity = senderIdentity(sender)
   // Priced as publish prices it: a house member's always "VAT included" (asHouseEstimate), so a
   // stale tax mode on a house draft never brings price_changed.
-  const forPublish = asSent(sender, estimateForPublish(row))
+  const forPublish = withOptionsRange(draftWords !== null, asSent(sender, estimateForPublish(row)))
   const check = canPublish(forPublish, identity)
 
   if (published) {
@@ -110,10 +144,21 @@ function Send({ row }: { row: EstimateRow }) {
   }
 
   const channel = forPublish.delivery.channel as Channel
+  // The options at the worked-out price (the library's figures, never worked out here).
+  const options = draftWords
+    ? buildEstimateOptions(
+        check.quote.centralCents,
+        wordsToSend(draftWords.words),
+        draftWords.trade,
+      )
+    : null
+  const wordsWrong = draftWords ? wordsProblem(draftWords.words) : null
   const range =
     problem?.kind === 'price_changed'
       ? { lowerCents: problem.lowerCents, upperCents: problem.upperCents }
-      : { lowerCents: check.quote.lowerCents, upperCents: check.quote.upperCents }
+      : options
+        ? { lowerCents: options.items[0]!.priceCents, upperCents: options.items[2]!.priceCents }
+        : { lowerCents: check.quote.lowerCents, upperCents: check.quote.upperCents }
   const snapshot = buildPublicSnapshot({
     scope: forPublish.scope,
     business: {
@@ -141,9 +186,18 @@ function Send({ row }: { row: EstimateRow }) {
         confirmedLowerCents: range.lowerCents,
         confirmedUpperCents: range.upperCents,
         channel,
+        ...(draftWords
+          ? {
+              presentation: 'options' as const,
+              options: { trade: draftWords.trade, words: wordsToSend(draftWords.words) },
+            }
+          : {}),
       },
       {
-        onSuccess: (response) => setPublished(response),
+        onSuccess: (response) => {
+          forgetWords(row.id)
+          setPublished(response)
+        },
         onError: (error) => {
           if (!(error instanceof FunctionError)) return setProblem({ kind: 'other' })
           if (error.code === 'price_changed') {
@@ -178,17 +232,65 @@ function Send({ row }: { row: EstimateRow }) {
           Back to the estimate
         </Link>
         <h1 className="text-section font-medium">Check and send</h1>
-        <p className="text-muted-foreground">This is exactly what your customer will see.</p>
+        <p className="text-muted-foreground">
+          {options
+            ? 'This is what your customer will see, with the three options in one row here.'
+            : 'This is exactly what your customer will see.'}
+        </p>
       </div>
 
       <div className="border-rule rounded-md border p-4">
-        <PublicEstimateView estimate={preview} headingLevel={2} />
+        <PublicEstimateView
+          estimate={preview}
+          headingLevel={2}
+          {...(options && draftWords
+            ? {
+                priceSlot: (
+                  <OptionsRow
+                    items={options.items}
+                    trade={draftWords.trade}
+                    taxLabel={check.taxLabel}
+                    onChangeWords={() => setWordsOpen(true)}
+                  />
+                ),
+              }
+            : {})}
+        />
       </div>
+      {options && draftWords && (
+        <OptionWordsSheet
+          open={wordsOpen}
+          onClose={() => setWordsOpen(false)}
+          items={options.items}
+          trade={draftWords.trade}
+          words={draftWords.words}
+          onChange={(next) => {
+            setDraftWords(next)
+            keepWords(row.id, next)
+          }}
+        />
+      )}
 
       <section aria-labelledby="confirm-heading" className="flex flex-col gap-3">
         <h2 id="confirm-heading" className="text-title font-medium">
-          Send {formatEuroRange(range.lowerCents, range.upperCents)}, {check.taxLabel}?
+          {options && problem?.kind !== 'price_changed'
+            ? `Send ${optionPricesLine(options.items)}, ${check.taxLabel}?`
+            : `Send ${formatEuroRange(range.lowerCents, range.upperCents)}, ${check.taxLabel}?`}
         </h2>
+        {options && (
+          <>
+            <p className="font-medium">{sendOptionsCommitment(row.customer_name)}</p>
+            <p className="text-muted-foreground text-sm">{SEND_OPTIONS_WAY_OUT}</p>
+          </>
+        )}
+        {wordsWrong && (
+          <p role="alert" className="text-destructive">
+            {wordsWrong}{' '}
+            <button type="button" className="underline" onClick={() => setWordsOpen(true)}>
+              Change the words
+            </button>
+          </p>
+        )}
         {replacing && (
           <p className="border-primary rounded-md border p-3">
             This replaces the estimate you sent
@@ -211,7 +313,11 @@ function Send({ row }: { row: EstimateRow }) {
             Add credit
           </Link>
         ) : (
-          <Button className="h-12 w-full text-base" disabled={publish.isPending} onClick={confirm}>
+          <Button
+            className="h-12 w-full text-base"
+            disabled={publish.isPending || wordsWrong !== null}
+            onClick={confirm}
+          >
             {publish.isPending
               ? 'Creating the link…'
               : problem?.kind === 'price_changed'
