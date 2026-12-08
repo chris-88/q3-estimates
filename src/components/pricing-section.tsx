@@ -5,13 +5,14 @@ import { FormField } from '@/components/form-field'
 import { RangeSlider } from '@/components/range-slider'
 import { Stepper } from '@/components/stepper'
 import { TAX_MODES, eurosToCents, parsePercent, type BusinessFormValues } from '@/lib/business'
-import { formatEuro, formatEuroRange, taxLabel } from '@/lib/pricing'
+import { formatEuro, formatEuroRange, formatEuroWhole, taxLabel } from '@/lib/pricing'
 import { isKnown } from '@/lib/tolerant'
 import {
   MAX_DAYS_A_MONTH,
   MAX_WEEKS_OFF,
   MIN_DAYS_A_MONTH,
   MIN_WEEKS_OFF,
+  EXAMPLE_JOB_CENTS,
   exampleRange,
   yearFigures,
 } from '@/lib/worked-figures'
@@ -64,6 +65,7 @@ export function PricingSection({
     profitPct: string
     rangePct: string
     taxRate: string
+    includedRate: string
     planDays: number
     planWeeks: number
   }
@@ -83,7 +85,10 @@ export function PricingSection({
     plan: { daysPerMonth: values.planDays, weeksOff: values.planWeeks },
   })
   const range = parseOrNull(values.rangePct, parsePercent)
-  const example = exampleRange(range ?? 10)
+  // With "VAT included" the example shows VAT added, from the library (round 11b).
+  const includedRate = parseOrNull(values.includedRate, parsePercent)
+  const exampleTax = taxMode === 'included' ? { mode: 'included', ratePct: includedRate } : null
+  const example = exampleRange(range ?? 10, exampleTax)
   const label = taxLabel(taxMode, parseOrNull(values.taxRate, parsePercent))
   const weeks = values.planWeeks
   const timeOffText =
@@ -224,7 +229,7 @@ export function PricingSection({
         {...register('profitPct')}
       />
 
-      <RangeSlider value={range} onChange={onRange} />
+      <RangeSlider value={range} onChange={onRange} tax={exampleTax} />
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-base font-medium">VAT</legend>
@@ -249,6 +254,17 @@ export function PricingSection({
             </label>
           ))}
         </div>
+        {taxMode === 'included' && (
+          <FormField
+            id={`${id}-vat-included`}
+            label="VAT rate (%)"
+            hint="VAT at this rate is added to a price the app works out. Check the rate for your work with your accountant."
+            inputMode="decimal"
+            className="w-24"
+            error={errors.includedRate?.message}
+            {...register('includedRate')}
+          />
+        )}
         {taxMode === 'plus' && (
           <FormField
             id={`${id}-vat`}
@@ -262,7 +278,9 @@ export function PricingSection({
         )}
         {label.ok && example && (
           <p className="bg-soft rounded-md p-3 text-sm">
-            Your customer sees:{' '}
+            {example.vatAdded
+              ? `A job that works out at ${formatEuroWhole(EXAMPLE_JOB_CENTS)} before VAT: your customer sees `
+              : 'Your customer sees: '}
             <span className="font-medium">
               {formatEuroRange(example.lowerCents, example.upperCents)}, {label.label}
             </span>

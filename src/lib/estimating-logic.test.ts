@@ -166,6 +166,16 @@ describe('the review screen state', () => {
     expect(patch.tax_rate_pct).toBeNull()
   })
 
+  it('keeps the rate with "VAT included" as with "plus VAT", and drops it for "No VAT"', () => {
+    const state = editorFromRow(row())
+    expect(editorToPatch({ ...state, taxMode: 'included', taxRatePct: 23 })).toMatchObject({
+      tax_mode: 'included',
+      tax_rate_pct: 23,
+    })
+    expect(editorToPatch({ ...state, taxMode: 'plus', taxRatePct: 23 }).tax_rate_pct).toBe(23)
+    expect(editorToPatch({ ...state, taxMode: 'none', taxRatePct: 23 }).tax_rate_pct).toBeNull()
+  })
+
   it('keeps both modes when switching', () => {
     const state = editorFromRow(row())
     const patch = editorToPatch({ ...state, pricing: { ...state.pricing, mode: 'single' } })

@@ -67,6 +67,8 @@ function violates(row: Record<string, unknown>): string | null {
   if (row.default_price_mode !== 'detailed' && row.default_price_mode !== 'single')
     return 'default_price_mode'
   if (row.tax_mode === 'plus' && row.tax_rate_pct == null) return 'tax_rate_pct'
+  const rate = row.tax_rate_pct
+  if (rate != null && (typeof rate !== 'number' || rate <= 0 || rate > 100)) return 'tax_rate_pct'
   const email = row.email
   if (email != null && (typeof email !== 'string' || email.length > 254 || !/.+@.+/.test(email)))
     return 'email'

@@ -19,13 +19,13 @@ import { ErrorBlock, LoadingBlock } from '@/components/states'
 import { Button } from '@/components/ui/button'
 import {
   activePriceInput,
+  canPublish,
   effectiveTax,
   priceTax,
   type Channel,
   type PricingState,
 } from '@/lib/estimate'
 import {
-  checkEditor,
   editorForPublish,
   editorFromRow,
   editorToPatch,
@@ -34,10 +34,17 @@ import {
 import { missingText, priceErrorText } from '@/lib/estimate-row'
 import { forgetFigures, readSavedNotes } from '@/lib/notes-store'
 import type { Reading } from '@/lib/new-estimate'
-import { calculatePrice, formatEuro, formatEuroRange, taxLabel } from '@/lib/pricing'
+import {
+  DEFAULT_VAT_RATE_PCT,
+  calculatePrice,
+  formatEuro,
+  formatEuroRange,
+  taxLabel,
+  type PriceTax,
+} from '@/lib/pricing'
 import { RangeSlider } from '@/components/range-slider'
 import { useUnsavedChanges } from '@/pwa'
-import { senderIdentity } from '@/lib/sender'
+import { asSent, senderIdentity } from '@/lib/sender'
 import { useSender } from '@/session'
 
 const READING_TEXT: Record<Reading, string> = {
@@ -168,12 +175,14 @@ function Editor({ initial: opened, id }: { initial: EditorState; id: string }) {
     update((s) => ({ ...s, pricing: change(s.pricing) }))
 
   const identity = senderIdentity(sender)
-  const check = checkEditor(state, identity)
+  // Priced as publish will: a house member's estimate always as "VAT included" (asSent).
+  const forPublish = asSent(sender, editorForPublish(state))
+  const check = canPublish(forPublish, identity)
   const price = calculatePrice({
     ...activePriceInput(state.pricing),
-    tax: priceTax(editorForPublish(state), identity),
+    tax: priceTax(forPublish, identity),
   })
-  const tax = effectiveTax(editorForPublish(state), identity)
+  const tax = effectiveTax(forPublish, identity)
   const label = taxLabel(tax.mode, tax.ratePct)
   // Range and VAT already set (from the saved defaults or this estimate): one line with Change,
   // which opens the slider and the VAT choice in place. Either unset: open, as before.
@@ -600,8 +609,12 @@ function Editor({ initial: opened, id }: { initial: EditorState; id: string }) {
           <div key={`single-${figuresKey}`}>
             <MoneyField
               id="single-price"
-              label="Your price (€)"
-              hint="The price as you would quote it. Nothing is added to it."
+              label={tax.mode === 'included' ? 'Your price, including VAT (€)' : 'Your price (€)'}
+              hint={
+                tax.mode === 'included'
+                  ? 'The price as you would quote it, VAT and all. Nothing is added to it.'
+                  : 'The price as you would quote it. Nothing is added to it.'
+              }
               className="w-44"
               cents={pricing.single.centralCents}
               onChange={(centralCents) => setPricing((p) => ({ ...p, single: { centralCents } }))}
@@ -630,13 +643,18 @@ function Editor({ initial: opened, id }: { initial: EditorState; id: string }) {
             onRange={(rangePct) => setPricing((p) => ({ ...p, rangePct }))}
             tax={tax}
             onTax={(taxMode, taxRatePct) => update((s) => ({ ...s, taxMode, taxRatePct }))}
+            priceTaxNow={priceTax(forPublish, identity)}
           />
         )}
 
         <section aria-label="Price result" className="bg-soft flex flex-col gap-1 rounded-md p-4">
           {price.ok ? (
             <>
-              <p className="text-muted-foreground text-sm">Your price</p>
+              <p className="text-muted-foreground text-sm">
+                {price.quote.vatRatePct != null || tax.mode === 'included'
+                  ? 'Your price, including VAT'
+                  : 'Your price'}
+              </p>
               <p className="text-title font-medium">{formatEuro(price.quote.centralCents)}</p>
               <p className="text-muted-foreground mt-2 text-sm">The customer sees</p>
               <p className="text-section font-medium">
@@ -657,6 +675,23 @@ function Editor({ initial: opened, id }: { initial: EditorState; id: string }) {
                   <dd className="text-right tabular-nums">
                     {formatEuro(price.quote.breakdown.profitCents)}
                   </dd>
+                  {/* VAT added ("VAT included", round 11b): the lines add up to the total above. */}
+                  {price.quote.vatRatePct != null && (
+                    <>
+                      <dt className="border-rule border-t pt-1">Before VAT</dt>
+                      <dd className="border-rule border-t pt-1 text-right tabular-nums">
+                        {formatEuro(price.quote.beforeVatCents)}
+                      </dd>
+                      <dt>VAT at {price.quote.vatRatePct}%</dt>
+                      <dd className="text-right tabular-nums">
+                        {formatEuro(price.quote.vatCents)}
+                      </dd>
+                      <dt className="font-medium">Total</dt>
+                      <dd className="text-right font-medium tabular-nums">
+                        {formatEuro(price.quote.centralCents)}
+                      </dd>
+                    </>
+                  )}
                 </dl>
               )}
             </>
@@ -780,16 +815,19 @@ function RangeAndVat({
   onRange,
   tax,
   onTax,
+  priceTaxNow,
 }: {
   house: boolean
   rangePct: number | null
   onRange: (rangePct: number) => void
   tax: { mode: string | null; ratePct: number | null }
   onTax: (mode: string, ratePct: number | null) => void
+  /** The tax the price is worked out with, for the slider's example. */
+  priceTaxNow: PriceTax
 }) {
   return (
     <>
-      <RangeSlider value={rangePct} showUnset onChange={onRange} />
+      <RangeSlider value={rangePct} showUnset onChange={onRange} tax={priceTaxNow} />
       {house ? (
         <div className="flex flex-col gap-1">
           <p className="text-base font-medium">VAT line</p>
@@ -863,7 +901,11 @@ function TaxChoice({
   ratePct: number | null
   onChange: (mode: string, ratePct: number | null) => void
 }) {
-  const [rate, setRate] = useState<number | null>(mode === 'plus' ? ratePct : null)
+  const [plusRate, setPlusRate] = useState<number | null>(mode === 'plus' ? ratePct : null)
+  // Null means the default rate; an unedited default stays null, so it follows the library.
+  const [includedRate, setIncludedRate] = useState<number | null>(
+    mode === 'included' ? ratePct : null,
+  )
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-1 text-base font-medium">VAT line</legend>
@@ -883,21 +925,40 @@ function TaxChoice({
             name="tax"
             value={value}
             checked={mode === value}
-            onChange={() => onChange(value, value === 'plus' ? rate : null)}
+            onChange={() =>
+              onChange(
+                value,
+                value === 'plus' ? plusRate : value === 'included' ? includedRate : null,
+              )
+            }
             className="size-5 shrink-0"
           />
           <span className="font-medium">{text}</span>
         </label>
       ))}
+      {mode === 'included' && (
+        <PercentField
+          id="vat-rate-included"
+          label="VAT rate (%)"
+          hint={`VAT at this rate is added to a worked-out price; a single price is taken as already including it. Check the rate for your work with your accountant.`}
+          className="w-28"
+          value={includedRate ?? DEFAULT_VAT_RATE_PCT}
+          onChange={(value) => {
+            const next = value === DEFAULT_VAT_RATE_PCT ? null : value
+            setIncludedRate(next)
+            onChange('included', next)
+          }}
+        />
+      )}
       {mode === 'plus' && (
         <PercentField
           id="vat-rate"
           label="VAT rate (%)"
           hint="Type the rate you charge on this job."
           className="w-28"
-          value={rate}
+          value={plusRate}
           onChange={(value) => {
-            setRate(value)
+            setPlusRate(value)
             onChange('plus', value)
           }}
         />

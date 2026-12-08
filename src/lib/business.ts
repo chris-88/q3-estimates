@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { DEFAULT_VAT_RATE_PCT } from '@/lib/pricing'
 import {
   DEFAULT_DAYS_A_MONTH,
   DEFAULT_WEEKS_OFF,
@@ -122,6 +123,8 @@ export const businessFormSchema = z
     rangePct: optional(percentIn(0, 100), 'Enter a percentage from 0 to 100.'),
     taxMode: z.string(),
     taxRate: z.string(),
+    /** The rate VAT is added at for "VAT included" (round 11b); blank or the default saves null. */
+    includedRate: z.string(),
     planDays: z
       .number()
       .int()
@@ -134,6 +137,17 @@ export const businessFormSchema = z
       .max(MAX_WEEKS_OFF, 'Between 0 and 51 weeks.'),
   })
   .superRefine((values, ctx) => {
+    if (values.taxMode === 'included') {
+      const text = values.includedRate.trim()
+      const rate = parsePercent(text)
+      if (text !== '' && (rate === null || rate <= 0 || rate > 100))
+        ctx.addIssue({
+          code: 'custom',
+          path: ['includedRate'],
+          message: `Enter a rate like ${DEFAULT_VAT_RATE_PCT}.`,
+        })
+      return
+    }
     if (values.taxMode !== 'plus') return
     const rate = parsePercent(values.taxRate.trim())
     if (rate === null || rate <= 0 || rate > 100) {
@@ -159,6 +173,7 @@ export function emptyBusinessForm(): BusinessFormValues {
     rangePct: '',
     taxMode: 'unset',
     taxRate: '',
+    includedRate: String(DEFAULT_VAT_RATE_PCT),
     planDays: DEFAULT_DAYS_A_MONTH,
     planWeeks: DEFAULT_WEEKS_OFF,
   }
@@ -176,7 +191,13 @@ export function rowToForm(row: BusinessRow): BusinessFormValues {
     profitPct: pct(row.profit_pct),
     rangePct: pct(row.range_pct),
     taxMode: row.tax_mode,
-    taxRate: pct(row.tax_rate_pct),
+    // "Plus VAT" keeps its own typed rate (never prefilled); "VAT included" shows its rate, or
+    // the default it is added at.
+    taxRate: row.tax_mode === 'plus' ? pct(row.tax_rate_pct) : '',
+    includedRate:
+      row.tax_mode === 'included' && row.tax_rate_pct !== null
+        ? String(row.tax_rate_pct)
+        : String(DEFAULT_VAT_RATE_PCT),
     planDays: row.plan_days_per_month ?? DEFAULT_DAYS_A_MONTH,
     planWeeks: row.plan_weeks_off ?? DEFAULT_WEEKS_OFF,
   }
@@ -199,6 +220,15 @@ export type BusinessWrite = {
   plan_weeks_off: number
 }
 
+/**
+ * "VAT included" saves its rate with the mode; the default (or a blank box) saves null, so it
+ * follows the library's DEFAULT_VAT_RATE_PCT, as `priceTax` expects.
+ */
+function includedRateToWrite(text: string): number | null {
+  const rate = text.trim() === '' ? null : parsePercent(text.trim())
+  return rate === null || rate === DEFAULT_VAT_RATE_PCT ? null : rate
+}
+
 /** Validated form values to the columns to write. Blank optional fields become null. */
 export function formToWrite(values: BusinessFormValues): BusinessWrite {
   const text = (v: string) => (v.trim() === '' ? null : v.trim())
@@ -218,7 +248,12 @@ export function formToWrite(values: BusinessFormValues): BusinessWrite {
   const mode: Open<TaxMode> = values.taxMode
   if (isKnown(TAX_MODES, mode)) {
     write.tax_mode = mode
-    write.tax_rate_pct = mode === 'plus' ? pct(values.taxRate) : null
+    write.tax_rate_pct =
+      mode === 'plus'
+        ? pct(values.taxRate)
+        : mode === 'included'
+          ? includedRateToWrite(values.includedRate)
+          : null
   }
   return write
 }

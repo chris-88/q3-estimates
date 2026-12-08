@@ -45,7 +45,7 @@ import {
   type PriceMode,
   type Step,
 } from '@/lib/onboarding'
-import { formatEuro, formatEuroRange, taxLabel } from '@/lib/pricing'
+import { DEFAULT_VAT_RATE_PCT, formatEuro, formatEuroRange, taxLabel } from '@/lib/pricing'
 import { labelFor } from '@/lib/profile'
 import { cn } from '@/lib/utils'
 import { DEFAULT_DAYS_A_MONTH, exampleRange, yearFigures } from '@/lib/worked-figures'
@@ -706,6 +706,11 @@ function VatStep(props: StepProps) {
   const range = example ? formatEuroRange(example.lowerCents, example.upperCents) : ''
   const typedRate = parsePercent(rate.trim())
   const rateOk = typedRate !== null && typedRate > 0 && typedRate <= 100
+  // "VAT included" adds VAT to a worked-out price (round 11b): the example says so, from the lib.
+  const withVat = exampleRange(10, { mode: 'included', ratePct: null })
+  const includedDetail = withVat
+    ? `VAT at ${DEFAULT_VAT_RATE_PCT}% is added: a €4,000 job before VAT reads ${euro(withVat.lowerCents)} – ${euro(withVat.upperCents)}, VAT included`
+    : null
   const sees = (m: string, r: number | null) => {
     const label = taxLabel(m, r)
     return label.ok ? `Your customer sees: ${range}, ${label.label}` : null
@@ -746,7 +751,7 @@ function VatStep(props: StepProps) {
           checked={mode === 'included'}
           onChange={setMode}
           title="Yes, included in my prices"
-          detail={sees('included', null)}
+          detail={includedDetail}
         />
         <ChoiceCard
           name={`${id}-vat`}

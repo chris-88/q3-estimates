@@ -1,4 +1,4 @@
-import { calculatePrice } from '@/lib/pricing'
+import { calculatePrice, type PriceTax } from '@/lib/pricing'
 
 /*
  * The worked figures on the pricing screen: what a daily pay, the days he plans to work and the
@@ -102,14 +102,32 @@ export function yearFigures(input: {
 
 export const EXAMPLE_JOB_CENTS = 400_000
 
-/** The range a €4,000 job reads at this percentage, from the same formula. */
-export function exampleRange(rangePct: number): { lowerCents: number; upperCents: number } | null {
+/**
+ * The range a job that works out at €4,000 reads at this percentage, from the same formula as an
+ * estimate. With "VAT included" the VAT is added to the €4,000 (`calculatePrice` with the tax), so
+ * the example is honest; "plus VAT" and "No VAT" add nothing.
+ */
+export function exampleRange(
+  rangePct: number,
+  tax: PriceTax | null = null,
+): { lowerCents: number; upperCents: number; vatAdded: boolean } | null {
   const result = calculatePrice({
-    mode: 'single',
-    single: { centralCents: EXAMPLE_JOB_CENTS },
+    mode: 'detailed',
+    detailed: {
+      materialsCents: 0,
+      labour: { kind: 'total', totalCents: EXAMPLE_JOB_CENTS },
+      otherCostsCents: [],
+      companyCostPct: 0,
+      profitPct: 0,
+    },
     rangePct,
+    tax,
   })
   return result.ok
-    ? { lowerCents: result.quote.lowerCents, upperCents: result.quote.upperCents }
+    ? {
+        lowerCents: result.quote.lowerCents,
+        upperCents: result.quote.upperCents,
+        vatAdded: (result.quote.vatRatePct ?? null) !== null,
+      }
     : null
 }
