@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { FileText, Plus } from 'lucide-react'
+import { AddCreditAction, useNewEstimateGate } from '@/components/add-credit'
 import { InstallHint, installHintDue } from '@/components/install-hint'
 import { AppLayout } from '@/components/layout'
 import { buttonVariants } from '@/components/ui/button'
@@ -105,6 +106,7 @@ export function HomePage() {
   const user = useUser()
   // Decided once per visit: the card that shows stays put while this Home is open.
   const [installDue] = useState(installHintDue)
+  const gate = useNewEstimateGate(sender)
   const profile = useTraderProfile(user.id, sender.kind === 'business')
   const history = useEstimateHistory(user.id)
   const needsPicks =
@@ -131,15 +133,19 @@ export function HomePage() {
         {sender.kind === 'business' && <BalanceSlot />}
       </div>
 
-      <div className="flex flex-col gap-2">
-        <Link to="/new" className={cn(buttonVariants(), 'h-16 w-full gap-3 text-lg')}>
-          <Plus aria-hidden="true" className="size-6" />
-          New estimate
-        </Link>
-        <p className="text-muted-foreground text-sm">
-          Tap the microphone on your keyboard and talk through the job, or type it.
-        </p>
-      </div>
+      {gate.kind === 'top_up' ? (
+        <AddCreditAction reason={gate.reason} />
+      ) : (
+        <div className="flex flex-col gap-2">
+          <Link to="/new" className={cn(buttonVariants(), 'h-16 w-full gap-3 text-lg')}>
+            <Plus aria-hidden="true" className="size-6" />
+            New estimate
+          </Link>
+          <p className="text-muted-foreground text-sm">
+            Tap the microphone on your keyboard and talk through the job, or type it.
+          </p>
+        </div>
+      )}
 
       {/*
        * Under the main action, so the next job is still the first thing he sees, and one card at

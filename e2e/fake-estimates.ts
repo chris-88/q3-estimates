@@ -42,6 +42,8 @@ export type EstimatesWorld = {
     salesConfigured: boolean
     /** Publish answers 402 whatever the summary says (balance spent elsewhere meanwhile). */
     refusePublish: boolean
+    /** credit_summary answers 500. */
+    summaryFails: boolean
     /** Per-estimate charge (docs/backend.md): free, held, charged or not_held; absent = not sent. */
     charges: Map<string, string>
     ledger: {
@@ -84,6 +86,7 @@ export function newEstimatesWorld(): EstimatesWorld {
       freeRemaining: 3,
       salesConfigured: false,
       refusePublish: false,
+      summaryFails: false,
       charges: new Map(),
       ledger: [],
     },
@@ -217,6 +220,7 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
   })
   await page.route('**/rest/v1/rpc/credit_summary', (route) => {
     const c = ew.credits
+    if (c.summaryFails) return json(route, 500, { code: 'XX000', message: 'down' })
     return json(route, 200, {
       balanceMicros: c.availableMicros + c.reservedMicros,
       reservedMicros: c.reservedMicros,
