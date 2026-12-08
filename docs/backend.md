@@ -757,6 +757,24 @@ ignore them):
   version number.
 - `responseLabel(answer, optionName?)` reads `chose` as "Chose <option name>", or "Chose an option"
   without a name (`quote_summaries().option_name`, or the view's option for this link).
+- **Option rounding v2** (`basic-plus5-plus10-euro-under-1000-rising-v2`, the reviewer's top
+  defect): when the basic is under €1,000 all three options round to the nearest €1 (half up), so
+  +5% and +10% hold on small jobs (€100 gives €100 / €105 / €110; €150 gives €150 / €158 / €165;
+  €999 gives €999 / €1,049 / €1,099); from €1,000 the €10 / €50 rule stands (€1,000 gives €1,000
+  / €1,050 / €1,100; €4,213.69 still gives €4,200 / €4,400 / €4,650). The band follows the basic;
+  the keep-apart step is €1 in the small band (a €3 job gives €3 / €4 / €5). Versions stored
+  under v1 keep their figures and `ruleVersion`; nothing is recalculated.
+- Each option (`optionPrices`, `buildEstimateOptions`, and stored with new versions) carries
+  `stepCents` (the rounded step over the rounded basic) and `actualPct` (the real uplift to one
+  decimal), so the label can say "+5%, €5 more" or "+5.3%, €8 more" as it is. Options stored
+  before have no `actualPct`.
+- Deposits: small-band prices are whole euros, not tens, so 10% may have cents (a €105 option
+  states €10.50). Use the server's `deposit` (above), not 10% of a price worked out on the phone.
+- **A phone on the round 15 bundle** during the update works out small-job options under v1 and
+  confirms, say, €100 / €120; the server answers `409 price_changed` with `{ lowerCents: 10000,
+upperCents: 11000 }`, the send screen shows "The price worked out on our side is €100 – €110",
+  and the second tap sends the v2 options (its rows above still show the old middle price until
+  the app reloads). From a €1,000 basic both rules agree, so nothing changes there.
 
 ## States
 

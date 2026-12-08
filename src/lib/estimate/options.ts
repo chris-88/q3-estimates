@@ -98,7 +98,10 @@ export type EstimateOptionItem = OptionWords & {
   priceCents: number
   /** The rounded step over the basic ("€500 more"); 0 for the basic. */
   stepCents: number
+  /** The rule's uplift (0, 5, 10). */
   upliftPct: number
+  /** Round 15c: the real uplift after rounding, to one decimal ("+5.3%"). */
+  actualPct: number
 }
 
 /** What is stored with the version and shown to the tradesman. */
@@ -117,7 +120,6 @@ export function buildEstimateOptions(
   trade: string,
 ): EstimateOptions {
   const prices = optionPrices(basicCents)
-  const basic = prices[0]!.cents
   return {
     ruleVersion: OPTION_RULE_VERSION,
     copyVersion: OPTION_COPY_VERSION,
@@ -131,8 +133,9 @@ export function buildEstimateOptions(
         points: w.points,
         exactCents: p.exactCents,
         priceCents: p.cents,
-        stepCents: p.cents - basic,
+        stepCents: p.stepCents,
         upliftPct: OPTION_UPLIFT_PCT[p.key],
+        actualPct: p.actualPct,
       }
     }),
   }
@@ -153,6 +156,7 @@ export const EstimateOptionsSchema = z.looseObject({
       priceCents: z.number(),
       stepCents: z.number().optional(),
       upliftPct: z.number().optional(),
+      actualPct: z.number().optional(),
     }),
   ),
 })
