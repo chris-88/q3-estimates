@@ -830,6 +830,35 @@ trade, { rule, materialsCents })` puts `depositRule` on the options and `deposit
 - New fields: `depositRule` on `public-estimate-view`, `public-quote` and the choose answer's
   `quote`; `deposit_pct`, `deposit_mode` on `quote_summaries()`.
 
+### A chosen quote's link lifetime (round 17)
+
+Chris, 2026-12-09 (vault `q3-estimates-three-options-brief` v1.4.0, "Ruled by Chris"); migration
+`20261209120000_chosen_quote_lifetime`.
+
+- **What was wrong:** an estimate link expires 30 days after sending (`share_links.expires_at`),
+  while a chosen quote is good for 30 days from the choice, and the customer can reach that quote
+  only through the estimate link (its own token is given to nobody). A choice on day 25 left the
+  quote unreachable from day 30.
+- **The rule, in one place** (`private.chosen_quote_read_until(valid_until)` = good-until + 30
+  days): when a choice creates the quote, the estimate link's `expires_at` moves out to the end of
+  that day, Europe/Dublin (never earlier than it was). Links chosen on before were moved once by
+  the migration. Nothing else changes: an unanswered estimate link still expires 30 days after
+  sending; withdrawing or revising still closes it; the link already holds its final answer, so no
+  new answer can be given (`conflict` with the stored one).
+- **What the customer's reads return in the extended window:** exactly what they return on a live
+  link. `public-estimate`: the landing with `response` (`answer: 'chose'`, `optionKey`) and the
+  `quote` notice. `public-estimate-view`: the estimate, `presentation`, `options`, `depositRule`,
+  `response`, `quote`, and `earlierResponse` where it applies. `public-quote { estimateToken }`:
+  status `quote` with the price, the scope, `origin: 'customer_choice'`, `option`, `deposit`,
+  `depositRule` and `response` (`accepted`) **until 30 days after good-until**, not only until
+  good-until: a quote the customer chose does not read as `expired` in that window. After it, the
+  link expires and reads `not_available` (with `answered` and the contact, round 13d). The `link`
+  preview keeps working in the window. Hand-sent quotes are unchanged: they read `expired` after
+  good-until.
+- **For the app builder:** no new fields. Show the chosen quote read-only from `public-quote
+{ estimateToken }` whenever it answers `quote`; the good-until date may be in the past in this
+  window (say so rather than hide the quote).
+
 ## States
 
 `ESTIMATE_STATES` (`src/lib/estimate/state.ts`, mirrored by `private.next_state` in SQL):
