@@ -225,6 +225,21 @@ export const CreditSummarySchema = z.looseObject({
   pricePerEstimateMicros: micros.optional(),
   /** Round 5: whole estimates the available balance covers (null when the price is 0). */
   estimatesCovered: z.number().int().nullable().optional(),
+  /**
+   * Round 17: the level straight after the last top-up (null before any): `estimatesCoveredAfter`
+   * is the free estimates left then plus what the credit then covered at today's price (so,
+   * unlike estimatesCovered, it includes free ones; compare it with freeDraftsRemaining +
+   * estimatesCovered). A record of that moment; cap the ring at full.
+   */
+  lastTopUp: z
+    .looseObject({
+      at: z.string(),
+      estimatesCoveredAfter: z.number().int(),
+      freeLeftAfter: z.number().int().optional(),
+      availableMicrosAfter: z.number().optional(),
+    })
+    .nullable()
+    .optional(),
   // `salesEnabled` (boolean, round 4) passes through this loose schema untyped: the app already
   // reads it as boolean | null (absent on an older server), so it is not declared here.
   /** One entry per estimate with processed usage, newest first. A malformed entry is dropped. */

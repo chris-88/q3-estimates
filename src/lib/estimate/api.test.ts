@@ -120,6 +120,14 @@ describe('function contracts', () => {
       true,
     )
     expect(s.estimates[0]?.reservedMicros).toBe(44_600)
+    // Round 17: the level at the last top-up, null before any; an older server sends none.
+    const topUp = CreditSummarySchema.parse({
+      ...s,
+      lastTopUp: { at: '2026-12-09T10:00:00Z', estimatesCoveredAfter: 21, freeLeftAfter: 1 },
+    })
+    expect(topUp.lastTopUp?.estimatesCoveredAfter).toBe(21)
+    expect(CreditSummarySchema.parse({ ...s, lastTopUp: null }).lastTopUp).toBeNull()
+    expect(s.lastTopUp).toBeUndefined()
   })
 
   it('checkout answers include payments_not_configured', () => {
