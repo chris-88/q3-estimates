@@ -253,7 +253,7 @@ the body from `error.context` (a `Response`).
 | 413    | `too_large`            | body over the function's limit                                                            |
 | 422    | `not_publishable`      | publish: body has `missing` (see `canPublish`)                                            |
 | 429    | `rate_limited`         | too many calls; `reason`: `hourly` or `daily` (process), `daily_sends` (publish, round 5) |
-| 502    | `ai_failed`            | provider or validation failure; body has `reason`; nothing billable                       |
+| 422    | `ai_failed`            | provider or validation failure; body has `reason`; nothing billable (502 before round 20) |
 | 500    | `server_error`         | unexpected; logged by code only                                                           |
 
 ### `process` (signed in)
@@ -973,7 +973,7 @@ mock panels 3 and 4. Migration `20261209220000_quote_email`.
 - **Errors:** `400 bad_email` (the address is not usable); `200 not_available` (unknown,
   withdrawn or replaced link, or a quote the page cannot show, including an expired one; a chosen
   quote reads in its extended window as the page does); `409 email_limit` (3 sends for this link
-  already); `502 email_not_sent` (the relay refused it, for example a 550, or mail is not set up;
+  already); `422 email_not_sent` (the relay refused it, for example a 550, or mail is not set up;
   nothing was sent, so do not say "Sent"); `429 rate_limited` (20 an hour per hashed address);
   `400 bad_request`.
 - **The email** is built on the server from the stored quote, never from what the client sends:
@@ -1005,6 +1005,23 @@ mock panels 3 and 4. Migration `20261209220000_quote_email`.
   Share; `not_available` as the page does.
 - Import `PublicQuoteEmailRequestSchema`, `PublicQuoteEmailResponseSchema`, `QUOTE_EMAIL_LIMIT`
   from `src/lib/estimate`. New error codes: `bad_email`, `email_limit`, `email_not_sent`.
+
+## No 502 or 504 with a code (round 20 fix)
+
+Cloudflare, in front of `api.chrisquinn.ie`, replaces an origin 502 or 504 with its own HTML page
+without the CORS headers, so the browser sees a network failure and the app says "check your
+connection" instead of reading the code. A function never answers 502, 504 or 52x with a code the
+app reads; the app reads the `error` code, never the status, so moving a status is safe.
+
+- **Changed:** `public-quote-email` `email_not_sent` 502 → **422**; `process` `ai_failed` 502 →
+  **422** (the app sends `ai_failed` to Review, but a network failure keeps him on the screen, so
+  the 502 was taking the wrong path); `checkout` `server_error` on a Stripe failure 502 → **500**
+  (the same code as any unexpected failure).
+- **Left:** `house-status` and `enquiry-prefill` `bridge_unavailable` **503**: Cloudflare passes an
+  origin 503 through, and the app treats `bridge_unavailable` and a dropped connection the same way
+  (it carries on), so nothing would change either way. `server_error` **500** everywhere: passed
+  through, and the app's fallback for anything it cannot read is `server_error` anyway.
+  `stripe-webhook` 500: Stripe reads only the status (and retries), not a browser.
 
 ## States
 

@@ -134,7 +134,7 @@ Deno.test('schema-invalid model output fails the operation without charging', as
     extractor: fakeExtractor({ ...MODEL_OUTPUT, stated_total: -5 }),
     transcriber: null,
   })
-  assertEquals(res, { status: 502, body: { reason: 'invalid_extraction', error: 'ai_failed' } })
+  assertEquals(res, { status: 422, body: { reason: 'invalid_extraction', error: 'ai_failed' } })
   assertEquals(db.ops.get(OP)?.status, 'failed')
 })
 
@@ -146,7 +146,7 @@ Deno.test('a provider error is a typed failure', async () => {
     extractor: fakeExtractor(MODEL_OUTPUT, true),
     transcriber: null,
   })
-  assertEquals(res.status, 502)
+  assertEquals(res.status, 422)
   assertEquals(db.ops.get(OP)?.error, 'provider_error')
 })
 
@@ -183,7 +183,7 @@ Deno.test('failed audio is kept for the retry window, not deleted', async () => 
       audioEnabled: true,
     },
   )
-  assertEquals(res.status, 502)
+  assertEquals(res.status, 422)
   assertEquals(storage.removed, [])
   assert(storage.audio.has(path))
 })

@@ -47,7 +47,7 @@ export async function handlePublicQuoteEmail(
   if (!read || read.state !== 'live') return ok(NOT_AVAILABLE)
   const snapshot = QuoteSnapshotSchema.safeParse(read.snapshot)
   if (!snapshot.success) return ok(NOT_AVAILABLE)
-  if (!deps.mailer) return fail('email_not_sent', 502)
+  if (!deps.mailer) return fail('email_not_sent', 422)
   if (!(await deps.db.claimQuoteEmail(linkId, QUOTE_EMAIL_LIMIT))) return fail('email_limit', 409)
 
   const mail = quoteCopyEmail(email, {
@@ -63,7 +63,7 @@ export async function handlePublicQuoteEmail(
   } catch (e) {
     const reason = e instanceof SmtpError ? `${e.code}${e.reason ? `: ${e.reason}` : ''}` : 'error'
     console.error('quote copy email failed:', maskReply([reason], [email]))
-    return fail('email_not_sent', 502)
+    return fail('email_not_sent', 422)
   }
   return ok({ status: 'sent', maskedEmail: maskEmail(email) })
 }
