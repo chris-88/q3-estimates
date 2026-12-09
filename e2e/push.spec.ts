@@ -216,6 +216,8 @@ test('Home, after the first send: the card once, then never again', async ({ pag
   await stubPush(page)
   ew.estimates.push(draft(A, { range_pct: 10 }))
   seedRangeSend(ew, world, A)
+  // Gone out to the customer (shared from the share step), not merely "Link created".
+  Object.assign(ew.estimates[0]!, { state: 'shared' })
   await signIn(page)
   const card = page.getByRole('region', { name: 'Get told when a customer answers' })
   await expect(card).toBeVisible()
@@ -227,10 +229,23 @@ test('Home, after the first send: the card once, then never again', async ({ pag
   await expect(card).toHaveCount(0)
 })
 
+test('Home: no card while the only estimate is at Link created', async ({ page }) => {
+  await stubPush(page)
+  ew.estimates.push(draft(A, { range_pct: 10 }))
+  seedRangeSend(ew, world, A)
+  await signIn(page)
+  await expect(page.getByText('Link created')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Get told when a customer answers' })).toHaveCount(
+    0,
+  )
+})
+
 test('Home card: Turn on asks only after the tap, and saves', async ({ page }) => {
   await stubPush(page)
   ew.estimates.push(draft(A, { range_pct: 10 }))
   seedRangeSend(ew, world, A)
+  // Gone out to the customer (shared from the share step), not merely "Link created".
+  Object.assign(ew.estimates[0]!, { state: 'shared' })
   await signIn(page)
   expect(await page.evaluate(() => Notification.permission)).toBe('default')
   const card = page.getByRole('region', { name: 'Get told when a customer answers' })

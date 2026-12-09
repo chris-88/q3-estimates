@@ -414,13 +414,7 @@ export function ChosenQuote({
   }, [takeFocus])
   const { business, option } = view
   const plan = view.plan ?? null
-  const steps = nextSteps(
-    business.name,
-    option.name,
-    view.depositRule,
-    view.depositCents,
-    plan !== null,
-  )
+  const steps = nextSteps(business.name, option.name, view.depositRule, view.depositCents, plan)
   // In the extended window (round 17) the good-until date may have passed: say so, never hide it.
   const [today] = useState(() => dublinDate(new Date()))
   const lapsed = view.validUntil < today
@@ -434,11 +428,13 @@ export function ChosenQuote({
       />
       <div className="flex flex-col gap-1">
         <h1 ref={heading} tabIndex={-1} className="text-section font-medium">
-          Here is your quote
+          <span className="print:hidden">Here is your quote</span>
+          <span className="hidden print:inline">Quote</span>
         </h1>
         <p className="text-muted-foreground text-sm">
           Quote {view.quoteNumber} · {formatDay(view.quotedOn)} · {view.jobTitle}
         </p>
+        <p className="text-sm">{choseLine(option.name, view.answeredAt)}</p>
       </div>
       <section
         aria-labelledby={`${id}-price`}
@@ -473,12 +469,11 @@ export function ChosenQuote({
         </ol>
       </section>
       {plan && <HowYoudPay lines={plan} />}
-      <div className="bg-soft border-action flex flex-col gap-1 rounded-md border-l-4 p-4">
-        <p className="font-medium">{choseLine(option.name, view.answeredAt)}</p>
-        {view.message && (
+      {view.message && (
+        <div className="bg-soft border-action rounded-md border-l-4 p-4">
           <p className="break-words whitespace-pre-line">Your message: “{view.message}”</p>
-        )}
-      </div>
+        </div>
+      )}
       <section className="flex flex-col gap-2">
         <h2 className="text-base font-medium">What's included</h2>
         <ul className="flex flex-col gap-1.5 pl-5">

@@ -138,11 +138,16 @@ test('€10,000 at 10% over 6 weeks: 1,000 / 4,250 / 4,750, from the editor to t
     page.getByText('4 weeks or less: the deposit, then the balance when the job is finished.'),
   ).toBeVisible()
   await weeks(page).fill('6')
-  const plan = page.getByText('Payment plan', { exact: true })
+  // One compact table: the options as columns, the payments as rows (review 10 grade).
+  const plan = page.getByRole('table', { name: 'Payment plan' })
   await expect(plan).toBeVisible()
-  const result = page.getByRole('region', { name: 'Price result' })
-  await expect(result).toContainText(
-    'StandardDeposit to get a start date€1,000Halfway through the job€4,250When the job is finished€4,750',
+  await expect(plan.getByRole('columnheader')).toHaveText(['Standard', 'Upgraded', 'Premium'])
+  await expect(plan.getByRole('row', { name: /^Deposit/ })).toHaveText('Deposit€1,000€1,050€1,100')
+  await expect(plan.getByRole('row', { name: /^Halfway/ })).toHaveText(
+    'Halfway€4,250€4,462.50€4,675',
+  )
+  await expect(plan.getByRole('row', { name: /^When finished/ })).toHaveText(
+    'When finished€4,750€4,987.50€5,225',
   )
   await plan.evaluate((el) => el.scrollIntoView({ block: 'start' }))
   await expectNoSidewaysScroll(page)
@@ -170,9 +175,16 @@ test('€10,000 at 10% over 6 weeks: 1,000 / 4,250 / 4,750, from the editor to t
   await both(page, 'confirm-6-weeks')
   await page.getByRole('button', { name: 'Send: I choose Standard' }).click()
   await expect(page.getByRole('heading', { name: 'Here is your quote' })).toBeFocused()
+  // The deposit, the start date, then the rest as the plan sets out (review 10 grade).
   await expect(
-    page.getByText("Pay Pat Sample Plumbing as set out under How you'd pay. They'll tell you how."),
-  ).toBeVisible()
+    page.getByRole('region', { name: 'What happens next' }).getByRole('listitem'),
+  ).toHaveText([
+    'Pat Sample Plumbing has been told you chose Standard, and will be in touch.',
+    "Pay the 10% deposit of €1,000 to Pat Sample Plumbing. They'll tell you how.",
+    'Agree a start date with them.',
+    "Pay the rest as set out under How you'd pay.",
+  ])
+  await expect(page.getByText(/^You chose Standard on \d+ \w+ at \d\d:\d\d\.$/)).toBeVisible()
   await expect(pay(page)).toContainText('Halfway through the job€4,250')
   await both(page, 'chosen-6-weeks', true)
   await page.emulateMedia({ media: 'print' })
@@ -219,9 +231,9 @@ test('materials on a detailed job, prefilled from the labour days', async ({ pag
   await expect(page.getByText(/From your 5 days of labour\./)).toBeVisible()
   await page.getByRole('radio', { name: 'The cost of materials' }).check()
   await weeks(page).fill('6')
-  await expect(page.getByRole('region', { name: 'Price result' })).toContainText(
-    'PremiumDeposit to get a start date€1,200Halfway through the job€1,608.75When the job is finished€1,841.25',
-  )
+  const table = page.getByRole('table', { name: 'Payment plan' })
+  await expect(table.getByRole('row', { name: /^Deposit/ })).toHaveText('Deposit€1,200€1,200€1,200')
+  await expect(table.getByRole('row', { name: /^When finished/ })).toContainText('€1,841.25')
   await both(page, 'editor-materials')
   const token = await sendFromCheck(page, A)
   await view(page, token)
@@ -269,4 +281,53 @@ test('a read with no plan behaves as before', async ({ page }) => {
   await page.getByRole('button', { name: 'Send: I choose Standard' }).click()
   await expect(pay(page)).toHaveCount(0)
   await expect(page.getByText(/^Pay the 10% deposit of €1,000 to/)).toBeVisible()
+})
+
+test('what happens next follows the deposit rule with a plan (review 10 grade)', async ({
+  page,
+}) => {
+  const other = '88888888-8888-4888-8888-888888888883'
+  ew.estimates.push(
+    draft(A, { single_inputs: { centralCents: 1000000 } }),
+    draft(other, { single_inputs: { centralCents: 1000000 }, customer_name: 'Liam Sample' }),
+  )
+  await signIn(page)
+  const steps = () => page.getByRole('region', { name: 'What happens next' }).getByRole('listitem')
+
+  // A short job (3 weeks): deposit, start date, then the rest.
+  await page.goto(`/#/estimates/${A}/edit`)
+  await weeks(page).fill('3')
+  const short = await sendFromCheck(page, A)
+  await view(page, short)
+  await page.getByRole('button', { name: 'Choose Standard' }).click()
+  await page.getByRole('button', { name: 'Send: I choose Standard' }).click()
+  await expect(steps()).toHaveText([
+    'Pat Sample Plumbing has been told you chose Standard, and will be in touch.',
+    "Pay the 10% deposit of €1,000 to Pat Sample Plumbing. They'll tell you how.",
+    'Agree a start date with them.',
+    "Pay the rest as set out under How you'd pay.",
+  ])
+  // The print heading reads "Quote".
+  await page.emulateMedia({ media: 'print' })
+  expect(await page.getByRole('heading', { level: 1 }).innerText()).toBe('Quote')
+  await settle(page)
+  await snap(page, 'print-quote-heading', true)
+  await page.emulateMedia({ media: 'screen' })
+  expect(await page.getByRole('heading', { level: 1 }).innerText()).toBe('Here is your quote')
+
+  // 0% on a long job: no deposit step; the first payment is halfway.
+  await page.goto(`/#/estimates/${other}/edit`)
+  await page.getByRole('slider', { name: /percentage of the option chosen/i }).fill('0')
+  await weeks(page).fill('6')
+  const zero = await sendFromCheck(page, other)
+  await view(page, zero)
+  await page.getByRole('button', { name: 'Choose Standard' }).click()
+  await page.getByRole('button', { name: 'Send: I choose Standard' }).click()
+  await expect(steps()).toHaveText([
+    'Pat Sample Plumbing has been told you chose Standard, and will be in touch.',
+    'Agree a start date with them.',
+    "Pay the rest as set out under How you'd pay.",
+  ])
+  await settle(page)
+  await snap(page, 'steps-zero-long', true)
 })
