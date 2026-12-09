@@ -19,6 +19,7 @@ import {
 import { formatEuroWhole } from '@/lib/pricing'
 import { nextSteps, type DepositRule } from '@/lib/deposit'
 import { KeepCopy } from '@/components/keep-copy'
+import type { QuoteKey } from '@/api/quotes'
 import { HowYoudPay } from '@/components/plan-view'
 import type { PlanLine } from '@/lib/plan'
 import { dublinDate } from '@/lib/estimate'
@@ -402,10 +403,13 @@ export function ChosenQuote({
   view,
   conflict = false,
   takeFocus = false,
+  quoteKey,
 }: {
   view: ChosenView
   conflict?: boolean
   takeFocus?: boolean
+  /** Round 20: how "Email me a copy" names this quote (the estimate's token). */
+  quoteKey?: QuoteKey
 }) {
   const id = useId()
   const heading = useRef<HTMLHeadingElement>(null)
@@ -455,7 +459,7 @@ export function ChosenQuote({
       {conflict && (
         <p className="text-muted-foreground text-sm">This estimate was already answered.</p>
       )}
-      <KeepCopy title={`Your quote from ${business.name}`} />
+      <KeepCopy title={`Your quote from ${business.name}`} quoteKey={quoteKey} />
       <section aria-labelledby={`${id}-next`} className="flex flex-col gap-2">
         <h2 id={`${id}-next`} className="text-title font-medium">
           What happens next
