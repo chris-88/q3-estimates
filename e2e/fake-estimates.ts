@@ -70,6 +70,8 @@ export type EstimatesWorld = {
     refusePublish: boolean
     /** credit_summary answers 500. */
     summaryFails: boolean
+    /** credit_summary's `lastTopUp`: null before any top-up. */
+    lastTopUp: { at: string; estimatesCoveredAfter: number; freeLeftAfter?: number } | null
     /** Per-estimate charge (docs/backend.md): free, held, charged or not_held; absent = not sent. */
     charges: Map<string, string>
     ledger: {
@@ -132,6 +134,7 @@ export function newEstimatesWorld(): EstimatesWorld {
       salesConfigured: false,
       refusePublish: false,
       summaryFails: false,
+      lastTopUp: null,
       charges: new Map(),
       ledger: [],
     },
@@ -309,6 +312,8 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       salesEnabled: c.salesConfigured,
       pricePerEstimateMicros: PRICE,
       estimatesCovered: Math.floor(c.availableMicros / PRICE),
+      // Round 19: the level straight after the last top-up (null before any).
+      lastTopUp: c.lastTopUp,
       estimates: ew.estimates.map((e) => {
         const charge = ew.house ? 'house' : (c.charges.get(e.id) ?? 'not_sent')
         return {

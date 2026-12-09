@@ -54,8 +54,9 @@ test('credits with payments off: top-ups open soon, nothing dead left on screen'
     created_at: '2026-11-30T10:00:00Z',
   })
   await signIn(page)
-  const balance = page.getByRole('link', { name: /€2\.50/ })
-  await expect(balance).toContainText('3 free estimates left')
+  // Round 19: the ring beside the account button: 3 free plus 2 the credit covers.
+  const balance = page.getByRole('link', { name: '5 estimates left. Credit' })
+  await expect(balance).toHaveText('5')
   await balance.click()
 
   await expect(page.getByRole('heading', { name: 'Credit' })).toBeVisible()
@@ -150,7 +151,7 @@ test('Credits catches up by itself while something is held, then stops asking', 
   ew.credits.availableMicros = 29_990_000
   ew.credits.reservedMicros = 1_000_000
   await signIn(page)
-  await page.getByRole('link', { name: /€29\.99/ }).click()
+  await page.getByRole('link', { name: /estimates left\. Credit$/ }).click()
   const held = page.getByText('€1.00 held for estimates sent but not opened yet.')
   await expect(held).toBeVisible()
   // The customer opens the estimate and the server settles; nothing is tapped here.

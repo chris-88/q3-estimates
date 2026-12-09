@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { UserRound } from 'lucide-react'
 import { HouseContext } from '@/house-context'
 import { useUpdateWaiting } from '@/pwa'
+import { CreditRing } from '@/components/credit-ring'
 
 function Wordmark({ to }: { to: string }) {
   return (
@@ -83,6 +84,7 @@ export function AppLayout({
       <header className="max-w-form mx-auto flex w-full items-center justify-between px-4 py-3">
         <Wordmark to="/home" />
         <HouseBadge />
+        {settings && <CreditRing />}
         {settings && <HeaderLinks />}
       </header>
       <main className="max-w-form mx-auto flex w-full flex-1 flex-col gap-6 px-4 pb-12">
