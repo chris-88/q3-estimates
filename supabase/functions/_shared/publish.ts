@@ -114,7 +114,7 @@ export async function handlePublish(
       quote.centralCents,
       req.options?.words ?? defaultOptionWords(trade),
       trade,
-      { rule, materialsCents },
+      { rule, materialsCents, jobWeeks: req.jobWeeks ?? null },
     )
   }
   // The figures the trader confirmed: the range, or with options the basic and top prices.

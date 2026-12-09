@@ -176,6 +176,7 @@ export function createDb(): Db {
                 pct: v.deposit_pct == null ? null : Number(v.deposit_pct),
                 cents: Number(v.deposit_cents),
               },
+        paymentPlan: v.payment_plan ?? null,
         depositMode:
           v.deposit_cents == null ? null : v.deposit_mode === 'materials' ? 'materials' : 'percent',
         response: resp

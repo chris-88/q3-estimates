@@ -198,6 +198,8 @@ export type QuoteRead = {
   deposit?: { pct: number | null; cents: number } | null
   /** Round 16: the deposit's rule ('percent' or 'materials'); null without a deposit. */
   depositMode?: string | null
+  /** Round 17: the payment plan stored on the quote (null on hand quotes and older ones). */
+  paymentPlan?: unknown
 }
 
 /** Round 14: what the quote answer email needs. */

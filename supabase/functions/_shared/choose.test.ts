@@ -459,3 +459,33 @@ Deno.test('round 16: the email states the deposit as the rule does; none at zero
   assert(zero.includes('Next: agree a start date.'))
   assert(!zero.includes('deposit'))
 })
+
+Deno.test(
+  'round 17: a 6-week job stores each option plan, and the view and the choice return it',
+  async () => {
+    const db = setup()
+    const token = tokenOf((await publish(db, { jobWeeks: 6 })).body)
+    const stored = db.published[0]!.options as ReturnType<typeof buildEstimateOptions>
+    assertEquals(stored.jobWeeks, 6)
+    // €4,200 at 10%: 420 / (4,200 - 420 - 210) / 2 = 1,785 / 1,995
+    assertEquals(stored.items[0]!.plan.lines, [
+      { key: 'deposit', cents: 42_000 },
+      { key: 'halfway', cents: 178_500 },
+      { key: 'completion', cents: 199_500 },
+    ])
+    db.storedOptions.set(ESTIMATE, stored)
+    const view = (
+      await handlePublicView(req(), { token }, { db, storage: null, addressSecret: 's' })
+    ).body as {
+      options: { plan: unknown }[]
+    }
+    assertEquals(view.options[0]!.plan, stored.items[0]!.plan)
+    const chose = (
+      await handlePublicChoose(req(), { token, choice: 'basic' }, { db, addressSecret: 's', now })
+    ).body as {
+      quote: { plan: unknown }
+    }
+    assertEquals(chose.quote.plan, stored.items[0]!.plan)
+    assertEquals((await publish(setup(), { jobWeeks: 6.3 })).status, 400)
+  },
+)
