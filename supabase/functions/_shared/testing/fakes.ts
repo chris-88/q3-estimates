@@ -510,6 +510,13 @@ export class FakeDb implements Db {
       quote: c.quote,
     })
   }
+  // Round 17: push. Tests replace these; by default nothing to push.
+  pushClaim(_kind: string, _ref: string): Promise<import('../push.ts').PushInfo | null> {
+    return Promise.resolve(null)
+  }
+  pushResult(_subscriptionId: string, _status: number) {
+    return Promise.resolve()
+  }
   emailErrors = new Map<string, string>()
   noteResponseEmailError(responseId: string, error: string) {
     this.emailErrors.set(responseId, error)

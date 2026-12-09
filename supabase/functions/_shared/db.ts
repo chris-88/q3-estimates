@@ -259,7 +259,9 @@ export function createDb(): Db {
       const [r] = await q`select private.push_claim(${kind}, ${ref}) as p`
       const v = r?.p as Record<string, unknown> | null
       if (!v) return null
-      const subs = Array.isArray(v.subscriptions) ? (v.subscriptions as Record<string, unknown>[]) : []
+      const subs = Array.isArray(v.subscriptions)
+        ? (v.subscriptions as Record<string, unknown>[])
+        : []
       return {
         estimateId: String(v.estimate_id),
         customerName: (v.customer_name as string | null) ?? null,

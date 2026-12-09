@@ -912,6 +912,52 @@ estimatesCovered`.
   ledger has no refund event; a manual adjustment after a top-up is not folded back in, so the
   ring should be capped at full.
 
+## Push notifications (round 17)
+
+Vault `q3-estimates-push-brief`; migration `20261209200000_push`. Standard web push (VAPID, RFC
+8292; aes128gcm, RFC 8291) from the functions with WebCrypto only, through the phone's own push
+service. Email is unchanged; a push is extra.
+
+- **Subscriptions** (`public.push_subscriptions`): one row per browser endpoint, owned by the user
+  who saved it (a phone that changes hands moves to its new user). The owner reads his own rows
+  (`id, endpoint, user_agent, created_at, last_sent_at, last_status`; not the keys); nobody writes
+  them directly. Endpoints are accepted only on the push services' hosts (`fcm.googleapis.com`,
+  `*.push.apple.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`), https only.
+- **Subscribe** (signed in): RPC `save_push_subscription(p_endpoint, p_p256dh, p_auth,
+p_user_agent default null) returns uuid` with the values of the browser's
+  `PushSubscription.toJSON()` (`endpoint`, `keys.p256dh`, `keys.auth`, base64url). Saving again
+  updates the row. Subscribe in the app with `applicationServerKey` = `VITE_VAPID_PUBLIC_KEY`.
+- **Unsubscribe**: RPC `remove_push_subscription(p_endpoint) returns integer`, and the app calls
+  `subscription.unsubscribe()` itself.
+- **What sends one** (after the customer's action has been answered, never delaying it; each event
+  at most once, `private.push_events`): the first view of an estimate link (only while the first
+  view is under ten minutes old), an answer to an estimate (`wants_quote`, `declined`, `chose`),
+  and an answer to a quote (`accepted`, `declined`). Q3's own estimates push to the staff member
+  who sent them, the same way.
+- **Payload** (JSON, encrypted): `{ title, body, estimateId, url }`; `url` is
+  `/#/estimates/<estimateId>`, the job screen. Titles (`PUSH_COPY`,
+  `supabase/functions/_shared/push.ts`): "Aoife opened your estimate", "Aoife would like a quote",
+  "Aoife said no to your estimate", "Aoife chose Upgraded: €10,000", "Aoife accepted your quote:
+  €9,800", "Aoife said no to your quote", else "Aoife answered"; `body` is the job title (or "Open
+  the job"). Only the first name (else "Your customer"); no surname or contact.
+- **Results**: a 404 or 410 from the push service removes the subscription; any other status is
+  kept in `last_status` (and `last_sent_at` on success).
+- **Keys** (functions env): `Q3E_VAPID_PUBLIC_KEY` (base64url raw uncompressed P-256 public key,
+  65 bytes, 87 characters), `Q3E_VAPID_PRIVATE_KEY` (base64url raw private scalar, 32 bytes, 43
+  characters), `Q3E_VAPID_SUBJECT` (`mailto:` or `https:`), exactly as `npx web-push
+generate-vapid-keys` prints the first two. Any unset or malformed: nothing is claimed or sent.
+
+### For the app builder (round 17, push)
+
+- Register the service worker's `push` handler to show `title` and `body` (tag by `estimateId`)
+  and its `notificationclick` to open `url` in the app (focus an open window if there is one).
+- Turn on: `Notification.requestPermission()` after his tap, then
+  `registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })`, then
+  `save_push_subscription` with the subscription's endpoint and keys. Turn off:
+  `remove_push_subscription(endpoint)` and `subscription.unsubscribe()`. "On" for this phone means
+  its endpoint is among his `push_subscriptions` rows.
+- A payload field this build does not know is ignored; without `url`, open Home.
+
 ## States
 
 `ESTIMATE_STATES` (`src/lib/estimate/state.ts`, mirrored by `private.next_state` in SQL):

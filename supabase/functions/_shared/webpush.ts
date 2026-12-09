@@ -12,7 +12,10 @@ export type PushSubscription = { endpoint: string; p256dh: string; auth: string 
 const enc = new TextEncoder()
 
 export function b64urlDecode(text: string): Uint8Array<ArrayBuffer> {
-  const b64 = text.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(text.length / 4) * 4, '=')
+  const b64 = text
+    .replace(/-/g, '+')
+    .replace(/_/g, '/')
+    .padEnd(Math.ceil(text.length / 4) * 4, '=')
   return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
 }
 
@@ -37,7 +40,12 @@ export function validVapid(config: VapidConfig): boolean {
   try {
     const pub = b64urlDecode(config.publicKey)
     const d = b64urlDecode(config.privateKey)
-    return pub.length === 65 && pub[0] === 4 && d.length === 32 && /^(mailto:|https:)/.test(config.subject)
+    return (
+      pub.length === 65 &&
+      pub[0] === 4 &&
+      d.length === 32 &&
+      /^(mailto:|https:)/.test(config.subject)
+    )
   } catch {
     return false
   }
@@ -62,7 +70,11 @@ async function signingKey(config: VapidConfig) {
 }
 
 /** The VAPID JWT for a push service's origin, good for 12 hours. */
-export async function vapidJwt(config: VapidConfig, audience: string, now = new Date()): Promise<string> {
+export async function vapidJwt(
+  config: VapidConfig,
+  audience: string,
+  now = new Date(),
+): Promise<string> {
   const header = b64urlEncode(enc.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })))
   const claims = b64urlEncode(
     enc.encode(
@@ -75,12 +87,21 @@ export async function vapidJwt(config: VapidConfig, audience: string, now = new 
   )
   const input = `${header}.${claims}`
   const signature = new Uint8Array(
-    await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, await signingKey(config), enc.encode(input)),
+    await crypto.subtle.sign(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      await signingKey(config),
+      enc.encode(input),
+    ),
   )
   return `${input}.${b64urlEncode(signature)}`
 }
 
-async function hkdf(salt: Uint8Array<ArrayBuffer>, ikm: Uint8Array<ArrayBuffer>, info: Uint8Array<ArrayBuffer>, bytes: number) {
+async function hkdf(
+  salt: Uint8Array<ArrayBuffer>,
+  ikm: Uint8Array<ArrayBuffer>,
+  info: Uint8Array<ArrayBuffer>,
+  bytes: number,
+) {
   const key = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits'])
   return new Uint8Array(
     await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, key, bytes * 8),
@@ -105,16 +126,31 @@ export async function encryptPayload(
       'deriveBits',
     ])) as CryptoKeyPair)
   const asPublic = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))
-  const uaKey = await crypto.subtle.importKey('raw', uaPublic, { name: 'ECDH', namedCurve: 'P-256' }, false, [])
+  const uaKey = await crypto.subtle.importKey(
+    'raw',
+    uaPublic,
+    { name: 'ECDH', namedCurve: 'P-256' },
+    false,
+    [],
+  )
   const ecdh = new Uint8Array(
     await crypto.subtle.deriveBits({ name: 'ECDH', public: uaKey }, pair.privateKey, 256),
   )
-  const ikm = await hkdf(authSecret, ecdh, concat(enc.encode('WebPush: info\0'), uaPublic, asPublic), 32)
+  const ikm = await hkdf(
+    authSecret,
+    ecdh,
+    concat(enc.encode('WebPush: info\0'), uaPublic, asPublic),
+    32,
+  )
   const cek = await hkdf(salt, ikm, enc.encode('Content-Encoding: aes128gcm\0'), 16)
   const nonce = await hkdf(salt, ikm, enc.encode('Content-Encoding: nonce\0'), 12)
   const key = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt'])
   const cipher = new Uint8Array(
-    await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, concat(payload, new Uint8Array([2]))),
+    await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv: nonce },
+      key,
+      concat(payload, new Uint8Array([2])),
+    ),
   )
   const header = new Uint8Array(21)
   header.set(salt, 0)

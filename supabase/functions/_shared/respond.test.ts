@@ -542,3 +542,23 @@ Deno.test('13d: the view carries an earlier version answer only when there is on
   >
   assert(!('earlierResponse' in landing), 'not on the landing')
 })
+
+Deno.test(
+  'round 17: every view hands the link to the push hook (the claim keeps only a first view)',
+  async () => {
+    const { token, deps } = await setup()
+    const seen: string[] = []
+    await handlePublicView(
+      req(),
+      { token },
+      { ...deps, afterAnyView: (id: string) => void seen.push(id) },
+    )
+    assertEquals(seen, [ESTIMATE])
+    await handlePublicView(
+      req(),
+      { token: randomToken() },
+      { ...deps, afterAnyView: (id: string) => void seen.push(id) },
+    )
+    assertEquals(seen.length, 1, 'nothing for an unknown link')
+  },
+)
