@@ -287,6 +287,10 @@ export interface Db {
   earlierResponse(linkId: string): Promise<{ answer: string; answeredAt: string } | null>
   /** Round 13d: a dead link's answer and sender contact, or null (live, unanswered, unknown). */
   answeredDeadLink(tokenHash: string): Promise<AnsweredDeadLink | null>
+  /** Round 17: push. Claim an event once and read what the notification needs (null: none). */
+  pushClaim(kind: string, ref: string): Promise<import('./push.ts').PushInfo | null>
+  /** What the push service answered (404 and 410 remove the subscription). */
+  pushResult(subscriptionId: string, status: number): Promise<void>
   /** Round 15: three options. */
   firstTrade(owner: string): Promise<string | null>
   /** The stored options of a link's version, or null for a range estimate. */

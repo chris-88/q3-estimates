@@ -255,6 +255,31 @@ export function createDb(): Db {
         where l.id = ${linkId}`
       return r?.options ?? null
     },
+    async pushClaim(kind, ref) {
+      const [r] = await q`select private.push_claim(${kind}, ${ref}) as p`
+      const v = r?.p as Record<string, unknown> | null
+      if (!v) return null
+      const subs = Array.isArray(v.subscriptions)
+        ? (v.subscriptions as Record<string, unknown>[])
+        : []
+      return {
+        estimateId: String(v.estimate_id),
+        customerName: (v.customer_name as string | null) ?? null,
+        jobTitle: (v.job_title as string | null) ?? null,
+        answer: (v.answer as string | null) ?? null,
+        optionName: (v.option_name as string | null) ?? null,
+        priceCents: v.price_cents == null ? null : Number(v.price_cents),
+        subscriptions: subs.map((s) => ({
+          id: String(s.id),
+          endpoint: String(s.endpoint),
+          p256dh: String(s.p256dh),
+          auth: String(s.auth),
+        })),
+      }
+    },
+    async pushResult(subscriptionId, status) {
+      await q`select private.push_result(${subscriptionId}, ${status})`
+    },
     async firstTrade(owner) {
       const [r] =
         await q`select trades[1] as t from public.trader_profiles where owner_id = ${owner}`

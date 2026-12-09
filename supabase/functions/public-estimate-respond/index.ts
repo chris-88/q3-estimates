@@ -5,8 +5,9 @@
 import { error, serveJson } from '../_shared/http.ts'
 import { deliverOutbox } from '../_shared/house.ts'
 import { notifyAnswer } from '../_shared/notify.ts'
+import { notifyPush } from '../_shared/push.ts'
 import { handlePublicRespond } from '../_shared/public.ts'
-import { addressSecret, afterResponse, bridge, db, mailer } from '../_shared/runtime.ts'
+import { addressSecret, afterResponse, bridge, db, mailer, vapid } from '../_shared/runtime.ts'
 
 const serve = serveJson('public-estimate-respond', 16_000, (body, req) =>
   handlePublicRespond(req, body, {
@@ -16,6 +17,7 @@ const serve = serveJson('public-estimate-respond', 16_000, (body, req) =>
     afterAnswer: ({ responseId, estimateId }) =>
       afterResponse(async () => {
         await notifyAnswer(db(), mailer(), responseId)
+        await notifyPush(db(), vapid(), 'answer', responseId)
         await deliverOutbox(db(), bridge(), { estimateId })
       }),
   }),
