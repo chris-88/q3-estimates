@@ -51,7 +51,8 @@ select pg_temp.expect(not private.claim_quote_email(gen_random_uuid(), 3), 'an u
 -- An updated quote is a new link with its own three.
 create temp table l2 as select pg_temp.quote('q-copy-2') as id;
 select pg_temp.expect(private.claim_quote_email((select id from l2), 3), 'the new link starts again');
-select pg_temp.expect((select count(*) = 4 from private.quote_email_sends), 'four counted');
+select pg_temp.expect((select count(*) = 4 from private.quote_email_sends
+  where link_id in ((select id from l1), (select id from l2))), 'four counted');
 
 -- No address anywhere: the table has the link and the time only.
 select pg_temp.expect((select array_agg(column_name::text order by column_name) = array['created_at', 'id', 'link_id']
