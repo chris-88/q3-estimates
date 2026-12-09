@@ -130,7 +130,7 @@ Deno.test('the address appears in no stored row and no log line', async () => {
       token,
       email: TO,
     })
-    assertEquals(refused.status, 502)
+    assertEquals(refused.status, 422)
     assertEquals(refused.body, { error: 'email_not_sent' })
   } finally {
     console.error = original

@@ -134,6 +134,6 @@ export async function handleProcess(
     const code = e instanceof AiError ? e.code : 'provider_error'
     await deps.db.failAi(operationId, code, e instanceof AiError ? { ...usage, ...e.usage } : usage)
     console.error('process: operation failed:', code)
-    return fail('ai_failed', 502, { reason: code })
+    return fail('ai_failed', 422, { reason: code })
   }
 }

@@ -33,7 +33,7 @@ describe('emailCopy', () => {
   it.each([
     [400, { error: 'bad_email' }, 'bad_address'],
     [409, { error: 'email_limit' }, 'limit'],
-    [502, { error: 'email_not_sent' }, 'not_sent'],
+    [422, { error: 'email_not_sent' }, 'not_sent'],
     [429, { error: 'rate_limited' }, 'rate_limited'],
     [404, { error: 'not_found' }, 'unavailable'],
     [200, { status: 'not_available' }, 'unavailable'],

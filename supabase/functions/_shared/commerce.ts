@@ -53,7 +53,7 @@ export async function handleCheckout(
     })
   } catch (e) {
     console.error('checkout: stripe failed:', e instanceof Error ? e.message : 'unknown')
-    return fail('server_error', 502)
+    return fail('server_error', 500)
   }
   await deps.db.attachCheckoutSession(order.orderId, session.id, session.livemode)
   return ok({ status: 'checkout_created', orderId: order.orderId, url: session.url })

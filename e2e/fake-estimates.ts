@@ -104,7 +104,7 @@ export type EstimatesWorld = {
   emailCalls: Record<string, unknown>[]
   /** Sends per quote link (a send the relay refuses still counts, as on the server). */
   emailSends: Record<string, number>
-  /** The relay refuses the message (502 email_not_sent), as it does for example.com on live. */
+  /** The relay refuses the message (422 email_not_sent), as it does for example.com on live. */
   emailRelayRefuses: boolean
   /** An older server without the function (404). */
   noEmailFunction: boolean
@@ -938,7 +938,7 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       const sends = ew.emailSends[ql.token] ?? 0
       if (sends >= 3) return json(route, 409, { error: 'email_limit' })
       ew.emailSends[ql.token] = sends + 1
-      if (ew.emailRelayRefuses) return json(route, 502, { error: 'email_not_sent' })
+      if (ew.emailRelayRefuses) return json(route, 422, { error: 'email_not_sent' })
       const at = email.lastIndexOf('@')
       return json(route, 200, { status: 'sent', maskedEmail: `${email[0]}••••${email.slice(at)}` })
     }
