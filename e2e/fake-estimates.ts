@@ -97,6 +97,9 @@ export type EstimatesWorld = {
   olderServer: boolean
   /** A server from before the payment plan (round 19): no plan in any read. */
   planless: boolean
+  /** Round 19: push_subscriptions, his rows (endpoint and keys as saved). */
+  pushRows: { endpoint: string; p256dh: string; auth: string }[]
+  pushCalls: { name: string; body: Record<string, unknown> }[]
 }
 
 export function newEstimatesWorld(): EstimatesWorld {
@@ -149,6 +152,8 @@ export function newEstimatesWorld(): EstimatesWorld {
     viewExtra: null,
     olderServer: false,
     planless: false,
+    pushRows: [],
+    pushCalls: [],
   }
 }
 
@@ -391,6 +396,32 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
     )
   })
   // estimate_responses: the owner reads; nobody writes but the function (round 13).
+  // Round 19: push subscriptions (the owner reads his rows; writes only through the RPCs).
+  await page.route('**/rest/v1/push_subscriptions**', (route) => {
+    if (route.request().method() !== 'GET') return json(route, 403, { code: '42501' })
+    return json(
+      route,
+      200,
+      ew.pushRows.map((r) => ({ endpoint: r.endpoint })),
+    )
+  })
+  await page.route('**/rest/v1/rpc/save_push_subscription', (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>
+    ew.pushCalls.push({ name: 'save', body })
+    const endpoint = String(body.p_endpoint)
+    if (!/^https:\/\/(fcm\.googleapis\.com|[^/]+\.push\.apple\.com)\//.test(endpoint))
+      return json(route, 400, { code: '22023', message: 'endpoint' })
+    ew.pushRows = ew.pushRows.filter((r) => r.endpoint !== endpoint)
+    ew.pushRows.push({ endpoint, p256dh: String(body.p_p256dh), auth: String(body.p_auth) })
+    return json(route, 200, crypto.randomUUID())
+  })
+  await page.route('**/rest/v1/rpc/remove_push_subscription', (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>
+    ew.pushCalls.push({ name: 'remove', body })
+    const before = ew.pushRows.length
+    ew.pushRows = ew.pushRows.filter((r) => r.endpoint !== body.p_endpoint)
+    return json(route, 200, before - ew.pushRows.length)
+  })
   await page.route('**/rest/v1/estimate_version_options**', (route) => {
     if (route.request().method() !== 'GET') return json(route, 403, { code: '42501' })
     return json(

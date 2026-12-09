@@ -50,6 +50,8 @@ jobs:
           # Baked into the public bundle at build time. Anon key only — never service_role.
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          # Web push's public key (round 19); optional: without it notifications hide.
+          VITE_VAPID_PUBLIC_KEY: ${{ vars.VITE_VAPID_PUBLIC_KEY }}
         run: npm run build
 
       - name: Configure Pages

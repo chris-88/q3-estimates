@@ -11,6 +11,7 @@ import { chosenName, useEstimateOptions } from '@/api/options'
 import { choiceChipLabel, optionPricesLine, summaryChoice } from '@/lib/options'
 import { formatEuroWhole } from '@/lib/pricing'
 import { InstallHint, installHintDue } from '@/components/install-hint'
+import { PushCard, usePushCardDue } from '@/components/notifications'
 import { AppLayout } from '@/components/layout'
 import { buttonVariants } from '@/components/ui/button'
 import { useEstimateHistory } from '@/api/estimates'
@@ -161,6 +162,9 @@ export function HomePage() {
   const quotes = useQuoteSummaries(sender.kind === 'business')
   const fresh = history.data ? cardItems(unseen(responses.data ?? []), quotes.data ?? []) : []
   const answersAbove = fresh.length > 0 && answersCardAbove(fresh)
+  const sentOne = (history.data ?? []).some((e) => e.estimate.current_version_id !== null)
+  // Round 19: once, after the first send, while he can turn notifications on.
+  const pushDue = usePushCardDue(sentOne)
   const needsPicks =
     sender.kind === 'business' &&
     profile.data !== undefined &&
@@ -172,7 +176,6 @@ export function HomePage() {
       </AppLayout>
     )
   }
-  const sentOne = (history.data ?? []).some((e) => e.estimate.current_version_id !== null)
   return (
     <AppLayout>
       <div className="flex items-start justify-between gap-3 pt-2">
@@ -209,6 +212,8 @@ export function HomePage() {
         !answersAbove && <AnswersCard items={fresh} entries={history.data ?? []} />
       ) : installDue ? (
         <InstallHint />
+      ) : pushDue ? (
+        <PushCard />
       ) : (
         sender.kind === 'business' && sentOne && <AfterFirstSendCard userId={user.id} />
       )}
