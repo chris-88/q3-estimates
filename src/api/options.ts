@@ -18,6 +18,7 @@ import {
 } from '@/lib/estimate'
 import { isOptionKey } from '@/lib/options'
 import { readDepositRule, type DepositRule } from '@/lib/deposit'
+import { readPlan, type PlanLine } from '@/lib/plan'
 import { supabase } from '@/lib/supabase'
 import { toApiError } from './errors'
 
@@ -38,6 +39,8 @@ export type PublicOption = {
   priceCents: number
   /** Round 15c: the deposit a pick states, from the server (null from an older one). */
   depositCents: number | null
+  /** Round 19: the payment plan for this option, from the server (null: none, as today). */
+  plan: PlanLine[] | null
 }
 
 export type ViewRead = {
@@ -69,6 +72,7 @@ export function offeredOptions(raw: unknown): PublicOption[] | null {
             points: parsed.data.points,
             priceCents: parsed.data.priceCents,
             depositCents: depositCents(parsed.data.deposit),
+            plan: readPlan((o as { plan?: unknown }).plan),
           },
         ]
       : []
@@ -164,9 +168,11 @@ export async function sendChoice(
 export type StoredOptions = {
   versionId: string
   estimateId: string
-  items: { key: string; name: string; priceCents: number }[]
+  items: { key: string; name: string; priceCents: number; plan: PlanLine[] | null }[]
   /** Round 16: the deposit rule sent with this version (null: before round 16, 10%). */
   depositRule: DepositRule | null
+  /** Round 19: the job length sent (null: none given; undefined: a version from before). */
+  jobWeeks: number | null | undefined
 }
 
 /** His options estimates as sent, for the chips ("Chose Upgraded"). A bad row is dropped. */
@@ -196,7 +202,12 @@ export function useEstimateOptions(enabled = true) {
               key: i.key,
               name: i.name,
               priceCents: i.priceCents,
+              plan: readPlan((i as { plan?: unknown }).plan),
             })),
+            jobWeeks: (() => {
+              const w = (r.options as { jobWeeks?: unknown } | null)?.jobWeeks
+              return typeof w === 'number' ? w : w === null ? null : undefined
+            })(),
             depositRule: readDepositRule(
               (r.options as { depositRule?: unknown } | null)?.depositRule,
             ),

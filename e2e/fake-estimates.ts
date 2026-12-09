@@ -95,6 +95,8 @@ export type EstimatesWorld = {
   viewExtra: Record<string, unknown> | null
   /** A server from before round 16: no deposit rule in any read. */
   olderServer: boolean
+  /** A server from before the payment plan (round 19): no plan in any read. */
+  planless: boolean
 }
 
 export function newEstimatesWorld(): EstimatesWorld {
@@ -146,6 +148,7 @@ export function newEstimatesWorld(): EstimatesWorld {
     chooseFails: null,
     viewExtra: null,
     olderServer: false,
+    planless: false,
   }
 }
 
@@ -617,7 +620,11 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
               result.quote.centralCents,
               parsed.options?.words ?? defaultOptionWords(trade),
               trade,
-              { rule: rule ?? undefined, materialsCents },
+              {
+                rule: rule ?? undefined,
+                materialsCents,
+                jobWeeks: parsed.jobWeeks ?? null,
+              },
             )
           })()
         : null
@@ -660,7 +667,13 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         ew.versionOptions.push({
           version_id: version.id,
           estimate_id: e.id,
-          options: sentOptions as unknown as Record<string, unknown>,
+          // An older server (before the payment plan) stores none.
+          options: (ew.planless
+            ? {
+                ...sentOptions,
+                items: sentOptions.items.map(({ plan: _plan, ...item }) => item),
+              }
+            : sentOptions) as unknown as Record<string, unknown>,
         })
       const t = token()
       const expiresAt = new Date(Date.now() + 30 * 86_400_000).toISOString()
@@ -918,6 +931,7 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         deposit:
           q.deposit_cents != null ? { pct: q.deposit_pct ?? null, cents: q.deposit_cents } : null,
         ...(ew.olderServer ? {} : { depositRule: quoteRuleRead(q) }),
+        paymentPlan: q.payment_plan ?? null,
       })
     }
 
@@ -1048,6 +1062,7 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
                 points: i.points,
                 priceCents: i.priceCents,
                 deposit: i.deposit,
+                plan: i.plan ?? null,
                 ...(ew.viewExtra ? { newer: 'field' } : {}),
               })),
             }
@@ -1087,6 +1102,7 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         validUntil: q.valid_until,
         option: q.option,
         deposit: { pct: q.deposit_pct, cents: q.deposit_cents },
+        plan: q.payment_plan ?? null,
         ...(ew.olderServer ? {} : { depositRule: quoteRuleRead(q) }),
       })
       const answerOf = (row: Record<string, unknown>) => ({
@@ -1160,6 +1176,8 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         origin: 'customer_choice',
         option: { key: item.key, name: item.name, summary: item.summary, points: item.points },
         deposit_cents: deposit.cents,
+        // Round 19: the chosen option's plan, copied to the automatic quote.
+        payment_plan: item.plan ?? null,
         deposit_pct: deposit.pct,
         deposit_mode: quoteRule.mode,
         snapshot: {

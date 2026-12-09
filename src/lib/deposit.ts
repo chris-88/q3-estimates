@@ -77,9 +77,13 @@ export function nextSteps(
   optionName: string,
   rule: DepositRule | null,
   cents: number | null,
+  /** Round 19: with a payment plan, the payments are its lines; the steps point to them. */
+  withPlan = false,
 ): string[] {
   const told = `${business} has been told you chose ${optionName}, and will be in touch.`
   const date = 'Agree a start date with them.'
+  if (withPlan)
+    return [told, `Pay ${business} as set out under How you'd pay. They'll tell you how.`, date]
   if (noDeposit(rule, cents)) return [told, date]
   const amount = cents === null ? '' : ` of ${formatAmount(cents)}`
   const pay =

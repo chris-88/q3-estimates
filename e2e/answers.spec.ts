@@ -103,7 +103,9 @@ async function openAsCustomer(page: Page, token: string) {
 }
 
 const settle = (page: Page) =>
-  page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+  page.evaluate(() =>
+    Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))),
+  )
 
 test('a yes with a message: the customer, then the tradesman, then the card clears', async ({
   page,

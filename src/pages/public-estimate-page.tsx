@@ -6,6 +6,7 @@ import { readPublicQuote } from '@/api/quotes'
 import { readEstimateView, type ChooseOutcome } from '@/api/options'
 import { ChosenQuote, OptionChoice, type ChosenView } from '@/components/option-choice'
 import { readDepositRule, type DepositRule } from '@/lib/deposit'
+import { readPlan } from '@/lib/plan'
 import { AnsweredBlock, CustomerAnswer } from '@/components/customer-answer'
 import { QuoteScreen } from '@/pages/public-quote-page'
 import { ContactBlock, Shell, loadProblemText, useNoIndex } from '@/components/public-shell'
@@ -315,6 +316,7 @@ function chosenFromAnswer(
     validUntil: quote.validUntil,
     option: quote.option,
     depositCents: quote.deposit.cents,
+    plan: readPlan((quote as { plan?: unknown }).plan),
     // The quote's own rule when the server returns it, else this version's.
     depositRule: readDepositRule((quote as { depositRule?: unknown }).depositRule) ?? viewRule,
     answeredAt: response.answeredAt,
@@ -364,6 +366,7 @@ function Reopened({
           validUntil: q.validUntil,
           option,
           depositCents: data.deposit?.cents ?? null,
+          plan: readPlan(data.paymentPlan),
           depositRule,
           answeredAt: stored.answeredAt,
           message: stored.message,

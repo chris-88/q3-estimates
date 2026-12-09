@@ -117,7 +117,9 @@ async function sendQuote(page: Page, id: string, euros: string): Promise<string>
 }
 
 const settle = (page: Page) =>
-  page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+  page.evaluate(() =>
+    Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))),
+  )
 
 test('a quote end to end: send, the customer accepts, he sees it', async ({ page }) => {
   ew.estimates.push(draft(A))

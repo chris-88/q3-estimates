@@ -298,6 +298,8 @@ export function usePublish() {
       options?: { trade: string; words: OptionWords[] }
       /** Round 16: the deposit rule (absent: 10%, as before). */
       deposit?: DepositRule
+      /** Round 19: the job length in weeks (null or absent: 4 weeks or less). */
+      jobWeeks?: number | null
     }) => callTraderFunction('publish', request, PublishResponseSchema),
     onSuccess: (_data, request) => {
       void queryClient.invalidateQueries({ queryKey: estimateKey(request.estimateId) })

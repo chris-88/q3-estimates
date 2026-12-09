@@ -90,7 +90,9 @@ async function signIn(page: Page, email = 'trader@example.com') {
 }
 
 const settle = (page: Page) =>
-  page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+  page.evaluate(() =>
+    Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))),
+  )
 
 const result = (page: Page) => page.getByRole('region', { name: 'Price result' })
 

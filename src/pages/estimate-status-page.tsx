@@ -236,6 +236,11 @@ export function EstimateStatusPage() {
           phone={row.customer_phone}
           email={row.customer_email}
           choiceMessage={answer?.answer === 'chose' ? answer.message : null}
+          choicePlan={
+            (sentOptions?.items ?? []).find(
+              (i) => i.key === (answer as Record<string, unknown> | null)?.option_key,
+            )?.plan ?? null
+          }
         />
       )}
       {quotes.isError && (
