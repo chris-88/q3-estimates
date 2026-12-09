@@ -159,7 +159,7 @@ export function AnswersCard({
   }
   const nextStep = (item: CardItem) =>
     item.choice
-      ? `${item.choice.quoteNumber ? `Quote ${item.choice.quoteNumber} has been sent. ` : ''}${choiceNextLine(item.choice.depositRule, item.choice.depositCents)}`
+      ? `${item.choice.quoteNumber ? `They have quote ${item.choice.quoteNumber} on their link. ` : ''}${choiceNextLine(item.choice.depositRule, item.choice.depositCents)}`
       : item.kind === 'quote'
         ? item.answer === 'accepted'
           ? QUOTE_NEXT_STEP

@@ -128,8 +128,13 @@ export function optionsExplainer(taxLabel: string): string {
 export const chooseHeading = (name: string, priceCents: number) =>
   `Choose ${name} for ${formatEuroWhole(priceCents)}?`
 
-export const chooseQuoteLine = (business: string) =>
-  `You'll get a quote from ${business} at this price straight away.`
+/** The confirm's promise (round 18): the quote is this page, and it can be kept. */
+export const CHOOSE_QUOTE_LINE =
+  'Your quote at this price shows on this page as soon as you send. You can keep a copy.'
+
+/** With no deposit, the confirm still says who gets in touch. */
+export const noDepositLine = (business: string) =>
+  `${business} will be in touch to agree a start date.`
 
 /**
  * The deposit line (the first sentence is bold on the page), or null when there is no deposit.
@@ -198,7 +203,7 @@ export function traderChoiceLine(
   quoteNumber: string,
 ): string {
   const who = firstName(customerName) ?? 'Your customer'
-  return `${who} chose ${optionName ?? 'an option'}: ${formatAmount(priceCents)}. Quote ${quoteNumber} has been sent.`
+  return `${who} chose ${optionName ?? 'an option'}: ${formatAmount(priceCents)}. They have quote ${quoteNumber} on their link.`
 }
 
 /** "Next: take the 25% deposit (€2,500) and agree a start date.", by his rule. */

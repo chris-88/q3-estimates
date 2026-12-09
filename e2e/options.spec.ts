@@ -203,7 +203,9 @@ test('three options end to end: the words, the choice, the quote, the tradesman'
   await page.getByRole('button', { name: 'Choose Upgraded' }).click()
   await expect(page.getByRole('heading', { name: 'Choose Upgraded for €10,000?' })).toBeFocused()
   await expect(
-    page.getByText("You'll get a quote from Pat Sample Plumbing at this price straight away."),
+    page.getByText(
+      'Your quote at this price shows on this page as soon as you send. You can keep a copy.',
+    ),
   ).toBeVisible()
   await expect(
     page.locator('strong', {
@@ -226,12 +228,11 @@ test('three options end to end: the words, the choice, the quote, the tradesman'
   await expect(box).toContainText('VAT included')
   await expect(box).toContainText(/Good until \w{3} \d+ \w{3} \d{4}/)
   await expect(page.getByText(/^Quote Q-0001 · /)).toBeVisible()
-  await expect(page.locator('output').filter({ hasText: 'You chose Upgraded on' })).toBeFocused()
+  // Round 18: the page is the quote; focus goes to its heading.
+  await expect(page.getByRole('heading', { name: 'Here is your quote' })).toBeFocused()
   await expect(page.getByText(/^You chose Upgraded on \d+ \w+ at \d\d:\d\d\.$/)).toBeVisible()
   await expect(
-    page.getByText(
-      'A 10% deposit of €1,000 is required to get a start date. Pat Sample Plumbing will be in touch to arrange it.',
-    ),
+    page.getByText("Pay the 10% deposit of €1,000 to Pat Sample Plumbing. They'll tell you how."),
   ).toBeVisible()
   await expect(page.getByText(/<i>thanks<\/i>/)).toBeVisible()
   await expect(page.locator('main i')).toHaveCount(0)
@@ -247,7 +248,7 @@ test('three options end to end: the words, the choice, the quote, the tradesman'
   await view(page, token)
   await expect(page.getByRole('region', { name: 'Quote: Upgraded' })).toContainText('€10,000')
   await expect(page.getByText(/^You chose Upgraded on/)).toBeVisible()
-  await expect(page.getByText(/A 10% deposit of €1,000 is required/)).toBeVisible()
+  await expect(page.getByText(/Pay the 10% deposit of €1,000 to/)).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Upgraded means' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Choose an option' })).toHaveCount(0)
   await settle(page)
@@ -260,7 +261,7 @@ test('three options end to end: the words, the choice, the quote, the tradesman'
   })
   await expect(card).toBeVisible()
   await expect(card).toContainText(
-    'Quote Q-0001 has been sent. Next: take the 10% deposit (€1,000) and agree a start date.',
+    'They have quote Q-0001 on their link. Next: ring to take the 10% deposit (€1,000) and agree a start date.',
   )
   await expect(card.getByRole('button')).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'New estimate' })).toHaveCSS(
@@ -275,9 +276,11 @@ test('three options end to end: the words, the choice, the quote, the tradesman'
   await expect(card).toContainText('Open the job')
   await card.getByRole('link').click()
   const job = page.getByRole('region', {
-    name: 'Aoife chose Upgraded: €10,000. Quote Q-0001 has been sent.',
+    name: 'Aoife chose Upgraded: €10,000. They have quote Q-0001 on their link.',
   })
-  await expect(job).toContainText('Next: take the 10% deposit (€1,000) and agree a start date.')
+  await expect(job).toContainText(
+    'Next: ring to take the 10% deposit (€1,000) and agree a start date.',
+  )
   await expect(job).toContainText('Any day after 4.')
   await expect(job.getByRole('link', { name: 'Ring Aoife' })).toHaveCSS(
     'background-color',
@@ -365,7 +368,7 @@ test('a no on an options estimate, and the states of the choice', async ({ page 
   await page.getByRole('button', { name: 'Send: I choose Standard' }).click()
   await expect(page.getByText('This estimate was already answered.')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Quote: Premium' })).toContainText('€10,450')
-  await expect(page.getByText(/A 10% deposit of €1,045 is required/)).toBeVisible()
+  await expect(page.getByText(/Pay the 10% deposit of €1,045 to/)).toBeVisible()
 })
 
 test('a quote sent by hand first: the options give way to it', async ({ page }) => {
@@ -523,12 +526,12 @@ test('a €100 job: euro rounding, the real step, and the deposit from the serve
   await snap(page, 'customer-confirm-100', false)
   await page.getByRole('button', { name: 'Send: I choose Upgraded' }).click()
   await expect(page.getByRole('region', { name: 'Quote: Upgraded' })).toContainText('€105')
-  await expect(page.getByText(/A 10% deposit of €10\.50 is required/)).toBeVisible()
+  await expect(page.getByText(/Pay the 10% deposit of €10\.50 to/)).toBeVisible()
 
   // Reopened: the quote's origin, option and deposit come from the server, as stored.
   await view(page, token)
   await expect(page.getByRole('region', { name: 'Quote: Upgraded' })).toContainText('€105')
-  await expect(page.getByText(/A 10% deposit of €10\.50 is required/)).toBeVisible()
+  await expect(page.getByText(/Pay the 10% deposit of €10\.50 to/)).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Upgraded means' })).toBeVisible()
   await settle(page)
   await snap(page, 'customer-reopened-100', true)
@@ -540,7 +543,9 @@ test('a €100 job: euro rounding, the real step, and the deposit from the serve
   // The tradesman: the deposit as the server gives it.
   await page.goto('/#/home')
   const card = page.getByRole('region', { name: /chose Upgraded for Touch-up painting/ })
-  await expect(card).toContainText('Next: take the 10% deposit (€10.50) and agree a start date.')
+  await expect(card).toContainText(
+    'Next: ring to take the 10% deposit (€10.50) and agree a start date.',
+  )
 })
 
 test('a quote by a pick reads as one only when the server says so (origin)', async ({ page }) => {

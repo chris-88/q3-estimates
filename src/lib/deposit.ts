@@ -58,11 +58,35 @@ export function depositSentence(rule: DepositRule | null, cents: number | null):
 
 /** The tradesman's next step: "Next: take the 25% deposit (€2,500) and agree a start date." */
 export function depositNextLine(rule: DepositRule | null, cents: number | null): string {
-  if (noDeposit(rule, cents)) return 'Next: agree a start date.'
+  // Round 18 (UX review 10): his one action is ringing; it covers the deposit and the date.
+  if (noDeposit(rule, cents)) return 'Next: ring to agree a start date.'
   const amount = cents === null ? '' : ` (${formatAmount(cents)})`
-  if (rule?.mode === 'materials') return `Next: take the deposit${amount} and agree a start date.`
+  if (rule?.mode === 'materials')
+    return `Next: ring to take the deposit${amount} and agree a start date.`
   const pct = rule?.mode === 'percent' ? rule.pct : DEPOSIT_PCT
-  return `Next: take the ${pct}% deposit${amount} and agree a start date.`
+  return `Next: ring to take the ${pct}% deposit${amount} and agree a start date.`
+}
+
+/**
+ * The customer's "What happens next" after a choice (round 18; UX review 10, mock 2): told, the
+ * deposit (as his rule says; none at zero), then the start date. A list, so the payment plan can
+ * slot in later.
+ */
+export function nextSteps(
+  business: string,
+  optionName: string,
+  rule: DepositRule | null,
+  cents: number | null,
+): string[] {
+  const told = `${business} has been told you chose ${optionName}, and will be in touch.`
+  const date = 'Agree a start date with them.'
+  if (noDeposit(rule, cents)) return [told, date]
+  const amount = cents === null ? '' : ` of ${formatAmount(cents)}`
+  const pay =
+    rule?.mode === 'materials'
+      ? `Pay the deposit${amount} to ${business}. They'll tell you how.`
+      : `Pay the ${rule?.mode === 'percent' ? rule.pct : DEPOSIT_PCT}% deposit${amount} to ${business}. They'll tell you how.`
+  return [told, pay, date]
 }
 
 /** The deposit clause in the send confirm's commitment line. */

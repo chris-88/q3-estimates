@@ -9,14 +9,17 @@ import { RESPONSE_MESSAGE_MAX, type CustomerResponse, type OptionKey } from '@/l
 import {
   agreedBetween,
   chooseHeading,
-  chooseQuoteLine,
+  CHOOSE_QUOTE_LINE,
+  noDepositLine,
   choseLine,
   depositLine,
   optionsExplainer,
   sharedFirstPoint,
 } from '@/lib/options'
 import { formatEuroWhole } from '@/lib/pricing'
-import type { DepositRule } from '@/lib/deposit'
+import { nextSteps, type DepositRule } from '@/lib/deposit'
+import { KeepCopy } from '@/components/keep-copy'
+import { dublinDate } from '@/lib/estimate'
 import { quoteDate } from '@/lib/quotes'
 
 /*
@@ -204,11 +207,13 @@ export function OptionChoice({
           </h2>
           <p>{taxLabel}</p>
         </div>
-        <p>{chooseQuoteLine(business)}</p>
-        {deposit && (
+        <p>{CHOOSE_QUOTE_LINE}</p>
+        {deposit ? (
           <p>
             <strong className="font-bold">{deposit.required}</strong> {deposit.arrange}
           </p>
+        ) : (
+          <p>{noDepositLine(business)}</p>
         )}
         <p>{agreedBetween(business)}</p>
         <MessageBox
@@ -389,14 +394,17 @@ export function ChosenQuote({
   takeFocus?: boolean
 }) {
   const id = useId()
-  const block = useRef<HTMLOutputElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
-    if (takeFocus) block.current?.focus()
+    if (takeFocus) heading.current?.focus()
   }, [takeFocus])
   const { business, option } = view
-  const deposit = depositLine(view.depositRule, view.depositCents, business.name)
+  const steps = nextSteps(business.name, option.name, view.depositRule, view.depositCents)
+  // In the extended window (round 17) the good-until date may have passed: say so, never hide it.
+  const [today] = useState(() => dublinDate(new Date()))
+  const lapsed = view.validUntil < today
   return (
-    <article className="flex flex-col gap-6">
+    <article className="quote-print flex flex-col gap-6">
       <SenderMark
         name={business.name}
         logoUrl={business.logoUrl}
@@ -404,10 +412,12 @@ export function ChosenQuote({
         house={view.house === true}
       />
       <div className="flex flex-col gap-1">
+        <h1 ref={heading} tabIndex={-1} className="text-section font-medium">
+          Here is your quote
+        </h1>
         <p className="text-muted-foreground text-sm">
-          Quote {view.quoteNumber} · {formatDay(view.quotedOn)}
+          Quote {view.quoteNumber} · {formatDay(view.quotedOn)} · {view.jobTitle}
         </p>
-        <h1 className="text-section font-medium">{view.jobTitle}</h1>
       </div>
       <section
         aria-labelledby={`${id}-price`}
@@ -419,27 +429,34 @@ export function ChosenQuote({
         <p className="text-display font-bold">{formatEuroWhole(view.priceCents)}</p>
         <p className="font-medium">{view.taxLabel}</p>
         <p className="text-sm">Good until {quoteDate(view.validUntil)}</p>
+        {lapsed && (
+          <p className="text-sm">
+            That date has passed. Ring {business.name} to check the price still stands.
+          </p>
+        )}
       </section>
       {conflict && (
         <p className="text-muted-foreground text-sm">This estimate was already answered.</p>
       )}
-      <output
-        ref={block}
-        tabIndex={-1}
-        className="bg-soft border-action flex flex-col gap-1 rounded-md border-l-4 p-4"
-      >
-        <span className="block font-medium">{choseLine(option.name, view.answeredAt)}</span>
-        {deposit && (
-          <span className="block">
-            {deposit.required} {deposit.arrange}
-          </span>
-        )}
+      <KeepCopy title={`Your quote from ${business.name}`} />
+      <section aria-labelledby={`${id}-next`} className="flex flex-col gap-2">
+        <h2 id={`${id}-next`} className="text-title font-medium">
+          What happens next
+        </h2>
+        <ol className="flex flex-col gap-1.5 pl-6">
+          {steps.map((step) => (
+            <li key={step} className="list-decimal">
+              {step}
+            </li>
+          ))}
+        </ol>
+      </section>
+      <div className="bg-soft border-action flex flex-col gap-1 rounded-md border-l-4 p-4">
+        <p className="font-medium">{choseLine(option.name, view.answeredAt)}</p>
         {view.message && (
-          <span className="block break-words whitespace-pre-line">
-            Your message: “{view.message}”
-          </span>
+          <p className="break-words whitespace-pre-line">Your message: “{view.message}”</p>
         )}
-      </output>
+      </div>
       <section className="flex flex-col gap-2">
         <h2 className="text-base font-medium">What's included</h2>
         <ul className="flex flex-col gap-1.5 pl-5">

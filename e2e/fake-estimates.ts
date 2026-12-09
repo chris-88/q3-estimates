@@ -881,7 +881,13 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         })
       }
       const snap = q.snapshot as Record<string, unknown>
-      if (String(q.valid_until) < today())
+      // Round 17: a chosen quote reads as live until 30 days after its good-until date.
+      const readUntil = (() => {
+        const d = new Date(`${String(q.valid_until)}T12:00:00Z`)
+        d.setUTCDate(d.getUTCDate() + (q.origin === 'customer_choice' ? 30 : 0))
+        return d.toISOString().slice(0, 10)
+      })()
+      if (readUntil < today())
         return json(route, 200, {
           status: 'expired',
           quoteNumber: `Q-${String(q.quote_number).padStart(4, '0')}`,
@@ -1167,6 +1173,10 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         },
       }
       ew.quotes.push(quote)
+      // Round 17: the estimate link now lives until 30 days after the quote's good-until date.
+      const keepUntil = new Date(`${until}T23:59:59Z`)
+      keepUntil.setUTCDate(keepUntil.getUTCDate() + 30)
+      if (new Date(String(l.expires_at)) < keepUntil) l.expires_at = keepUntil.toISOString()
       // A token nobody is given: the page reads the quote through the estimate's own token.
       const qt = token()
       ew.quoteLinks.push({
