@@ -4,6 +4,8 @@ import { sendQuoteAnswer, type QuoteKey } from '@/api/quotes'
 import { Button } from '@/components/ui/button'
 import { RESPONSE_MESSAGE_MAX, type CustomerResponse } from '@/lib/estimate'
 import { acceptExplainer, quoteAnsweredLine, quoteNextLine } from '@/lib/quotes'
+import { DoneMark } from '@/components/next-steps'
+import { startDateStep } from '@/lib/progress'
 
 /*
  * The customer's answer to a quote (round 14; UX review 8, mock 6 and 7): "Accept the quote" or
@@ -31,10 +33,13 @@ export function QuoteAnsweredBlock({
   response,
   business,
   takeFocus = false,
+  startDate = null,
 }: {
   response: CustomerResponse
   business: string
   takeFocus?: boolean
+  /** Round 21: the start date the tradesman set on an accepted quote (a hand quote has no deposit). */
+  startDate?: string | null
 }) {
   const block = useRef<HTMLOutputElement>(null)
   useEffect(() => {
@@ -51,7 +56,14 @@ export function QuoteAnsweredBlock({
         <span className="block font-medium">
           {quoteAnsweredLine(response.answer, business, response.answeredAt)}
         </span>
-        {next && <span className="block">{next}</span>}
+        {response.answer === 'accepted' && startDate ? (
+          <span className="block">
+            <DoneMark />
+            {startDateStep(startDate)}
+          </span>
+        ) : (
+          next && <span className="block">{next}</span>
+        )}
         {response.message && (
           // Plain text as typed: React escapes it; CSS keeps the line breaks.
           <span className="block break-words whitespace-pre-line">
@@ -75,12 +87,14 @@ export function QuoteAnswer({
   business,
   figure,
   initial,
+  startDate = null,
 }: {
   quoteKey: QuoteKey
   business: string
   /** "€9,800, VAT included". */
   figure: string
   initial: CustomerResponse | null
+  startDate?: string | null
 }) {
   const id = useId()
   const [stage, setStage] = useState<Stage>(
@@ -113,6 +127,7 @@ export function QuoteAnswer({
           response={stage.response}
           business={business}
           takeFocus={stage.sent === true}
+          startDate={startDate}
         />
       </section>
     )

@@ -6,7 +6,8 @@ import { AnswersCard, answersCardAbove, cardItems } from '@/components/answers-c
 import { useEstimateResponses } from '@/api/responses'
 import { answeredDay, currentAnswer, unseen } from '@/lib/responses'
 import { jobChip } from '@/lib/quotes'
-import { useQuoteSummaries } from '@/api/quotes'
+import { summaryProgress, useQuoteSummaries } from '@/api/quotes'
+import { progressChip } from '@/lib/progress'
 import { chosenName, useEstimateOptions } from '@/api/options'
 import { choiceChipLabel, optionPricesLine, summaryChoice } from '@/lib/options'
 import { formatEuroWhole } from '@/lib/pricing'
@@ -90,12 +91,16 @@ function History() {
               )
             : null
           const auto = quote ? summaryChoice(quote) : null
-          const chip = jobChip(
-            quote?.state ?? null,
-            line.answer ? (chose ? choiceChipLabel(choiceName) : line.status) : null,
-            line.answer === 'wants_quote' || (chose && choiceName !== null),
-            auto?.automatic ? choiceChipLabel(auto.optionName) : null,
-          )
+          // Round 21: once he marks the deposit or sets a date, it reads in place of the choice.
+          const marked = quote && quoteShows ? progressChip(summaryProgress(quote)) : null
+          const chip = marked
+            ? { label: marked, tone: 'filled' as const }
+            : jobChip(
+                quote?.state ?? null,
+                line.answer ? (chose ? choiceChipLabel(choiceName) : line.status) : null,
+                line.answer === 'wants_quote' || (chose && choiceName !== null),
+                auto?.automatic ? choiceChipLabel(auto.optionName) : null,
+              )
           return (
             <li key={entry.estimate.id}>
               <Link
