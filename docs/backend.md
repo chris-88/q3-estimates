@@ -895,6 +895,23 @@ estimates are unchanged.
   `halfway` "Halfway through the job", `completion` and `balance` "When the job is finished" (the
   brief's wording); an unknown key reads as a plain amount.
 
+### The level at the last top-up (round 17)
+
+`credit_summary` adds `lastTopUp` (migration `20261209180000_last_top_up`, `private.last_top_up`):
+`null` before any top-up, else `{ at, estimatesCoveredAfter, freeLeftAfter, availableMicrosAfter }`.
+
+- The top-up is the latest `purchase` in the ledger; its credit is that purchase and the bonus
+  written with it (the founding bonus, in the same transaction). `at` is when it was credited.
+- `availableMicrosAfter` is the available credit straight after those rows (every earlier row,
+  holds included, plus the top-up). `freeLeftAfter` is the free estimates still left then (the
+  allowance less the estimates sent free before it). `estimatesCoveredAfter` = `freeLeftAfter` +
+  `availableMicrosAfter` divided by today's price per estimate, as `estimatesCovered` divides.
+  Unlike `estimatesCovered` it includes the free ones: compare it with `freeDraftsRemaining +
+estimatesCovered`.
+- It is a record of that moment: later holds, charges and adjustments do not change it. The
+  ledger has no refund event; a manual adjustment after a top-up is not folded back in, so the
+  ring should be capped at full.
+
 ## States
 
 `ESTIMATE_STATES` (`src/lib/estimate/state.ts`, mirrored by `private.next_state` in SQL):
