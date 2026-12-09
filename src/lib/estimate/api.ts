@@ -355,6 +355,8 @@ export const PublicViewResponseSchema = z.discriminatedUnion('status', [
     quote: z.object({ quoteNumber: z.string(), sentAt: z.string() }).optional(),
     /** Round 15: 'options' when the customer picks one of three (absent or 'range': as before). */
     presentation: z.string().optional(),
+    /** Round 16: the deposit rule (`mode` 'percent' with `pct`, or 'materials' with null). */
+    depositRule: z.object({ mode: z.string(), pct: z.number().nullable() }).optional(),
     /** Round 15: the three options (PublicOptionSchema), only with presentation 'options'. */
     options: z
       .array(
@@ -364,8 +366,11 @@ export const PublicViewResponseSchema = z.discriminatedUnion('status', [
           summary: z.string(),
           points: z.array(z.string()),
           priceCents: z.number(),
-          /** Round 15c: the deposit a pick of this option states (10% of priceCents). */
-          deposit: z.object({ pct: z.number(), cents: z.number() }).optional(),
+          /**
+           * Round 15c: the deposit a pick of this option states. Round 16: under the estimate's
+           * rule (`depositRule`); `pct` is null for the materials rule, and 0% gives 0.
+           */
+          deposit: z.object({ pct: z.number().nullable(), cents: z.number() }).optional(),
         }),
       )
       .optional(),

@@ -172,7 +172,12 @@ export function createDb(): Db {
         deposit:
           v.deposit_cents == null
             ? null
-            : { pct: Number(v.deposit_pct), cents: Number(v.deposit_cents) },
+            : {
+                pct: v.deposit_pct == null ? null : Number(v.deposit_pct),
+                cents: Number(v.deposit_cents),
+              },
+        depositMode:
+          v.deposit_cents == null ? null : v.deposit_mode === 'materials' ? 'materials' : 'percent',
         response: resp
           ? {
               answer: String(resp.answer),
@@ -295,8 +300,9 @@ export function createDb(): Db {
                   summary: string
                   points: string[]
                 },
-                depositPct: Number(qv.deposit_pct),
+                depositPct: qv.deposit_pct == null ? null : Number(qv.deposit_pct),
                 depositCents: Number(qv.deposit_cents),
+                depositMode: qv.deposit_mode === 'materials' ? 'materials' : 'percent',
               }
             : null,
         }
@@ -322,6 +328,8 @@ export function createDb(): Db {
         taxLabel: (v.tax_label as string | null) ?? null,
         quoteNumber: v.quote_number == null ? null : Number(v.quote_number),
         depositCents: v.deposit_cents == null ? null : Number(v.deposit_cents),
+        depositPct: v.deposit_pct == null ? null : Number(v.deposit_pct),
+        depositMode: (v.deposit_mode as string | null) ?? null,
       }
     },
     async nextStepForLink(linkId) {

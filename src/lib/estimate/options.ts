@@ -5,10 +5,14 @@
 // src/lib/pricing/options.ts. Shared by the app and the functions.
 import { z } from 'zod'
 import {
+  DEFAULT_DEPOSIT_RULE,
+  depositFor,
   OPTION_KEYS,
   OPTION_RULE_VERSION,
   OPTION_UPLIFT_PCT,
   optionPrices,
+  type DepositRule,
+  type OptionDeposit,
   type OptionKey,
 } from '../pricing/index.ts'
 import { PublishRequestSchema, TokenSchema } from './api.ts'
@@ -85,10 +89,45 @@ export type PublishOptions = z.input<typeof PublishOptionsSchema>
  * Without `presentation` (an older app) the estimate is sent as a range, as before. With
  * 'options' the confirmed figures are the rounded basic and top prices.
  */
+/**
+ * Round 16: the deposit rule on the publish. `{ mode: 'percent', pct }` (0 to 100 in steps of 5) or
+ * `{ mode: 'materials' }` (refused without a detailed price with materials above zero). Absent:
+ * 10%.
+ */
+export const DepositRuleSchema = z.discriminatedUnion('mode', [
+  z.object({
+    mode: z.literal('percent'),
+    pct: z
+      .number()
+      .int()
+      .min(0)
+      .max(100)
+      .refine((p) => p % 5 === 0, { message: 'step_5' }),
+  }),
+  z.object({ mode: z.literal('materials') }),
+])
+
 export const PublishWithOptionsRequestSchema = PublishRequestSchema.extend({
   presentation: z.enum(['range', 'options']).optional(),
   options: PublishOptionsSchema.optional(),
+  deposit: DepositRuleSchema.optional(),
 })
+
+/** The rule as returned on reads: `pct` is null for materials. Older versions read as 10%. */
+export const DepositRuleReadSchema = z.object({ mode: z.string(), pct: z.number().nullable() })
+export type DepositRuleRead = z.infer<typeof DepositRuleReadSchema>
+
+export function depositRuleRead(rule: DepositRule): DepositRuleRead {
+  return rule.mode === 'percent'
+    ? { mode: 'percent', pct: rule.pct }
+    : { mode: 'materials', pct: null }
+}
+
+/** A stored rule read back; anything missing or unreadable is the 10% every older version had. */
+export function readDepositRule(stored: unknown): DepositRule {
+  const parsed = DepositRuleSchema.safeParse(stored)
+  return parsed.success ? parsed.data : DEFAULT_DEPOSIT_RULE
+}
 export type PublishWithOptionsRequest = z.input<typeof PublishWithOptionsRequestSchema>
 
 export type EstimateOptionItem = OptionWords & {
@@ -102,6 +141,8 @@ export type EstimateOptionItem = OptionWords & {
   upliftPct: number
   /** Round 15c: the real uplift after rounding, to one decimal ("+5.3%"). */
   actualPct: number
+  /** Round 16: the deposit under the estimate's rule (`pct` null for materials). */
+  deposit: OptionDeposit
 }
 
 /** What is stored with the version and shown to the tradesman. */
@@ -110,20 +151,30 @@ export type EstimateOptions = {
   copyVersion: string
   /** The copy key the words started from. */
   trade: string
+  /** Round 16: the deposit rule chosen for this estimate. */
+  depositRule: DepositRule
   items: EstimateOptionItem[]
 }
 
 /** The three options at their prices, from the basic (centralCents) and the words. */
+/**
+ * The three options at their prices, from the basic (centralCents) and the words, with each
+ * option's deposit under `deposit.rule` (default 10%). `deposit.materialsCents` is the estimate's
+ * confirmed materials figure, needed for the materials rule.
+ */
 export function buildEstimateOptions(
   basicCents: number,
   words: OptionWords[],
   trade: string,
+  deposit: { rule?: DepositRule; materialsCents?: number | null } = {},
 ): EstimateOptions {
+  const rule = deposit.rule ?? DEFAULT_DEPOSIT_RULE
   const prices = optionPrices(basicCents)
   return {
     ruleVersion: OPTION_RULE_VERSION,
     copyVersion: OPTION_COPY_VERSION,
     trade: optionCopyTrade(trade),
+    depositRule: rule,
     items: prices.map((p) => {
       const w = words.find((o) => o.key === p.key)!
       return {
@@ -136,6 +187,7 @@ export function buildEstimateOptions(
         stepCents: p.stepCents,
         upliftPct: OPTION_UPLIFT_PCT[p.key],
         actualPct: p.actualPct,
+        deposit: depositFor(p.cents, rule, deposit.materialsCents ?? null),
       }
     }),
   }
@@ -146,6 +198,8 @@ export const EstimateOptionsSchema = z.looseObject({
   ruleVersion: z.string(),
   copyVersion: z.string(),
   trade: z.string(),
+  /** Round 16; absent on older versions (read them as 10% with readDepositRule). */
+  depositRule: z.unknown().optional(),
   items: z.array(
     z.looseObject({
       key: z.string(),
@@ -157,6 +211,7 @@ export const EstimateOptionsSchema = z.looseObject({
       stepCents: z.number().optional(),
       upliftPct: z.number().optional(),
       actualPct: z.number().optional(),
+      deposit: z.object({ pct: z.number().nullable(), cents: z.number() }).optional(),
     }),
   ),
 })
@@ -195,7 +250,9 @@ export const ChosenQuoteSchema = z.looseObject({
     summary: z.string(),
     points: z.array(z.string()),
   }),
-  deposit: z.object({ pct: z.number(), cents: z.number() }),
+  deposit: z.object({ pct: z.number().nullable(), cents: z.number() }),
+  /** Round 16: the rule the deposit follows. */
+  depositRule: z.object({ mode: z.string(), pct: z.number().nullable() }).optional(),
 })
 
 /** The stored answer with the option chosen (`chose`), or a no. */

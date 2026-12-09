@@ -190,6 +190,12 @@ async function present(read: QuoteRead, deps: PublicQuoteDeps) {
     origin: read.origin ?? 'trader',
     option: read.option ?? null,
     deposit: read.deposit ?? null,
+    depositRule: read.deposit
+      ? {
+          mode: read.depositMode ?? 'percent',
+          pct: read.depositMode === 'materials' ? null : read.deposit.pct,
+        }
+      : null,
   }
 }
 

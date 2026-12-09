@@ -48,7 +48,10 @@ export const CHOICE_COPY = {
   subject: (who: string, option: string, job: string) => `${who} chose ${option}: ${job}`,
   lead: (who: string, option: string, price: string, quote: string) =>
     `${who} chose ${option}: ${price}. Quote ${quote} has been sent.`,
-  next: (deposit: string) => `Next: take the 10% deposit (${deposit}) and agree a start date.`,
+  next: (deposit: string, pct: number | null) =>
+    pct === null
+      ? `Next: take the deposit (${deposit}) and agree a start date.`
+      : `Next: take the ${pct}% deposit (${deposit}) and agree a start date.`,
   noDeposit: 'Next: agree a start date.',
 } as const
 
@@ -95,7 +98,13 @@ function choiceEmail(r: ResponseEmail): Mail {
   const link = `${APP}/#/estimates/${encodeURIComponent(r.estimateId)}`
   const lead = CHOICE_COPY.lead(who, option, price, quote)
   const next =
-    r.depositCents != null ? CHOICE_COPY.next(formatEuro(r.depositCents)) : CHOICE_COPY.noDeposit
+    // Round 16: the deposit as the rule states it; no deposit sentence at zero.
+    r.depositCents != null && r.depositCents > 0
+      ? CHOICE_COPY.next(
+          formatEuro(r.depositCents),
+          r.depositMode === 'materials' ? null : (r.depositPct ?? 10),
+        )
+      : CHOICE_COPY.noDeposit
   const text = [
     lead,
     '',

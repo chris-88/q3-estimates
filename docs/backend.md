@@ -776,6 +776,60 @@ upperCents: 11000 }`, the send screen shows "The price worked out on our side is
   and the second tap sends the v2 options (its rows above still show the old middle price until
   the app reloads). From a €1,000 basic both rules agree, so nothing changes there.
 
+### The deposit rule (round 16)
+
+Chris, 2026-12-09 (vault `q3-estimates-three-options-brief` v1.2.0, "The deposit is the
+tradesman's choice"). Migration `20261209100000_deposit_rule`. Q3's own estimates and hand-sent
+quotes are unchanged.
+
+- **The rule** (`DepositRule` in `src/lib/pricing`, `DepositRuleSchema` in `src/lib/estimate`):
+  `{ mode: 'percent', pct }` with `pct` 0 to 100 in steps of 5, or `{ mode: 'materials' }`.
+  `DEFAULT_DEPOSIT_RULE` is 10%.
+- **Worked out** by `depositFor(priceCents, rule, materialsCents)`, the same in the app and the
+  server: percent is that share of the option's rounded price, to the cent, half-up (0% gives 0);
+  materials is the estimate's confirmed materials figure as entered (`detailed.materialsCents`),
+  the same on all three options, capped at the option's price. `buildEstimateOptions(basic, words,
+trade, { rule, materialsCents })` puts `depositRule` on the options and `deposit: { pct, cents }`
+  on each item (`pct` null for materials).
+- **Publish**: `PublishWithOptionsRequestSchema` takes `deposit` (the rule); absent means 10%, so
+  an app that does not send it keeps working. `400 bad_request` with `reason: 'no_materials'` when
+  the rule is materials and the estimate is not priced in detail with materials above zero (a
+  single typed price has none); `400 bad_request` for a percentage outside 0 to 100 or not a
+  step of 5.
+- **Stored** with the version's options (`estimate_version_options.options.depositRule` and
+  `items[].deposit`), immutable. Versions sent before have neither and read as 10%
+  (`readDepositRule`). The automatic quote (`private.choose_option`) now takes the chosen option's
+  stored deposit: `quote_versions.deposit_cents`, `deposit_pct` (null for materials, 0 to 100) and
+  the new `deposit_mode` (`percent` | `materials`).
+- **What comes back**:
+  - The trader's reads: `estimate_version_options.options` as stored (`depositRule`,
+    `items[].deposit`); `quote_summaries()` adds `deposit_pct` and `deposit_mode` beside
+    `deposit_cents`.
+  - `public-estimate-view` (options estimates): `depositRule: { mode, pct }` (`pct` null for
+    materials) and `options[].deposit: { pct, cents }` (`pct` null for materials, `cents` 0 at 0%).
+  - `public-estimate-choose` (`chose`): `quote.deposit: { pct, cents }` and `quote.depositRule:
+{ mode, pct }`.
+  - `public-quote` (status `quote`): `deposit: { pct, cents }` and `depositRule: { mode, pct }`
+    for a quote sent by a pick; both null for a hand-sent quote.
+  - The word "materials" reaches the customer only as the value `mode: 'materials'`; no public
+    read carries it as text, and the app must not print it (the brief: the customer reads "A
+    deposit of €X is required to get a start date").
+- **Email** on a choice: "Next: take the 25% deposit (€2,375.00) and agree a start date." for a
+  percentage, "Next: take the deposit (€1,200.00) and agree a start date." for materials, and
+  "Next: agree a start date." with no deposit sentence at zero.
+- Worked examples: €9,500 at 25% is €2,375.00; a detailed job with €1,200 materials states
+  €1,200 on each of €4,200 / €4,400 / €4,650; at 0% each deposit is 0.
+
+### For the app builder (round 16)
+
+- Send `deposit: { mode: 'percent', pct }` or `{ mode: 'materials' }` with the publish; show the
+  three amounts from `buildEstimateOptions(..., { rule, materialsCents })` before sending, so they
+  match the server. Offer materials only for a detailed price with materials above zero.
+- `deposit.pct` is now `number | null` everywhere it is returned (null for materials); read the
+  mode from `depositRule`. A zero deposit is `{ pct: 0, cents: 0 }`: drop the sentence.
+- New fields: `depositRule` on `public-estimate-view`, `public-quote` and the choose answer's
+  `quote`; `deposit_pct`, `deposit_mode` on `quote_summaries()`.
+
 ## States
 
 `ESTIMATE_STATES` (`src/lib/estimate/state.ts`, mirrored by `private.next_state` in SQL):

@@ -197,7 +197,10 @@ Deno.test(
     assertEquals(body.response, null)
     assertEquals(body.answersEnabled, true)
     const top = res.body as Record<string, unknown>
-    assertEquals([top.origin, top.option, top.deposit], ['trader', null, null])
+    assertEquals(
+      [top.origin, top.option, top.deposit, top.depositRule],
+      ['trader', null, null, null],
+    )
     assertEquals(db.quoteLinks.get(await sha256Hex(token))?.views, 1)
     const off = await handlePublicQuote(req(), { token }, pub(db, false))
     assertEquals((off.body as { answersEnabled: boolean }).answersEnabled, false)
@@ -455,10 +458,12 @@ Deno.test('15c: a quote sent by a pick reads its origin, option and deposit', as
   db.quoteExtras.set(db.quoteVersions[0]!.id, {
     origin: 'customer_choice',
     option: { key: 'middle', name: 'Upgraded', summary: 'Better trims', points: ['Metal edging'] },
-    deposit: { pct: 10, cents: 98_000 },
+    deposit: { pct: null, cents: 120_000 },
+    depositMode: 'materials',
   })
   const body = (await handlePublicQuote(req(), { token }, pub(db))).body as Record<string, unknown>
   assertEquals(body.origin, 'customer_choice')
   assertEquals((body.option as { name: string }).name, 'Upgraded')
-  assertEquals(body.deposit, { pct: 10, cents: 98_000 })
+  assertEquals(body.deposit, { pct: null, cents: 120_000 })
+  assertEquals(body.depositRule, { mode: 'materials', pct: null })
 })

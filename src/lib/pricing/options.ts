@@ -90,8 +90,45 @@ export function optionPrices(basicCents: number): OptionPrice[] {
 /** The deposit the brief states on a chosen option's quote (never taken by the tool). */
 export const DEPOSIT_PCT = 10
 
-/** 10% of a rounded price, to the cent, half-up (the same as the stored quote's). */
-export function depositFor(priceCents: number): { pct: number; cents: number } {
-  const cents = (BigInt(priceCents) * BigInt(DEPOSIT_PCT) * 2n + 100n) / 200n
-  return { pct: DEPOSIT_PCT, cents: Number(cents) }
+/**
+ * Round 16 (Chris, 2026-12-09): the tradesman chooses the deposit per estimate: a percentage of
+ * the option's price (0 to 100 in steps of 5, default 10) or the cost of materials (his confirmed
+ * materials figure, the same on all three options, never more than the option's price).
+ */
+export type DepositRule = { mode: 'percent'; pct: number } | { mode: 'materials' }
+
+export const DEFAULT_DEPOSIT_RULE: DepositRule = { mode: 'percent', pct: DEPOSIT_PCT }
+export const DEPOSIT_PCT_STEP = 5
+
+/** A percentage the rule accepts: a whole multiple of 5 from 0 to 100. */
+export function validDepositPct(pct: unknown): pct is number {
+  return (
+    Number.isInteger(pct) &&
+    (pct as number) >= 0 &&
+    (pct as number) <= 100 &&
+    (pct as number) % DEPOSIT_PCT_STEP === 0
+  )
+}
+
+/** The deposit on one option. `pct` is null for the materials rule (its share is not stated). */
+export type OptionDeposit = { pct: number | null; cents: number }
+
+/**
+ * The deposit for an option's rounded price under a rule. Percent: that share of the price, to the
+ * cent, half-up (0% gives 0). Materials: `materialsCents` as entered, capped at the price.
+ * Without a rule, 10% (every version sent before round 16).
+ */
+export function depositFor(
+  priceCents: number,
+  rule: DepositRule = DEFAULT_DEPOSIT_RULE,
+  materialsCents: number | null = null,
+): OptionDeposit {
+  if (rule.mode === 'materials') {
+    if (materialsCents === null || !Number.isSafeInteger(materialsCents) || materialsCents <= 0)
+      throw new Error('materials deposit needs a materials figure above zero')
+    return { pct: null, cents: Math.min(materialsCents, priceCents) }
+  }
+  if (!validDepositPct(rule.pct)) throw new Error('deposit percentage must be 0 to 100 in 5s')
+  const cents = (BigInt(priceCents) * BigInt(rule.pct) * 2n + 100n) / 200n
+  return { pct: rule.pct, cents: Number(cents) }
 }

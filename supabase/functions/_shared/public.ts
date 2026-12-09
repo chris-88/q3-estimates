@@ -4,7 +4,9 @@
 // expired and revoked tokens all get the same `not_available` answer. Tokens travel in the POST
 // body, never the URL, so no gateway or proxy log holds one.
 import {
+  depositRuleRead,
   EstimateOptionsSchema,
+  readDepositRule,
   formatQuoteNumber,
   isNextStepUrl,
   PublicRequestSchema,
@@ -78,8 +80,10 @@ async function optionsFor(link: ResolvedLink, deps: PublicDeps) {
       summary: i.summary,
       points: i.points,
       priceCents: i.priceCents,
-      deposit: depositFor(i.priceCents),
+      // Round 16: as stored with the option; versions from before carry none and read as 10%.
+      deposit: i.deposit ?? depositFor(i.priceCents),
     })),
+    depositRule: depositRuleRead(readDepositRule(parsed.data.depositRule)),
   }
 }
 

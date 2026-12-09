@@ -120,8 +120,10 @@ export type ChosenQuote = {
   taxLabel: string
   validUntil: string
   option: { key: string; name: string; summary: string; points: string[] }
-  depositPct: number
+  depositPct: number | null
   depositCents: number
+  /** Round 16: 'percent' or 'materials' ('percent' for older quotes). */
+  depositMode: string
 }
 
 export type ChooseOutcome =
@@ -193,7 +195,9 @@ export type QuoteRead = {
   /** Round 15: where the quote came from, the option a pick carried, the deposit stated. */
   origin?: string
   option?: { key: string; name: string; summary: string; points: string[] } | null
-  deposit?: { pct: number; cents: number } | null
+  deposit?: { pct: number | null; cents: number } | null
+  /** Round 16: the deposit's rule ('percent' or 'materials'); null without a deposit. */
+  depositMode?: string | null
 }
 
 /** Round 14: what the quote answer email needs. */
@@ -232,6 +236,9 @@ export type ResponseEmail = {
   taxLabel?: string | null
   quoteNumber?: number | null
   depositCents?: number | null
+  /** Round 16: the deposit's rule. */
+  depositPct?: number | null
+  depositMode?: string | null
 }
 
 export type ResolvedLink = { snapshot: unknown; logoPath: string | null; linkId?: string }
