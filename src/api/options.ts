@@ -35,6 +35,8 @@ export type PublicOption = {
   summary: string
   points: string[]
   priceCents: number
+  /** Round 15c: the deposit a pick states, from the server (null from an older one). */
+  depositCents: number | null
 }
 
 export type ViewRead = {
@@ -63,12 +65,18 @@ export function offeredOptions(raw: unknown): PublicOption[] | null {
             summary: parsed.data.summary,
             points: parsed.data.points,
             priceCents: parsed.data.priceCents,
+            depositCents: depositCents(parsed.data.deposit),
           },
         ]
       : []
   })
   if (read.length !== 3 || new Set(read.map((o) => o.key)).size !== 3) return null
   return [...read].sort((a, b) => a.priceCents - b.priceCents)
+}
+
+function depositCents(deposit: unknown): number | null {
+  const cents = (deposit as { cents?: unknown } | null | undefined)?.cents
+  return typeof cents === 'number' && Number.isSafeInteger(cents) && cents >= 0 ? cents : null
 }
 
 /** public-estimate-view, keeping the round 15 fields the shared schema leaves out. */

@@ -3,9 +3,8 @@ import { useParams } from 'react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { callPublicFunction } from '@/api/functions'
 import { readPublicQuote } from '@/api/quotes'
-import { readEstimateView, type ChooseOutcome, type PublicOption } from '@/api/options'
+import { readEstimateView, type ChooseOutcome } from '@/api/options'
 import { ChosenQuote, OptionChoice, type ChosenView } from '@/components/option-choice'
-import { depositFor } from '@/lib/options'
 import { AnsweredBlock, CustomerAnswer } from '@/components/customer-answer'
 import { QuoteScreen } from '@/pages/public-quote-page'
 import { ContactBlock, Shell, loadProblemText, useNoIndex } from '@/components/public-shell'
@@ -158,7 +157,7 @@ function PublicEstimate({ token }: { token: string }) {
   }
 
   if (tapped && view.data?.view.status === 'viewed') {
-    const { options, optionKey } = view.data
+    const { options } = view.data
     const data = view.data.view
     const estimate = data.estimate
     const quote = data.quote ?? (quoteSentNow ? { quoteNumber: '', sentAt: '' } : null)
@@ -168,7 +167,7 @@ function PublicEstimate({ token }: { token: string }) {
       if (stored?.answer === 'chose')
         return (
           <Shell>
-            <Reopened token={token} options={options} optionKey={optionKey} stored={stored} />
+            <Reopened token={token} stored={stored} />
           </Shell>
         )
       if (!quote)
@@ -323,20 +322,10 @@ function chosenFromAnswer(
 
 /**
  * The link opened again after a choice: the quote it made, read by the estimate's own token, with
- * the option's words as sent on this link. An updated quote sent by hand since (version 2 on) is
- * the round 14 quote page, with its own accept or no.
+ * its origin, option words and deposit as stored on it (round 15c). An updated quote sent by hand
+ * since (origin `trader`) is the round 14 quote page, with its own accept or no.
  */
-function Reopened({
-  token,
-  options,
-  optionKey,
-  stored,
-}: {
-  token: string
-  options: PublicOption[]
-  optionKey: string | null
-  stored: CustomerResponse
-}) {
+function Reopened({ token, stored }: { token: string; stored: CustomerResponse }) {
   const quoteKey = { estimateToken: token }
   const read = useQuery({
     queryKey: ['public-quote', quoteKey],
@@ -344,10 +333,10 @@ function Reopened({
     gcTime: 0,
     queryFn: () => readPublicQuote(quoteKey),
   })
-  const option = options.find((o) => o.key === optionKey) ?? null
   if (read.isPending) return <LoadingBlock label="Loading the quote" />
   const data = read.data
-  if (data?.status === 'quote' && data.quote.versionNumber === 1 && option) {
+  const option = data?.status === 'quote' ? (data.option ?? null) : null
+  if (data?.status === 'quote' && data.origin === 'customer_choice' && option) {
     const q = data.quote
     return (
       <ChosenQuote
@@ -360,7 +349,7 @@ function Reopened({
           taxLabel: q.taxLabel,
           validUntil: q.validUntil,
           option,
-          depositCents: depositFor(q.priceCents),
+          depositCents: data.deposit?.cents ?? null,
           answeredAt: stored.answeredAt,
           message: stored.message,
           inclusions: q.inclusions,

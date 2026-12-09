@@ -5,8 +5,8 @@ import {
   type OptionWords,
   type QuoteSummaryRow,
 } from '@/lib/estimate'
-import { formatEuroWhole } from '@/lib/pricing'
-import { answeredAt, firstName } from '@/lib/responses'
+import { DEPOSIT_PCT, formatEuro, formatEuroWhole } from '@/lib/pricing'
+import { answeredAt, firstName, responseLabel } from '@/lib/responses'
 
 /*
  * Three options on an estimate (round 15; vault `q3-estimates-three-options-brief` v1.1.0 and
@@ -15,39 +15,40 @@ import { answeredAt, firstName } from '@/lib/responses'
  * Never a guess at the customer's gender: the name, or "your customer".
  */
 
-/** The deposit a choice states (docs/backend.md, round 15: 10% of the rounded quote price). */
-export const DEPOSIT_PCT = 10
-
 export function isOptionKey(value: unknown): value is OptionKey {
   return typeof value === 'string' && (OPTION_KEYS as readonly string[]).includes(value)
 }
 
-/**
- * The deposit on an option's rounded price, when the contract has not given it (the confirm,
- * before anything is sent, and a reopened link). Option prices are whole multiples of €10, so 10%
- * of one is a whole euro and needs no rounding; anything else returns null and the line is worded
- * without an amount. The server's own figure wins wherever it is given.
- */
-export function depositFor(priceCents: number): number | null {
-  if (!Number.isSafeInteger(priceCents) || priceCents <= 0 || priceCents % 1000 !== 0) return null
-  return priceCents / DEPOSIT_PCT
+/** "€1,000", or "€10.50" when there are cents (small-job options are whole euros, not tens). */
+export function formatAmount(cents: number): string {
+  return cents % 100 === 0 ? formatEuroWhole(cents) : formatEuro(cents)
 }
 
 // ------------------------------------------------------------------------------------------
 // The tradesman, before sending
 // ------------------------------------------------------------------------------------------
 
-/** "your price", "+5%, €500 more" (the step is the library's rounded figure). */
-export function optionStep(item: { upliftPct?: number; stepCents?: number }): string {
-  if (!item.upliftPct) return 'your price'
-  return `+${item.upliftPct}%, ${formatEuroWhole(item.stepCents ?? 0)} more`
+/**
+ * "your price", "+5%, €5 more", "+5.3%, €500 more": the real uplift after rounding and the real
+ * step, both from the contract (`actualPct`, `stepCents`). An option stored before round 15c has
+ * no `actualPct`; its rule's figure stands in.
+ */
+export function optionStep(item: {
+  upliftPct?: number
+  actualPct?: number
+  stepCents?: number
+}): string {
+  if (!item.upliftPct && !item.actualPct) return 'your price'
+  const pct = item.actualPct ?? item.upliftPct ?? 0
+  const shown = Number.isInteger(pct) ? String(pct) : pct.toFixed(1)
+  return `+${shown}%, ${formatAmount(item.stepCents ?? 0)} more`
 }
 
 /** Under the rows: is the first step enough for the better fittings? */
 export function fittingsPrompt(items: readonly { stepCents?: number; upliftPct?: number }[]) {
   const step = items.find((i) => (i.upliftPct ?? 0) > 0)?.stepCents
   if (!step) return null
-  return `Is ${formatEuroWhole(step)} enough for the better fittings? If not, raise your price or change the words.`
+  return `Is ${formatAmount(step)} enough for the better fittings? If not, raise your price or change the words.`
 }
 
 /** "€9,500 · €10,000 · €10,450" */
@@ -122,7 +123,7 @@ export function depositLine(depositCents: number | null, business: string) {
     required:
       depositCents === null
         ? `A ${DEPOSIT_PCT}% deposit is required to get a start date.`
-        : `A ${DEPOSIT_PCT}% deposit of ${formatEuroWhole(depositCents)} is required to get a start date.`,
+        : `A ${DEPOSIT_PCT}% deposit of ${formatAmount(depositCents)} is required to get a start date.`,
     arrange: `${business} will be in touch to arrange it.`,
   }
 }
@@ -140,9 +141,9 @@ export function choseLine(optionName: string | null, iso: string): string {
 // The tradesman, after a choice
 // ------------------------------------------------------------------------------------------
 
-/** "Chose Upgraded", from the stored option name; without one, "Answered". */
+/** "Chose Upgraded" from the stored option name, "Chose an option" without (the shared label). */
 export function choiceChipLabel(optionName: string | null | undefined): string {
-  return optionName ? `Chose ${optionName}` : 'Answered'
+  return responseLabel('chose', optionName ?? null)
 }
 
 /** The fields quote_summaries adds in round 15, read without trusting their shape. */
@@ -173,14 +174,14 @@ export function traderChoiceLine(
   quoteNumber: string,
 ): string {
   const who = firstName(customerName) ?? 'Your customer'
-  return `${who} chose ${optionName ?? 'an option'}: ${formatEuroWhole(priceCents)}. Quote ${quoteNumber} has been sent.`
+  return `${who} chose ${optionName ?? 'an option'}: ${formatAmount(priceCents)}. Quote ${quoteNumber} has been sent.`
 }
 
 /** "Next: take the 10% deposit (€1,000) and agree a start date." */
 export function choiceNextLine(depositCents: number | null): string {
   return depositCents === null
     ? `Next: take the ${DEPOSIT_PCT}% deposit and agree a start date.`
-    : `Next: take the ${DEPOSIT_PCT}% deposit (${formatEuroWhole(depositCents)}) and agree a start date.`
+    : `Next: take the ${DEPOSIT_PCT}% deposit (${formatAmount(depositCents)}) and agree a start date.`
 }
 
 /** Home's card: "Aoife Byrne chose Upgraded for Bathroom refit: €10,000" */

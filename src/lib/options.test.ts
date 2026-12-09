@@ -6,7 +6,7 @@ import {
   choiceChipLabel,
   choiceNextLine,
   choseLine,
-  depositFor,
+  formatAmount,
   depositLine,
   fittingsPrompt,
   optionPricesLine,
@@ -35,7 +35,8 @@ describe('three options, the tradesman before sending', () => {
   it('shows each row with its step from the library, and asks whether the step is enough', () => {
     expect(options.items.map((i) => [i.name, optionStep(i), i.priceCents])).toEqual([
       ['Standard', 'your price', 950000],
-      ['Upgraded', '+5%, €500 more', 1000000],
+      // The real uplift after rounding (the contract's actualPct), never a fixed "+5%".
+      ['Upgraded', '+5.3%, €500 more', 1000000],
       ['Premium', '+10%, €950 more', 1045000],
     ])
     expect(fittingsPrompt(options.items)).toBe(
@@ -92,9 +93,12 @@ describe('three options, the customer', () => {
   })
 
   it('states the deposit as the server does: 10% of the rounded price; else no amount', () => {
-    expect(depositFor(1000000)).toBe(100000)
-    expect(depositFor(11000)).toBe(1100)
-    expect(depositFor(1000050)).toBeNull()
+    // Small-job options are whole euros, so a deposit may carry cents (the server's figure).
+    expect(formatAmount(100000)).toBe('€1,000')
+    expect(formatAmount(1050)).toBe('€10.50')
+    expect(depositLine(1050, 'Pat').required).toBe(
+      'A 10% deposit of €10.50 is required to get a start date.',
+    )
     expect(depositLine(100000, 'Pat Sample Plumbing')).toEqual({
       required: 'A 10% deposit of €1,000 is required to get a start date.',
       arrange: 'Pat Sample Plumbing will be in touch to arrange it.',
@@ -177,7 +181,7 @@ describe('three options, the tradesman after a choice', () => {
 
   it('words the chip, the box, the card and the next step', () => {
     expect(choiceChipLabel('Upgraded')).toBe('Chose Upgraded')
-    expect(choiceChipLabel(null)).toBe('Answered')
+    expect(choiceChipLabel(null)).toBe('Chose an option')
     expect(traderChoiceLine('Aoife Byrne', 'Upgraded', 1000000, 'Q-0001')).toBe(
       'Aoife chose Upgraded: €10,000. Quote Q-0001 has been sent.',
     )
@@ -233,5 +237,21 @@ describe('round 15d', () => {
     expect(oneLine('Safe, tested wiring\nwith good\r\n  fittings')).toBe(
       'Safe, tested wiring with good fittings',
     )
+  })
+})
+
+describe('round 15c: small jobs, the real step', () => {
+  it('rounds a €100 job to the euro and labels each step as it is', () => {
+    const small = buildEstimateOptions(10000, defaultOptionWords('painter'), 'painter')
+    expect(small.items.map((i) => [optionStep(i), i.priceCents])).toEqual([
+      ['your price', 10000],
+      ['+5%, €5 more', 10500],
+      ['+10%, €10 more', 11000],
+    ])
+    expect(fittingsPrompt(small.items)).toMatch(/^Is €5 enough for the better fittings\?/)
+  })
+
+  it('an option stored before round 15c (no actualPct) shows its rule figure', () => {
+    expect(optionStep({ upliftPct: 5, stepCents: 50000 })).toBe('+5%, €500 more')
   })
 })

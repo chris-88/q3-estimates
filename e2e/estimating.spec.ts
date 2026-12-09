@@ -100,8 +100,8 @@ test('dictated notes with no AI configured, through to a shared link and the cus
   await expect(result).toContainText('€4,213.69')
   // Round 15: a tradesman's estimate offers three options (the library's prices, never a range).
   await expect(result).toContainText('Standard · your price€4,200')
-  await expect(result).toContainText('Upgraded · +5%, €200 more€4,400')
-  await expect(result).toContainText('Premium · +10%, €450 more€4,650')
+  await expect(result).toContainText('Upgraded · +4.8%, €200 more€4,400')
+  await expect(result).toContainText('Premium · +10.7%, €450 more€4,650')
   await expect(result).toContainText('Is €200 enough for the better fittings?')
   await expect(result).toContainText('VAT included')
   await expectNoSidewaysScroll(page)
@@ -118,7 +118,7 @@ test('dictated notes with no AI configured, through to a shared link and the cus
   await snap(page, '09-pricing-single', false)
   await page.getByRole('button', { name: 'Detailed costing' }).click()
   await expect(page.getByLabel('Materials (€)')).toHaveValue('1200')
-  await expect(result).toContainText('Premium · +10%, €450 more€4,650')
+  await expect(result).toContainText('Premium · +10.7%, €450 more€4,650')
 
   // Still needed until a way to send is chosen.
   await expect(page.getByRole('region', { name: 'Still needed before you send' })).toContainText(
