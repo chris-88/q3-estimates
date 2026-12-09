@@ -96,6 +96,16 @@ export function vatSentence(taxLabel: string): string {
   return `Prices: ${taxLabel}.`
 }
 
+/**
+ * The first point when all three options open with the same line (the safety trades: "Wired,
+ * tested and certified the same way at every level"), compared on the words as sent; else null.
+ */
+export function sharedFirstPoint(options: readonly { points: readonly string[] }[]): string | null {
+  const firsts = options.map((o) => o.points[0]?.trim() ?? '')
+  const first = firsts[0]
+  return options.length > 1 && first && firsts.every((f) => f === first) ? first : null
+}
+
 export function optionsExplainer(taxLabel: string): string {
   return `All three are the same job. They differ in the finish and the fittings. Choosing one gets you a quote at that price. ${vatSentence(taxLabel)}`
 }
@@ -207,3 +217,6 @@ export function withOptionsRange<T extends { pricing: { rangePct: number | null 
   if (!options || estimate.pricing.rangePct !== null) return estimate
   return { ...estimate, pricing: { ...estimate.pricing, rangePct: 0 } }
 }
+
+/** Typed text as one line: line breaks (typed or pasted) become spaces. */
+export const oneLine = (text: string) => text.replace(/\s*[\r\n]+\s*/g, ' ')

@@ -272,6 +272,7 @@ test('three options end to end: the words, the choice, the quote, the tradesman'
   await settle(page)
   await snap(page, 'trader-home-choice', false)
 
+  await expect(card).toContainText('Open the job')
   await card.getByRole('link').click()
   const job = page.getByRole('region', {
     name: 'Aoife chose Upgraded: €10,000. Quote Q-0001 has been sent.',
@@ -282,7 +283,9 @@ test('three options end to end: the words, the choice, the quote, the tradesman'
     'background-color',
     'rgb(0, 0, 0)',
   )
-  await expect(page.getByText('The estimate · €9,500 – €10,450 · Chose Upgraded')).toBeVisible()
+  await expect(
+    page.getByText('The estimate · €9,500 · €10,000 · €10,450 · Chose Upgraded'),
+  ).toBeVisible()
   await expect(page.getByRole('link', { name: 'Send a quote' })).toHaveCount(0)
   await settle(page)
   await snap(page, 'trader-job-choice', false)
@@ -411,4 +414,70 @@ test("Q3's own estimates keep the range, the yes or no and the next step", async
   await view(page, token)
   await expect(page.getByRole('button', { name: "Yes, I'd like a quote" })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Choose an option' })).toHaveCount(0)
+})
+
+test('the grade fixes: one shared safety line, readable words at 360 px, three prices everywhere', async ({
+  page,
+}) => {
+  ew.profile = { ...ew.profile, trades: ['electrician'] }
+  ew.estimates.push(
+    draft(A, { customer_name: 'Liam Sample', draft: { ...draft(A).draft, title: 'Rewire' } }),
+  )
+  await signIn(page)
+
+  // The words at 360 px: boxes that grow, so every line can be read; one line of text each.
+  await page.setViewportSize({ width: 360, height: 640 })
+  await page.goto(`/#/estimates/${A}/send`)
+  await page.getByRole('button', { name: 'See and change the words' }).click()
+  const sheet = page.getByRole('dialog', { name: 'The words for the options' })
+  await expect(sheet.getByLabel('Words for')).toHaveValue('electrician')
+  const boxes = sheet.locator('textarea')
+  expect(await boxes.count()).toBeGreaterThan(9)
+  for (const box of await boxes.all())
+    expect(await box.evaluate((el) => el.scrollHeight <= el.clientHeight + 2)).toBe(true)
+  const summary = sheet.getByLabel('Standard in one line')
+  await expect(summary).toHaveValue('Safe, tested wiring with good standard fittings')
+  await expect(sheet.getByText(/characters left/)).toHaveCount(0)
+  await summary.fill('Safe, tested wiring\nwith good standard fittings')
+  await expect(summary).toHaveValue('Safe, tested wiring with good standard fittings')
+  await summary.fill('x'.repeat(125))
+  await expect(sheet.getByText('15 characters left')).toBeVisible()
+  await summary.fill('Safe, tested wiring with good standard fittings')
+  await settle(page)
+  await snap(page, 'words-sheet-360', false)
+  await sheet.getByRole('button', { name: 'Done' }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'Yes, create the link' }).click()
+  await expect(page.getByRole('heading', { name: 'Your link is ready' })).toBeVisible()
+  const token = (await page.getByLabel('The link').inputValue()).split('/').pop() ?? ''
+
+  // The customer: the shared safety line once, under the intro; not on the cards.
+  await view(page, token)
+  const safety = 'Wired, tested and certified the same way at every level'
+  await expect(page.getByText(safety)).toHaveCount(1)
+  const cards = page.locator('li > article')
+  await expect(cards).toHaveCount(3)
+  for (const card of await cards.all()) await expect(card).not.toContainText(safety)
+  await expect(page.getByText('Good standard sockets, switches and light fittings')).toBeVisible()
+  await expectNoSidewaysScroll(page)
+  await settle(page)
+  await snap(page, 'customer-electrician', true)
+  await page.setViewportSize({ width: 360, height: 640 })
+  await settle(page)
+  await snap(page, 'customer-electrician-360', true)
+  await page.setViewportSize({ width: 390, height: 844 })
+
+  // A no; the job screen and History show the three prices it went out with, never a range.
+  await page.getByRole('button', { name: "No, I won't go ahead" }).click()
+  await page.getByRole('button', { name: "Send: no, I won't go ahead" }).click()
+  await expect(page.getByText(/you told Pat Sample Plumbing you won't go ahead\./)).toBeVisible()
+  await page.goto('/#/home')
+  const item = page.getByRole('link', { name: /Rewire/ }).last()
+  await expect(item).toContainText('€9,500 · €10,000 · €10,450')
+  await expect(item).not.toContainText('–')
+  await item.click()
+  await expect(page.getByText(/^€9,500 · €10,000 · €10,450 · \d+ \w+/)).toBeVisible()
+  await expect(page.getByText(/€9,500 – €10,450/)).toHaveCount(0)
+  await settle(page)
+  await snap(page, 'job-declined-three-prices', true)
 })

@@ -12,6 +12,8 @@ import {
   optionPricesLine,
   optionStep,
   optionsExplainer,
+  sharedFirstPoint,
+  oneLine,
   sendOptionsCommitment,
   summaryChoice,
   traderChoiceLine,
@@ -206,5 +208,30 @@ describe('three options, the tradesman after a choice', () => {
       label: 'Quote sent',
       tone: 'muted',
     })
+  })
+})
+
+describe('round 15d', () => {
+  it('finds a first point all three options share, on the words as sent', () => {
+    const electrician = defaultOptionWords('electrician')
+    expect(sharedFirstPoint(electrician)).toBe(
+      'Wired, tested and certified the same way at every level',
+    )
+    expect(sharedFirstPoint(defaultOptionWords('bathroom_fitter'))).toBeNull()
+    // An edited first point on one option: no longer shared.
+    expect(
+      sharedFirstPoint([
+        electrician[0]!,
+        { ...electrician[1]!, points: ['Something else', ...electrician[1]!.points.slice(1)] },
+        electrician[2]!,
+      ]),
+    ).toBeNull()
+    expect(sharedFirstPoint([{ points: [] }, { points: [] }, { points: [] }])).toBeNull()
+  })
+
+  it('keeps the words one line: typed or pasted line breaks become spaces', () => {
+    expect(oneLine('Safe, tested wiring\nwith good\r\n  fittings')).toBe(
+      'Safe, tested wiring with good fittings',
+    )
   })
 })

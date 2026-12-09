@@ -179,7 +179,7 @@ test('dictated notes with no AI configured, through to a shared link and the cus
   await page.goto('/#/home')
   const item = page.getByRole('link', { name: /Bathroom refit/ })
   await expect(item).toContainText('Viewed by customer')
-  await expect(item).toContainText('€4,200 – €4,650')
+  await expect(item).toContainText('€4,200 · €4,400 · €4,650')
   await snap(page, '14-history')
   await item.click()
   await expect(page.getByText('Sending a revised version makes a new link')).toBeVisible()
