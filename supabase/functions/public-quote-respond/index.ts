@@ -3,6 +3,7 @@
 // _shared/quote.ts.
 import { error, serveJson } from '../_shared/http.ts'
 import { notifyQuoteAnswer } from '../_shared/notify.ts'
+import { notifyPush } from '../_shared/push.ts'
 import { handlePublicQuoteRespond } from '../_shared/quote.ts'
 import {
   addressSecret,
@@ -10,6 +11,7 @@ import {
   db,
   mailer,
   quoteAnswersEnabled,
+  vapid,
 } from '../_shared/runtime.ts'
 
 const serve = serveJson('public-quote-respond', 16_000, (body, req) =>
@@ -19,7 +21,10 @@ const serve = serveJson('public-quote-respond', 16_000, (body, req) =>
     addressSecret: addressSecret(),
     answersEnabled: quoteAnswersEnabled(),
     afterAnswer: ({ responseId }) =>
-      afterResponse(() => notifyQuoteAnswer(db(), mailer(), responseId)),
+      afterResponse(async () => {
+        await notifyQuoteAnswer(db(), mailer(), responseId)
+        await notifyPush(db(), vapid(), 'quote_answer', responseId)
+      }),
   }),
 )
 

@@ -6,6 +6,7 @@ import { createBridge, type Bridge } from './bridge.ts'
 import { createDb } from './db.ts'
 import { createStorage } from './storage.ts'
 import { createMailer, type Mailer } from './smtp.ts'
+import { validVapid, type VapidConfig } from './webpush.ts'
 import type { Storage } from './types.ts'
 
 export const env = (name: string) => Deno.env.get(name)?.trim() || null
@@ -46,6 +47,19 @@ export function mailer(): Mailer | null {
  * quote_answers_off (send-and-see only).
  */
 export const quoteAnswersEnabled = () => env('Q3E_QUOTE_ACCEPT_ENABLED') !== 'false'
+
+/**
+ * Round 17: the VAPID keys for web push (see webpush.ts for the format), or null (no pushes) when
+ * any is unset or malformed.
+ */
+export function vapid(): VapidConfig | null {
+  const publicKey = env('Q3E_VAPID_PUBLIC_KEY')
+  const privateKey = env('Q3E_VAPID_PRIVATE_KEY')
+  const subject = env('Q3E_VAPID_SUBJECT')
+  if (!publicKey || !privateKey || !subject) return null
+  const config = { publicKey, privateKey, subject }
+  return validVapid(config) ? config : null
+}
 
 export const extractor = () => createExtractor(env)
 /** Audio processing is off unless Q3E_AUDIO_ENABLED=true (off for the first release). */

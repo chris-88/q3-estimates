@@ -4,7 +4,8 @@
 import { error, serveJson } from '../_shared/http.ts'
 import { handlePublicView } from '../_shared/public.ts'
 import { deliverOutbox } from '../_shared/house.ts'
-import { addressSecret, afterResponse, bridge, db, storage } from '../_shared/runtime.ts'
+import { notifyPush } from '../_shared/push.ts'
+import { addressSecret, afterResponse, bridge, db, storage, vapid } from '../_shared/runtime.ts'
 
 const serve = serveJson('public-estimate-view', 2_000, (body, req) =>
   handlePublicView(req, body, {
@@ -12,6 +13,7 @@ const serve = serveJson('public-estimate-view', 2_000, (body, req) =>
     storage: storage(),
     addressSecret: addressSecret(),
     afterView: () => afterResponse(() => deliverOutbox(db(), bridge(), { limit: 10 })),
+    afterAnyView: (linkId) => afterResponse(() => notifyPush(db(), vapid(), 'viewed', linkId)),
   }),
 )
 

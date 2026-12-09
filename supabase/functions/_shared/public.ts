@@ -26,6 +26,8 @@ export type PublicDeps = {
   addressSecret: string
   /** Round 3: after a view of a link, deliver any bridge event it queued (never awaited). */
   afterView?: () => void
+  /** Round 17: after any view (push_claim sends only for a first view, once; never awaited). */
+  afterAnyView?: (linkId: string) => void
   /** Round 13: after a new answer is stored: the email and the bridge (never awaited). */
   afterAnswer?: (answer: { responseId: string; estimateId: string }) => void
 }
@@ -140,6 +142,7 @@ export async function handlePublicView(
   const estimate = allowlisted(link.snapshot, await logoUrl(link, deps))
   if (!estimate) return ok(NOT_AVAILABLE)
   if (estimate.house) deps.afterView?.()
+  if (link.linkId) deps.afterAnyView?.(link.linkId)
   // The next step lives beside the immutable snapshot; its host is checked again on the way out.
   const next = link.linkId ? await deps.db.nextStepForLink(link.linkId).catch(() => null) : null
   const response = await storedResponse(link, deps)
