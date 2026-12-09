@@ -510,6 +510,14 @@ export class FakeDb implements Db {
       quote: c.quote,
     })
   }
+  // Round 20: Email me a copy, counted per link (the address is never passed here).
+  quoteEmailSends = new Map<string, number>()
+  claimQuoteEmail(linkId: string, limit: number) {
+    const n = this.quoteEmailSends.get(linkId) ?? 0
+    if (n >= limit) return Promise.resolve(false)
+    this.quoteEmailSends.set(linkId, n + 1)
+    return Promise.resolve(true)
+  }
   // Round 17: push. Tests replace these; by default nothing to push.
   pushClaim(_kind: string, _ref: string): Promise<import('../push.ts').PushInfo | null> {
     return Promise.resolve(null)

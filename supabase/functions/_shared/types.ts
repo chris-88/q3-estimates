@@ -287,6 +287,8 @@ export interface Db {
   earlierResponse(linkId: string): Promise<{ answer: string; answeredAt: string } | null>
   /** Round 13d: a dead link's answer and sender contact, or null (live, unanswered, unknown). */
   answeredDeadLink(tokenHash: string): Promise<AnsweredDeadLink | null>
+  /** Round 20: count one "Email me a copy" send for a quote link (false at the limit). */
+  claimQuoteEmail(linkId: string, limit: number): Promise<boolean>
   /** Round 17: push. Claim an event once and read what the notification needs (null: none). */
   pushClaim(kind: string, ref: string): Promise<import('./push.ts').PushInfo | null>
   /** What the push service answered (404 and 410 remove the subscription). */

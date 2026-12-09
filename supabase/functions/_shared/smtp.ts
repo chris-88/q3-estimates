@@ -13,7 +13,16 @@ export type MailConfig = {
   fromName: string
 }
 
-export type Mail = { to: string; subject: string; text: string; html: string }
+export type Mail = {
+  to: string
+  subject: string
+  text: string
+  html: string
+  /** Round 20: a sender name for this mail (else the configured one), e.g. "<Business> via Q3". */
+  fromName?: string
+  /** Round 20: where replies go; left out unless it is a plain address. */
+  replyTo?: string | null
+}
 
 export interface Mailer {
   send(mail: Mail): Promise<void>
@@ -101,8 +110,9 @@ export function buildMessage(mail: Mail, config: MailConfig, now = new Date()): 
   const boundary = `q3e-${crypto.randomUUID()}`
   const domain = config.from.split('@')[1] ?? 'localhost'
   return [
-    `From: ${encodeWord(config.fromName)} <${config.from}>`,
+    `From: ${encodeWord(mail.fromName ?? config.fromName)} <${config.from}>`,
     `To: <${mail.to}>`,
+    ...(mail.replyTo && safeAddress(mail.replyTo) ? [`Reply-To: <${mail.replyTo}>`] : []),
     `Subject: ${encodeWord(mail.subject)}`,
     `Date: ${now.toUTCString().replace('GMT', '+0000')}`,
     `Message-ID: <${crypto.randomUUID()}@${domain}>`,

@@ -991,7 +991,8 @@ mock panels 3 and 4. Migration `20261209220000_quote_email`.
   `supabase/functions/_shared/quote-copy-email.ts` (`COPY_EMAIL`).
 - **The address** is used for that one send and never stored or logged; a refusal is logged with
   addresses cut to their domain. The count per link (`private.quote_email_sends`) holds the link and
-  the time only. Header-safe: line breaks and control characters in the business name or job title
+  the time only; a send the relay refuses still counts (it guards the relay), a refusal before
+  sending (bad address, unavailable) does not. An updated quote is a new link with its own three. Header-safe: line breaks and control characters in the business name or job title
   become spaces, and the address and Reply-To must be plain addresses.
 - Nothing goes to the tradesman (no email, no push).
 
