@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { PercentSlider } from '@/components/percent-slider'
 import { formatEuroRange, formatEuroWhole } from '@/lib/pricing'
 import type { PriceTax } from '@/lib/pricing'
 import { EXAMPLE_JOB_CENTS, exampleRange } from '@/lib/worked-figures'
@@ -36,7 +36,6 @@ export function RangeSlider({
   /** The tax choice in force: with "VAT included" the example shows the VAT added. */
   tax?: PriceTax | null
 }) {
-  const id = useId()
   const position = sliderPosition(value)
   const shown = value ?? RANGE_DEFAULT
   const example = exampleRange(shown, tax)
@@ -50,30 +49,16 @@ export function RangeSlider({
   const kept = value !== null && (value > RANGE_MAX || !Number.isInteger(value))
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-baseline justify-between gap-3">
-        <label htmlFor={id} className="text-base font-medium">
-          {label}
-        </label>
-        <output htmlFor={id} className="text-title font-medium tabular-nums">
-          {value === null && showUnset ? 'Not set' : `± ${shown}%`}
-        </output>
-      </div>
-      <p className="text-muted-foreground text-sm">{hint}</p>
-      <input
-        id={id}
-        type="range"
-        min={0}
+      <PercentSlider
+        label={label}
+        hint={hint}
+        value={position}
         max={RANGE_MAX}
         step={1}
-        value={position}
-        aria-valuetext={`${shown} percent: ${exampleLead.charAt(0).toLowerCase()}${exampleLead.slice(1)} ${exampleText}${exampleTail}`}
-        onChange={(event) => onChange(Number(event.target.value))}
-        className="accent-action h-12 w-full cursor-pointer"
+        shown={value === null && showUnset ? 'Not set' : `± ${shown}%`}
+        valueText={`${shown} percent: ${exampleLead.charAt(0).toLowerCase()}${exampleLead.slice(1)} ${exampleText}${exampleTail}`}
+        onChange={onChange}
       />
-      <div className="text-muted-foreground flex justify-between text-xs" aria-hidden="true">
-        <span>0%</span>
-        <span>{RANGE_MAX}%</span>
-      </div>
       <p className="text-sm">
         {exampleLead} <span className="font-medium">{exampleText}</span>
         {exampleTail}

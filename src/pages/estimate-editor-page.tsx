@@ -47,6 +47,9 @@ import {
 import { RangeSlider } from '@/components/range-slider'
 import { OptionRows } from '@/components/option-words'
 import { fittingsPrompt, withOptionsRange } from '@/lib/options'
+import { DepositControl } from '@/components/deposit-control'
+import { useEstimateOptions } from '@/api/options'
+import { keepDeposit, startingDeposit, type DepositDraft } from '@/lib/deposit'
 import { useUnsavedChanges } from '@/pwa'
 import { asSent, senderIdentity } from '@/lib/sender'
 import { useSender } from '@/session'
@@ -132,10 +135,26 @@ export function EstimateEditorPage() {
       </AppLayout>
     )
   }
-  return <Editor key={estimate.data.id} initial={editorFromRow(estimate.data)} id={id} />
+  return (
+    <Editor
+      key={estimate.data.id}
+      initial={editorFromRow(estimate.data)}
+      id={id}
+      versionId={estimate.data.current_version_id}
+    />
+  )
 }
 
-function Editor({ initial: opened, id }: { initial: EditorState; id: string }) {
+function Editor({
+  initial: opened,
+  id,
+  versionId,
+}: {
+  initial: EditorState
+  id: string
+  /** The version sent last, whose deposit rule a revision starts from (round 16). */
+  versionId: string | null
+}) {
   const sender = useSender()
   const house = sender.kind === 'house'
   const navigate = useNavigate()
@@ -202,6 +221,15 @@ function Editor({ initial: opened, id }: { initial: EditorState; id: string }) {
       ? buildEstimateOptions(price.quote.centralCents, defaultOptionWords(null), 'general')
       : null
   const { pricing } = state
+  // Round 16: the deposit he sets on this estimate (kept on the phone until sent); a revision
+  // starts from the rule the last version went out with, a new estimate from 10%.
+  const storedOptions = useEstimateOptions(optionsMode && versionId !== null)
+  const previousRule =
+    (storedOptions.data ?? []).find((o) => o.versionId === versionId)?.depositRule ?? null
+  const [depositDraft, setDepositDraft] = useState<DepositDraft | null>(null)
+  const deposit = depositDraft ?? startingDeposit(id, previousRule)
+  const materialsCents =
+    pricing.mode === 'detailed' ? (pricing.detailed.materialsCents ?? null) : null
   const detailed = pricing.detailed
   const labour = detailed.labour
 
@@ -695,6 +723,15 @@ function Editor({ initial: opened, id }: { initial: EditorState; id: string }) {
                   <p className="text-muted-foreground text-sm">Your customer chooses from</p>
                   <OptionRows items={options.items} />
                   <p className="text-sm">{fittingsPrompt(options.items)}</p>
+                  <DepositControl
+                    draft={deposit}
+                    items={options.items}
+                    materialsCents={materialsCents}
+                    onChange={(next) => {
+                      setDepositDraft(next)
+                      keepDeposit(id, next)
+                    }}
+                  />
                 </div>
               ) : (
                 <>

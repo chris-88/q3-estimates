@@ -7,6 +7,7 @@ import { formatEuroWhole } from '@/lib/pricing'
 import { QUOTE_NEXT_STEP, quoteDate, traderQuoteAnsweredLine } from '@/lib/quotes'
 import { answeredDay, firstName } from '@/lib/responses'
 import { whatsAppNumber } from '@/lib/estimate'
+import type { DepositRule } from '@/lib/deposit'
 import {
   choiceChipLabel,
   choiceNextLine,
@@ -65,6 +66,7 @@ export function QuoteBox({
         message={choiceMessage}
         optionName={choice.optionName}
         depositCents={choice.depositCents}
+        depositRule={choice.depositRule}
       />
     )
   return <TraderQuoteBox quote={quote} estimateId={estimateId} customerName={customerName} />
@@ -233,6 +235,7 @@ function ChoiceBox({
   message,
   optionName,
   depositCents,
+  depositRule,
 }: {
   quote: QuoteSummaryRow
   estimateId: string
@@ -242,6 +245,7 @@ function ChoiceBox({
   message: string | null
   optionName: string | null
   depositCents: number | null
+  depositRule: DepositRule | null
 }) {
   const [asking, setAsking] = useState(false)
   const who = firstName(customerName)
@@ -278,7 +282,7 @@ function ChoiceBox({
           <p className="bg-soft rounded-md p-3 break-words whitespace-pre-line">{message}</p>
         </div>
       )}
-      <p>{choiceNextLine(depositCents)}</p>
+      <p>{choiceNextLine(depositRule, depositCents)}</p>
       {actions.map((action, index) => (
         <a
           key={action.label}

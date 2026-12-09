@@ -5,6 +5,7 @@ import { callPublicFunction } from '@/api/functions'
 import { readPublicQuote } from '@/api/quotes'
 import { readEstimateView, type ChooseOutcome } from '@/api/options'
 import { ChosenQuote, OptionChoice, type ChosenView } from '@/components/option-choice'
+import { readDepositRule, type DepositRule } from '@/lib/deposit'
 import { AnsweredBlock, CustomerAnswer } from '@/components/customer-answer'
 import { QuoteScreen } from '@/pages/public-quote-page'
 import { ContactBlock, Shell, loadProblemText, useNoIndex } from '@/components/public-shell'
@@ -157,7 +158,7 @@ function PublicEstimate({ token }: { token: string }) {
   }
 
   if (tapped && view.data?.view.status === 'viewed') {
-    const { options } = view.data
+    const { options, depositRule } = view.data
     const data = view.data.view
     const estimate = data.estimate
     const quote = data.quote ?? (quoteSentNow ? { quoteNumber: '', sentAt: '' } : null)
@@ -167,7 +168,7 @@ function PublicEstimate({ token }: { token: string }) {
       if (stored?.answer === 'chose')
         return (
           <Shell>
-            <Reopened token={token} stored={stored} />
+            <Reopened token={token} stored={stored} depositRule={depositRule} />
           </Shell>
         )
       if (!quote)
@@ -181,9 +182,10 @@ function PublicEstimate({ token }: { token: string }) {
                   business={estimate.business.name}
                   taxLabel={estimate.taxLabel}
                   options={options}
+                  depositRule={depositRule}
                   initial={stored}
                   onChosen={(outcome) => {
-                    const made = chosenFromAnswer(outcome, estimate)
+                    const made = chosenFromAnswer(outcome, estimate, depositRule)
                     if (made) setChosen({ view: made, conflict: outcome.kind === 'conflict' })
                     else view.mutate()
                   }}
@@ -298,6 +300,7 @@ function PublicEstimate({ token }: { token: string }) {
 function chosenFromAnswer(
   outcome: Extract<ChooseOutcome, { kind: 'chose' | 'conflict' }>,
   estimate: PublicSnapshot,
+  viewRule: DepositRule | null,
 ): ChosenView | null {
   const { quote, response } = outcome
   if (!quote) return null
@@ -312,6 +315,8 @@ function chosenFromAnswer(
     validUntil: quote.validUntil,
     option: quote.option,
     depositCents: quote.deposit.cents,
+    // The quote's own rule when the server returns it, else this version's.
+    depositRule: readDepositRule((quote as { depositRule?: unknown }).depositRule) ?? viewRule,
     answeredAt: response.answeredAt,
     message: response.message,
     inclusions: estimate.inclusions,
@@ -325,7 +330,16 @@ function chosenFromAnswer(
  * its origin, option words and deposit as stored on it (round 15c). An updated quote sent by hand
  * since (origin `trader`) is the round 14 quote page, with its own accept or no.
  */
-function Reopened({ token, stored }: { token: string; stored: CustomerResponse }) {
+function Reopened({
+  token,
+  stored,
+  depositRule,
+}: {
+  token: string
+  stored: CustomerResponse
+  /** This version's rule; the quote was sent under it. */
+  depositRule: DepositRule | null
+}) {
   const quoteKey = { estimateToken: token }
   const read = useQuery({
     queryKey: ['public-quote', quoteKey],
@@ -350,6 +364,7 @@ function Reopened({ token, stored }: { token: string; stored: CustomerResponse }
           validUntil: q.validUntil,
           option,
           depositCents: data.deposit?.cents ?? null,
+          depositRule,
           answeredAt: stored.answeredAt,
           message: stored.message,
           inclusions: q.inclusions,

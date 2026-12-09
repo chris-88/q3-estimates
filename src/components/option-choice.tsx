@@ -16,6 +16,7 @@ import {
   sharedFirstPoint,
 } from '@/lib/options'
 import { formatEuroWhole } from '@/lib/pricing'
+import type { DepositRule } from '@/lib/deposit'
 import { quoteDate } from '@/lib/quotes'
 
 /*
@@ -92,6 +93,7 @@ export function OptionChoice({
   business,
   taxLabel,
   options,
+  depositRule = null,
   initial = null,
   onChosen,
   onQuoteSent,
@@ -100,6 +102,8 @@ export function OptionChoice({
   business: string
   taxLabel: string
   options: PublicOption[]
+  /** Round 16: the tradesman's deposit rule (null: an older server, read as 10%). */
+  depositRule?: DepositRule | null
   /** A no already given on this link. */
   initial?: CustomerResponse | null
   /** A choice made (now, or first by someone else: `conflict`): the page becomes the quote. */
@@ -183,7 +187,7 @@ export function OptionChoice({
 
   if (stage.kind === 'confirm') {
     const { option } = stage
-    const deposit = depositLine(option.depositCents, business)
+    const deposit = depositLine(depositRule, option.depositCents, business)
     return (
       <section
         aria-labelledby={`${id}-confirm`}
@@ -201,9 +205,11 @@ export function OptionChoice({
           <p>{taxLabel}</p>
         </div>
         <p>{chooseQuoteLine(business)}</p>
-        <p>
-          <strong className="font-bold">{deposit.required}</strong> {deposit.arrange}
-        </p>
+        {deposit && (
+          <p>
+            <strong className="font-bold">{deposit.required}</strong> {deposit.arrange}
+          </p>
+        )}
         <p>{agreedBetween(business)}</p>
         <MessageBox
           id={`${id}-message`}
@@ -359,6 +365,8 @@ export type ChosenView = {
   validUntil: string
   option: { name: string; summary: string; points: string[] }
   depositCents: number | null
+  /** Round 16: null from an older server (read as 10%). */
+  depositRule: DepositRule | null
   answeredAt: string
   message: string | null
   inclusions: string[]
@@ -386,7 +394,7 @@ export function ChosenQuote({
     if (takeFocus) block.current?.focus()
   }, [takeFocus])
   const { business, option } = view
-  const deposit = depositLine(view.depositCents, business.name)
+  const deposit = depositLine(view.depositRule, view.depositCents, business.name)
   return (
     <article className="flex flex-col gap-6">
       <SenderMark
@@ -421,9 +429,11 @@ export function ChosenQuote({
         className="bg-soft border-action flex flex-col gap-1 rounded-md border-l-4 p-4"
       >
         <span className="block font-medium">{choseLine(option.name, view.answeredAt)}</span>
-        <span className="block">
-          {deposit.required} {deposit.arrange}
-        </span>
+        {deposit && (
+          <span className="block">
+            {deposit.required} {deposit.arrange}
+          </span>
+        )}
         {view.message && (
           <span className="block break-words whitespace-pre-line">
             Your message: “{view.message}”
