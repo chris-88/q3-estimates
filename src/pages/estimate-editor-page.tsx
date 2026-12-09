@@ -49,7 +49,9 @@ import { OptionRows } from '@/components/option-words'
 import { fittingsPrompt, withOptionsRange } from '@/lib/options'
 import { DepositControl } from '@/components/deposit-control'
 import { useEstimateOptions } from '@/api/options'
-import { keepDeposit, startingDeposit, type DepositDraft } from '@/lib/deposit'
+import { effectiveRule, keepDeposit, startingDeposit, type DepositDraft } from '@/lib/deposit'
+import { JobLength } from '@/components/plan-view'
+import { keepWeeks, keptWeeks, startingWeeks } from '@/lib/plan'
 import { useUnsavedChanges } from '@/pwa'
 import { asSent, senderIdentity } from '@/lib/sender'
 import { useSender } from '@/session'
@@ -230,6 +232,24 @@ function Editor({
   const deposit = depositDraft ?? startingDeposit(id, previousRule)
   const materialsCents =
     pricing.mode === 'detailed' ? (pricing.detailed.materialsCents ?? null) : null
+  // Round 19: how long the job will take (kept on the phone until sent, as the deposit is: the
+  // estimates table has no column for it). A revision starts from the last version's length; a
+  // detailed price prefills it from the labour days.
+  const labourDays =
+    pricing.mode === 'detailed' && pricing.detailed.labour.kind === 'days'
+      ? pricing.detailed.labour.days
+      : null
+  const previousWeeks = (storedOptions.data ?? []).find((o) => o.versionId === versionId)?.jobWeeks
+  const [weeksDraft, setWeeksDraft] = useState<{ weeks: number | null } | null>(null)
+  const jobWeeks = weeksDraft ? weeksDraft.weeks : startingWeeks(id, previousWeeks, labourDays)
+  const planned =
+    options && price.ok
+      ? buildEstimateOptions(price.quote.centralCents, defaultOptionWords(null), 'general', {
+          rule: effectiveRule(deposit, materialsCents),
+          materialsCents,
+          jobWeeks,
+        })
+      : null
   const detailed = pricing.detailed
   const labour = detailed.labour
 
@@ -732,6 +752,23 @@ function Editor({
                       keepDeposit(id, next)
                     }}
                   />
+                  {planned && (
+                    <JobLength
+                      weeks={jobWeeks}
+                      fromDays={
+                        weeksDraft === null &&
+                        keptWeeks(id) === undefined &&
+                        previousWeeks === undefined
+                          ? labourDays
+                          : null
+                      }
+                      items={planned.items}
+                      onChange={(weeks) => {
+                        setWeeksDraft({ weeks })
+                        keepWeeks(id, weeks)
+                      }}
+                    />
+                  )}
                 </div>
               ) : (
                 <>

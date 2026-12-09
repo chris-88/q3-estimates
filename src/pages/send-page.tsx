@@ -36,6 +36,7 @@ import {
   type DraftWords,
 } from '@/api/options'
 import { OptionWordsSheet, OptionsRow } from '@/components/option-words'
+import { forgetWeeks, planRuleLine, startingWeeks } from '@/lib/plan'
 import {
   depositRuleLine,
   effectiveRule,
@@ -136,6 +137,17 @@ function Send({ row, startWords }: { row: EstimateRow; startWords: DraftWords | 
     (stored.data ?? []).find((o) => o.versionId === row.current_version_id)?.depositRule ?? null
   const depositDraft: DepositDraft | null = house ? null : startingDeposit(row.id, previousRule)
   const depositRule = depositDraft ? effectiveRule(depositDraft, materialsCents) : null
+  const labourDays =
+    forPublish.pricing.mode === 'detailed' && forPublish.pricing.detailed.labour.kind === 'days'
+      ? forPublish.pricing.detailed.labour.days
+      : null
+  const jobWeeks = house
+    ? null
+    : startingWeeks(
+        row.id,
+        (stored.data ?? []).find((o) => o.versionId === row.current_version_id)?.jobWeeks,
+        labourDays,
+      )
   const ruleLoading = !house && row.current_version_id !== null && stored.isPending && !published
 
   if (published) {
@@ -177,7 +189,7 @@ function Send({ row, startWords }: { row: EstimateRow; startWords: DraftWords | 
         check.quote.centralCents,
         wordsToSend(draftWords.words),
         draftWords.trade,
-        { rule: depositRule ?? undefined, materialsCents },
+        { rule: depositRule ?? undefined, materialsCents, jobWeeks },
       )
     : null
   const wordsWrong = draftWords ? wordsProblem(draftWords.words) : null
@@ -219,6 +231,7 @@ function Send({ row, startWords }: { row: EstimateRow; startWords: DraftWords | 
               presentation: 'options' as const,
               options: { trade: draftWords.trade, words: wordsToSend(draftWords.words) },
               ...(depositRule ? { deposit: depositRule } : {}),
+              jobWeeks,
             }
           : {}),
       },
@@ -226,6 +239,7 @@ function Send({ row, startWords }: { row: EstimateRow; startWords: DraftWords | 
         onSuccess: (response) => {
           forgetWords(row.id)
           forgetDeposit(row.id)
+          forgetWeeks(row.id)
           setPublished(response)
         },
         onError: (error) => {
@@ -319,6 +333,7 @@ function Send({ row, startWords }: { row: EstimateRow; startWords: DraftWords | 
               {sendOptionsCommitment(row.customer_name, depositRule ?? undefined, materialsCents)}
             </p>
             {depositRule && <p>{depositRuleLine(depositRule, materialsCents)}</p>}
+            <p>{planRuleLine(jobWeeks)}</p>
             <p className="text-muted-foreground text-sm">
               {sendOptionsWayOut(depositRule ?? undefined)}
             </p>

@@ -76,7 +76,9 @@ async function signIn(page: Page) {
 }
 
 const settle = (page: Page) =>
-  page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+  page.evaluate(() =>
+    Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))),
+  )
 
 test('no free estimates and no credit: Add credit in place of New estimate', async ({ page }) => {
   await signIn(page)

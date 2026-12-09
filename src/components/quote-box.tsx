@@ -8,6 +8,7 @@ import { QUOTE_NEXT_STEP, quoteDate, traderQuoteAnsweredLine } from '@/lib/quote
 import { answeredDay, firstName } from '@/lib/responses'
 import { whatsAppNumber } from '@/lib/estimate'
 import type { DepositRule } from '@/lib/deposit'
+import { traderPlanLine, type PlanLine } from '@/lib/plan'
 import {
   choiceChipLabel,
   choiceNextLine,
@@ -44,6 +45,7 @@ export function QuoteBox({
   phone = null,
   email = null,
   choiceMessage = null,
+  choicePlan = null,
 }: {
   quote: QuoteSummaryRow
   estimateId: string
@@ -53,6 +55,8 @@ export function QuoteBox({
   email?: string | null
   /** Round 15: the message sent with the choice (it is on the estimate's answer). */
   choiceMessage?: string | null
+  /** Round 19: the chosen option's payment plan as sent (null: none). */
+  choicePlan?: PlanLine[] | null
 }) {
   const choice = summaryChoice(quote)
   if (choice.automatic && parseQuoteState(quote.state) !== 'withdrawn')
@@ -67,6 +71,7 @@ export function QuoteBox({
         optionName={choice.optionName}
         depositCents={choice.depositCents}
         depositRule={choice.depositRule}
+        plan={choicePlan}
       />
     )
   return <TraderQuoteBox quote={quote} estimateId={estimateId} customerName={customerName} />
@@ -236,6 +241,7 @@ function ChoiceBox({
   optionName,
   depositCents,
   depositRule,
+  plan,
 }: {
   quote: QuoteSummaryRow
   estimateId: string
@@ -246,6 +252,7 @@ function ChoiceBox({
   optionName: string | null
   depositCents: number | null
   depositRule: DepositRule | null
+  plan: PlanLine[] | null
 }) {
   const [asking, setAsking] = useState(false)
   const who = firstName(customerName)
@@ -283,6 +290,7 @@ function ChoiceBox({
         </div>
       )}
       <p>{choiceNextLine(depositRule, depositCents)}</p>
+      {plan && <p className="text-muted-foreground text-sm">{traderPlanLine(plan)}</p>}
       {actions.map((action, index) => (
         <a
           key={action.label}

@@ -73,6 +73,9 @@ test.beforeEach(async ({ page }) => {
   world = newWorld()
   world.business = { ...BUSINESS }
   ew = newEstimatesWorld()
+  // These cover the deposit sentences of rounds 15 to 18, as read without a payment plan
+  // (older versions); plan.spec.ts covers the plan.
+  ew.planless = true
   ew.profile = { ...ew.profile, trades: ['bathroom_fitter', 'plumber'] }
   await fakeBackend(page, world)
   await fakeEstimates(page, world, ew)
@@ -88,7 +91,9 @@ async function signIn(page: Page, email = 'pat@example.com') {
 }
 
 const settle = (page: Page) =>
-  page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+  page.evaluate(() =>
+    Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))),
+  )
 
 async function sendFromCheck(page: Page, id: string): Promise<string> {
   await page.goto(`/#/estimates/${id}/send`)

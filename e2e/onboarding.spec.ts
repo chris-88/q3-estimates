@@ -77,7 +77,9 @@ test('a new trader on day rates: one question a screen, saved at each Next', asy
   await expect(answers.nth(0)).toHaveText('Pat Sample Plumbing')
   // Both ways to reach him, one under the other.
   await expect(answers.nth(3)).toHaveText('087 765 4321\npat@example.com')
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+  await page.evaluate(() =>
+    Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))),
+  )
   await snap(page, 'set-up', false)
   await expect(answers.nth(1)).toHaveText('Plumber, Heating / gas engineer')
   await expect(answers.nth(2)).toHaveText('Dublin, Meath')
@@ -201,7 +203,9 @@ test('leaving halfway and coming back resumes at the first unanswered question',
   await expect(page).toHaveURL(/#\/setup\/vat$/)
   await expect(page.getByText('Welcome back. 4 of 6 done.')).toBeVisible()
   await expect(page.getByText('Your prices · 1 of 2')).toBeVisible()
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+  await page.evaluate(() =>
+    Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))),
+  )
   await snap(page, 'resume', false)
   // Nothing is kept on the phone: the answers came from what was saved.
   expect(
@@ -227,7 +231,9 @@ test('leaving after the trade resumes at the area, with the trade counted', asyn
   await expect(page.getByText('Welcome back. 2 of 6 done.')).toBeVisible()
   // The sign-in email went in with the name.
   expect(world.business).toMatchObject({ email: 'pat@example.com', phone: null })
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+  await page.evaluate(() =>
+    Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))),
+  )
   await snap(page, 'fixes/resume-after-trade', false)
 })
 
@@ -271,7 +277,9 @@ test('the sign-in email is the business email from the first answer (round 10)',
   await expect(page.getByText('Your estimates also show pat@example.com')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Skip, email only' })).toBeVisible()
   await expect(page.getByRole('button', { name: /instead/ })).toHaveCount(0)
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+  await page.evaluate(() =>
+    Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))),
+  )
   await snap(page, 'contact-question', false)
   await next(page)
   await expect(page.getByText('Enter a phone number, or tap Skip, email only.')).toBeVisible()

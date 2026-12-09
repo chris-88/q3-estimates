@@ -19,6 +19,8 @@ import {
 import { formatEuroWhole } from '@/lib/pricing'
 import { nextSteps, type DepositRule } from '@/lib/deposit'
 import { KeepCopy } from '@/components/keep-copy'
+import { HowYoudPay } from '@/components/plan-view'
+import type { PlanLine } from '@/lib/plan'
 import { dublinDate } from '@/lib/estimate'
 import { quoteDate } from '@/lib/quotes'
 
@@ -208,7 +210,17 @@ export function OptionChoice({
           <p>{taxLabel}</p>
         </div>
         <p>{CHOOSE_QUOTE_LINE}</p>
-        {deposit ? (
+        {option.plan ? (
+          // One clear statement of the deposit: the plan's first line, then who arranges it.
+          <>
+            <HowYoudPay lines={option.plan} />
+            <p>
+              {option.plan.some((l) => l.key === 'deposit')
+                ? `${business} will be in touch to arrange the deposit and a start date.`
+                : noDepositLine(business)}
+            </p>
+          </>
+        ) : deposit ? (
           <p>
             <strong className="font-bold">{deposit.required}</strong> {deposit.arrange}
           </p>
@@ -372,6 +384,8 @@ export type ChosenView = {
   depositCents: number | null
   /** Round 16: null from an older server (read as 10%). */
   depositRule: DepositRule | null
+  /** Round 19: the payment plan (null: none, as before). */
+  plan?: PlanLine[] | null
   answeredAt: string
   message: string | null
   inclusions: string[]
@@ -399,7 +413,14 @@ export function ChosenQuote({
     if (takeFocus) heading.current?.focus()
   }, [takeFocus])
   const { business, option } = view
-  const steps = nextSteps(business.name, option.name, view.depositRule, view.depositCents)
+  const plan = view.plan ?? null
+  const steps = nextSteps(
+    business.name,
+    option.name,
+    view.depositRule,
+    view.depositCents,
+    plan !== null,
+  )
   // In the extended window (round 17) the good-until date may have passed: say so, never hide it.
   const [today] = useState(() => dublinDate(new Date()))
   const lapsed = view.validUntil < today
@@ -451,6 +472,7 @@ export function ChosenQuote({
           ))}
         </ol>
       </section>
+      {plan && <HowYoudPay lines={plan} />}
       <div className="bg-soft border-action flex flex-col gap-1 rounded-md border-l-4 p-4">
         <p className="font-medium">{choseLine(option.name, view.answeredAt)}</p>
         {view.message && (

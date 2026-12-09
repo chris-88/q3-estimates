@@ -50,7 +50,9 @@ async function signIn(page: Page, email = 'pat@example.com') {
 }
 
 const settle = (page: Page) =>
-  page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
+  page.evaluate(() =>
+    Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))),
+  )
 
 const SHOTS = 'ring'
 
