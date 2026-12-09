@@ -1023,6 +1023,54 @@ app reads; the app reads the `error` code, never the status, so moving a status 
   through, and the app's fallback for anything it cannot read is `server_error` anyway.
   `stripe-webhook` 500: Stripe reads only the status (and retries), not a browser.
 
+## Deposit taken and start date (round 21)
+
+Vault `q3-estimates-three-options-brief` v1.7.0, "Deposit taken and start date (slice 3)".
+Migration `20261210100000_job_progress`.
+
+- **Where it is kept:** `private.quote_progress`, one row per quote version (`quote_version_id`,
+  `deposit_taken_on date`, `start_date date`, `updated_at`), beside the immutable version, never
+  in it. It belongs to the version the customer agreed to: the deposit line names that quote's
+  amount, and an updated quote replaces the agreement and is accepted again. So an updated quote
+  starts with neither; the tradesman marks them again once it is accepted (the earlier version
+  keeps its row, unread). No API role can read or write the table; the RPCs and reads below can.
+- **Agreed** means the job's latest quote version has an `accepted` answer on one of its links: a
+  customer's choice among options (always accepted) or a hand-sent quote he accepted.
+
+### RPCs (signed in, owner only, by estimate; they act on the job's latest quote version)
+
+Each returns jsonb `{ result, deposit_taken_on, start_date }` (dates `YYYY-MM-DD`, or null);
+`result` is `ok`, or a refusal with the dates as they stand:
+
+- `mark_deposit_taken(p_estimate_id uuid)`: sets `deposit_taken_on` to today (Dublin); marking it
+  again keeps the first date. Refused: `no_quote` (not his, or no quote), `not_agreed`,
+  `no_deposit` (the quote's deposit is null or zero; hand-sent quotes have none).
+- `unmark_deposit_taken(p_estimate_id uuid)`: clears it ("Not taken after all"). Refused: `no_quote`.
+- `set_start_date(p_estimate_id uuid, p_start_date date)`: sets or changes it; `null` clears it.
+  Refused: `no_quote`, `not_agreed`, `past_date` (before today, Dublin; clearing is always allowed).
+
+No email, push or notice goes to anyone when these change. Q3's own estimates are unchanged: they
+can never have a quote (`quote-publish` refuses house), so a house member calling these gets
+`no_quote` and nothing is written.
+
+### Reads (plain dates, no wording)
+
+- `quote_summaries()` adds `deposit_taken_on` and `start_date` (date or null).
+- `public-quote` (by `token`, or by `estimateToken`, which is the chosen path the customer's
+  estimate link reads after choosing) adds `depositTakenOn` and `startDate` (`YYYY-MM-DD` or null)
+  beside `deposit` on `status: 'quote'`. `public-estimate-choose`'s answer is always before either
+  can be set, so it does not carry them; a reopened link reads them from `public-quote`.
+- `public-quote-email` adds, when set, after the deposit and plan: "<Business> has marked your
+  deposit of €1,000 as received on 9 Dec." and "Start date: Mon 12 Jan 2027."
+
+### For the app builder (round 21)
+
+- `QuoteSummaryRowSchema` and `PublicQuoteResponseSchema` carry the new fields as optional and
+  nullable (an older server sends neither). `JobProgressResultSchema` parses the RPCs' answer
+  (`result` open: an unknown refusal reads as not done).
+- The words are the app's ("Mark deposit taken", the confirm, "Not taken after all", "Starts Mon
+  12 Jan", the customer's two lines); the email's two lines are above.
+
 ## States
 
 `ESTIMATE_STATES` (`src/lib/estimate/state.ts`, mirrored by `private.next_state` in SQL):
