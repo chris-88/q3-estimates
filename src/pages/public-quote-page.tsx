@@ -35,9 +35,12 @@ function Lines({ lines }: { lines: string[] }) {
 export function QuoteDocument({
   quote,
   preview = false,
+  quoteKey,
   children,
 }: {
   quote: Quote
+  /** Round 20: how "Email me a copy" names this quote. */
+  quoteKey?: QuoteKey
   /** Inside the trader's confirm: the title is not the page's heading there. */
   preview?: boolean
   children?: React.ReactNode
@@ -75,7 +78,7 @@ export function QuoteDocument({
         <p className="font-medium">{quote.taxLabel}</p>
         <p className="text-sm">Good until {quoteDate(quote.validUntil)}</p>
       </section>
-      {!preview && <KeepCopy title={`Your quote from ${business.name}`} />}
+      {!preview && <KeepCopy title={`Your quote from ${business.name}`} quoteKey={quoteKey} />}
       <p>
         This is one exact price, not a range. It follows the estimate {business.name} sent on{' '}
         {formatDay(quote.estimateDate)}.
@@ -182,7 +185,7 @@ export function QuoteScreen({ quoteKey }: { quoteKey: QuoteKey }) {
   const { quote } = data
   const figure = quoteFigure(quote.priceCents, quote.taxLabel)
   return (
-    <QuoteDocument quote={quote}>
+    <QuoteDocument quote={quote} quoteKey={quoteKey}>
       {data.answersEnabled || data.response ? (
         <QuoteAnswer
           quoteKey={quoteKey}

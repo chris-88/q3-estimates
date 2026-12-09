@@ -170,7 +170,8 @@ test('after choosing: Here is your quote, keep a copy, what happens next, and pr
     "Pay the 25% deposit of €2,500 to Pat Sample Plumbing. They'll tell you how.",
     'Agree a start date with them.',
   ])
-  await expect(page.getByRole('button', { name: /Email me/ })).toHaveCount(0)
+  // Round 20: Email me a copy sits beside Share (e2e/email-copy.spec.ts).
+  await expect(page.getByRole('button', { name: 'Email me a copy' })).toBeVisible()
   await expectNoSidewaysScroll(page)
   await both(page, 'chosen', true)
 

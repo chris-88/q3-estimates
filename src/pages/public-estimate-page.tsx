@@ -153,7 +153,12 @@ function PublicEstimate({ token }: { token: string }) {
   if (chosen) {
     return (
       <Shell>
-        <ChosenQuote view={chosen.view} conflict={chosen.conflict} takeFocus />
+        <ChosenQuote
+          view={chosen.view}
+          conflict={chosen.conflict}
+          takeFocus
+          quoteKey={{ estimateToken: token }}
+        />
       </Shell>
     )
   }
@@ -356,6 +361,7 @@ function Reopened({
     const q = data.quote
     return (
       <ChosenQuote
+        quoteKey={quoteKey}
         view={{
           business: q.business,
           jobTitle: q.jobTitle,

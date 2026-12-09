@@ -100,6 +100,14 @@ export type EstimatesWorld = {
   /** Round 19: push_subscriptions, his rows (endpoint and keys as saved). */
   pushRows: { endpoint: string; p256dh: string; auth: string }[]
   pushCalls: { name: string; body: Record<string, unknown> }[]
+  /** Round 20: public-quote-email requests, as sent (the fake keeps them to check; the server never does). */
+  emailCalls: Record<string, unknown>[]
+  /** Sends per quote link (a send the relay refuses still counts, as on the server). */
+  emailSends: Record<string, number>
+  /** The relay refuses the message (502 email_not_sent), as it does for example.com on live. */
+  emailRelayRefuses: boolean
+  /** An older server without the function (404). */
+  noEmailFunction: boolean
 }
 
 export function newEstimatesWorld(): EstimatesWorld {
@@ -154,6 +162,10 @@ export function newEstimatesWorld(): EstimatesWorld {
     planless: false,
     pushRows: [],
     pushCalls: [],
+    emailCalls: [],
+    emailSends: {},
+    emailRelayRefuses: false,
+    noEmailFunction: false,
   }
 }
 
@@ -908,6 +920,27 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         url: `http://127.0.0.1:${PORT}/#/q/${t}`,
         validUntil: until,
       })
+    }
+
+    // Round 20: "Email me a copy" (docs/backend.md): 3 sends per link, whatever the address.
+    if (name === 'public-quote-email') {
+      if (ew.noEmailFunction) return json(route, 404, { error: 'not_found' })
+      ew.emailCalls.push(body)
+      const email = typeof body.email === 'string' ? body.email.trim() : ''
+      if (
+        email.length > 254 ||
+        !/^[^\s<>"'(),;:\\@]+@[^\s<>"'(),;:\\@]+\.[^\s<>"'(),;:\\@]+$/.test(email)
+      )
+        return json(route, 400, { error: 'bad_email' })
+      const ql = quoteLinkFor(body)
+      const q = ql && ew.quotes.find((x) => x.id === ql.quote_version_id)
+      if (!ql || !q || ql.revoked_at !== null) return json(route, 200, { status: 'not_available' })
+      const sends = ew.emailSends[ql.token] ?? 0
+      if (sends >= 3) return json(route, 409, { error: 'email_limit' })
+      ew.emailSends[ql.token] = sends + 1
+      if (ew.emailRelayRefuses) return json(route, 502, { error: 'email_not_sent' })
+      const at = email.lastIndexOf('@')
+      return json(route, 200, { status: 'sent', maskedEmail: `${email[0]}••••${email.slice(at)}` })
     }
 
     if (name === 'public-quote') {
