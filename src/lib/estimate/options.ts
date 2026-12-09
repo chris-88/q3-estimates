@@ -8,6 +8,8 @@ import {
   DEFAULT_DEPOSIT_RULE,
   depositFor,
   OPTION_KEYS,
+  paymentPlan,
+  type PaymentPlan,
   OPTION_RULE_VERSION,
   OPTION_UPLIFT_PCT,
   optionPrices,
@@ -111,6 +113,17 @@ export const PublishWithOptionsRequestSchema = PublishRequestSchema.extend({
   presentation: z.enum(['range', 'options']).optional(),
   options: PublishOptionsSchema.optional(),
   deposit: DepositRuleSchema.optional(),
+  /**
+   * Round 17: how long the job will take, in weeks, as the tradesman says (0.5 to 104 in half
+   * weeks). Absent: 4 weeks or less (deposit, then the balance). Not shown to the customer.
+   */
+  jobWeeks: z
+    .number()
+    .min(0.5)
+    .max(104)
+    .refine((w) => Number.isInteger(w * 2), { message: 'half_weeks' })
+    .nullable()
+    .optional(),
 })
 
 /** The rule as returned on reads: `pct` is null for materials. Older versions read as 10%. */
@@ -143,6 +156,8 @@ export type EstimateOptionItem = OptionWords & {
   actualPct: number
   /** Round 16: the deposit under the estimate's rule (`pct` null for materials). */
   deposit: OptionDeposit
+  /** Round 17: the payment plan (keys and cents; the app owns the words). */
+  plan: PaymentPlan
 }
 
 /** What is stored with the version and shown to the tradesman. */
@@ -153,6 +168,8 @@ export type EstimateOptions = {
   trade: string
   /** Round 16: the deposit rule chosen for this estimate. */
   depositRule: DepositRule
+  /** Round 17: the job length the plan was worked out from (null: 4 weeks or less). */
+  jobWeeks: number | null
   items: EstimateOptionItem[]
 }
 
@@ -166,17 +183,20 @@ export function buildEstimateOptions(
   basicCents: number,
   words: OptionWords[],
   trade: string,
-  deposit: { rule?: DepositRule; materialsCents?: number | null } = {},
+  deposit: { rule?: DepositRule; materialsCents?: number | null; jobWeeks?: number | null } = {},
 ): EstimateOptions {
   const rule = deposit.rule ?? DEFAULT_DEPOSIT_RULE
+  const jobWeeks = deposit.jobWeeks ?? null
   const prices = optionPrices(basicCents)
   return {
     ruleVersion: OPTION_RULE_VERSION,
     copyVersion: OPTION_COPY_VERSION,
     trade: optionCopyTrade(trade),
     depositRule: rule,
+    jobWeeks,
     items: prices.map((p) => {
       const w = words.find((o) => o.key === p.key)!
+      const optionDeposit = depositFor(p.cents, rule, deposit.materialsCents ?? null)
       return {
         key: p.key,
         name: w.name,
@@ -187,7 +207,8 @@ export function buildEstimateOptions(
         stepCents: p.stepCents,
         upliftPct: OPTION_UPLIFT_PCT[p.key],
         actualPct: p.actualPct,
-        deposit: depositFor(p.cents, rule, deposit.materialsCents ?? null),
+        deposit: optionDeposit,
+        plan: paymentPlan(p.cents, optionDeposit.cents, jobWeeks),
       }
     }),
   }
@@ -212,6 +233,12 @@ export const EstimateOptionsSchema = z.looseObject({
       upliftPct: z.number().optional(),
       actualPct: z.number().optional(),
       deposit: z.object({ pct: z.number().nullable(), cents: z.number() }).optional(),
+      plan: z
+        .object({
+          version: z.string(),
+          lines: z.array(z.object({ key: z.string(), cents: z.number() })),
+        })
+        .optional(),
     }),
   ),
 })
@@ -253,6 +280,14 @@ export const ChosenQuoteSchema = z.looseObject({
   deposit: z.object({ pct: z.number().nullable(), cents: z.number() }),
   /** Round 16: the rule the deposit follows. */
   depositRule: z.object({ mode: z.string(), pct: z.number().nullable() }).optional(),
+  /** Round 17: the payment plan (null on quotes from before). */
+  plan: z
+    .object({
+      version: z.string(),
+      lines: z.array(z.object({ key: z.string(), cents: z.number() })),
+    })
+    .nullable()
+    .optional(),
 })
 
 /** The stored answer with the option chosen (`chose`), or a no. */

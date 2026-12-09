@@ -859,6 +859,42 @@ Chris, 2026-12-09 (vault `q3-estimates-three-options-brief` v1.4.0, "Ruled by Ch
 { estimateToken }` whenever it answers `quote`; the good-until date may be in the past in this
   window (say so rather than hide the quote).
 
+### The payment plan (round 17)
+
+Chris, 2026-12-09 (vault `q3-estimates-three-options-brief` v1.5.0, "Payment plan on the quote");
+migration `20261209160000_payment_plan`. Options estimates only; hand-sent quotes and Q3's own
+estimates are unchanged.
+
+- **Publish** (`PublishWithOptionsRequestSchema`): optional `jobWeeks`, the job's length as the
+  tradesman says it, 0.5 to 104 in half weeks (null or absent: 4 weeks or less). It is not shown to
+  the customer.
+- **The rule** (`paymentPlan(priceCents, depositCents, jobWeeks)` in `src/lib/pricing`, version
+  `deposit-halfway-hold5-over-4-weeks-v1`): over 4 weeks, `deposit`; `halfway` = half of (price
+  minus the deposit minus 5% of the price), half-up to the cent; `completion` = the remainder, so the
+  lines always add up to the price. 4 weeks or less: `deposit`, then `balance`. A zero line is left
+  out (no `deposit` line at 0%); a deposit of 95% or more leaves nothing for a halfway payment, so
+  the plan is `deposit` and `balance`. Output is `{ version, lines: [{ key, cents }] }` with keys
+  `deposit`, `halfway`, `completion`, `balance`; no words (the app owns them).
+- **Stored** with the version's options (`options.jobWeeks`, `items[].plan`, beside the deposit
+  rule), immutable, and copied to the automatic quote (`quote_versions.payment_plan`, by a trigger
+  when `choose_option` inserts it). Versions and quotes from before have no plan.
+- **Returned** (null when there is none): the trader's `estimate_version_options` rows
+  (`items[].plan`, `jobWeeks`) and `quote_versions.payment_plan`; `public-estimate-view`
+  `options[].plan`; `public-estimate-choose` `quote.plan`; `public-quote` `paymentPlan`.
+- Worked examples: €10,000 at 10% over 6 weeks gives 1,000 / 4,250 / 4,750; at 3 weeks 1,000 /
+  9,000; €4,650 with €1,200 materials at 6 weeks 1,200 / 1,608.75 / 1,841.25; €10,000 at 0% over 6
+  weeks 4,750 / 5,250 (no deposit line); €4,650 with €1,234.57 materials at 6 weeks 1,234.57 /
+  1,591.47 / 1,823.96.
+
+### For the app builder (round 17, plan)
+
+- Send `jobWeeks` with an options publish (half weeks); preview with `buildEstimateOptions(...,
+{ rule, materialsCents, jobWeeks })`, whose `items[].plan` is what the server stores.
+- Read `plan` / `paymentPlan`; with null (older versions and quotes, hand quotes) keep today's
+  deposit-only behaviour. Print words per key: `deposit` "Deposit to get a start date",
+  `halfway` "Halfway through the job", `completion` and `balance` "When the job is finished" (the
+  brief's wording); an unknown key reads as a plain amount.
+
 ## States
 
 `ESTIMATE_STATES` (`src/lib/estimate/state.ts`, mirrored by `private.next_state` in SQL):

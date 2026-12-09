@@ -132,3 +132,47 @@ export function depositFor(
   const cents = (BigInt(priceCents) * BigInt(rule.pct) * 2n + 100n) / 200n
   return { pct: rule.pct, cents: Number(cents) }
 }
+
+/**
+ * Round 17 (Chris, 2026-12-09): the payment plan on an option. Over 4 weeks: the deposit, a
+ * halfway payment of half of what is left after the deposit and 5% of the price held back
+ * (half-up to the cent), and the rest on completion, so the lines always add up to the price.
+ * 4 weeks or less (or no length given): the deposit, then the balance. A zero line is left out
+ * (no deposit line at 0%); a deposit that leaves nothing for a halfway payment gives the deposit
+ * and the balance. Keys only: the app owns the words.
+ */
+export const PAYMENT_PLAN_VERSION = 'deposit-halfway-hold5-over-4-weeks-v1' as const
+export const PLAN_HOLD_BACK_PCT = 5
+export const PLAN_WEEKS_THRESHOLD = 4
+
+export type PlanLineKey = 'deposit' | 'halfway' | 'completion' | 'balance'
+export type PaymentPlan = { version: string; lines: { key: PlanLineKey; cents: number }[] }
+
+export function paymentPlan(
+  priceCents: number,
+  depositCents: number,
+  jobWeeks: number | null,
+): PaymentPlan {
+  if (!Number.isSafeInteger(priceCents) || priceCents < 1)
+    throw new Error('price must be whole cents')
+  if (!Number.isSafeInteger(depositCents) || depositCents < 0 || depositCents > priceCents)
+    throw new Error('deposit must be whole cents within the price')
+  const price = BigInt(priceCents)
+  const deposit = BigInt(depositCents)
+  const lines: { key: PlanLineKey; cents: bigint }[] = [{ key: 'deposit', cents: deposit }]
+  const hold = (price * BigInt(PLAN_HOLD_BACK_PCT) * 2n + 100n) / 200n
+  const forHalfway = price - deposit - hold
+  if (jobWeeks !== null && jobWeeks > PLAN_WEEKS_THRESHOLD && forHalfway > 0n) {
+    const halfway = (forHalfway + 1n) / 2n
+    lines.push(
+      { key: 'halfway', cents: halfway },
+      { key: 'completion', cents: price - deposit - halfway },
+    )
+  } else {
+    lines.push({ key: 'balance', cents: price - deposit })
+  }
+  return {
+    version: PAYMENT_PLAN_VERSION,
+    lines: lines.filter((l) => l.cents > 0n).map((l) => ({ key: l.key, cents: Number(l.cents) })),
+  }
+}

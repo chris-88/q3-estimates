@@ -82,6 +82,8 @@ async function optionsFor(link: ResolvedLink, deps: PublicDeps) {
       priceCents: i.priceCents,
       // Round 16: as stored with the option; versions from before carry none and read as 10%.
       deposit: i.deposit ?? depositFor(i.priceCents),
+      // Round 17: the payment plan as stored (null on versions from before).
+      plan: i.plan ?? null,
     })),
     depositRule: depositRuleRead(readDepositRule(parsed.data.depositRule)),
   }
