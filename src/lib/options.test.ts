@@ -96,14 +96,16 @@ describe('three options, the customer', () => {
     // Small-job options are whole euros, so a deposit may carry cents (the server's figure).
     expect(formatAmount(100000)).toBe('€1,000')
     expect(formatAmount(1050)).toBe('€10.50')
-    expect(depositLine(1050, 'Pat').required).toBe(
+    expect(depositLine(null, 1050, 'Pat')?.required).toBe(
       'A 10% deposit of €10.50 is required to get a start date.',
     )
-    expect(depositLine(100000, 'Pat Sample Plumbing')).toEqual({
+    expect(depositLine(null, 100000, 'Pat Sample Plumbing')).toEqual({
       required: 'A 10% deposit of €1,000 is required to get a start date.',
       arrange: 'Pat Sample Plumbing will be in touch to arrange it.',
     })
-    expect(depositLine(null, 'Pat').required).toBe('A 10% deposit is required to get a start date.')
+    expect(depositLine(null, null, 'Pat')?.required).toBe(
+      'A 10% deposit is required to get a start date.',
+    )
     expect(choseLine('Upgraded', '2026-12-08T14:20:00Z')).toBe(
       'You chose Upgraded on 8 Dec at 14:20.',
     )
@@ -162,6 +164,7 @@ describe('three options, the tradesman after a choice', () => {
       optionName: 'Upgraded',
       optionKey: 'middle',
       depositCents: 100000,
+      depositRule: null,
     })
     expect(
       summaryChoice({ ...summary, origin: 'trader', option_name: null } as QuoteSummaryRow),
@@ -185,7 +188,7 @@ describe('three options, the tradesman after a choice', () => {
     expect(traderChoiceLine('Aoife Byrne', 'Upgraded', 1000000, 'Q-0001')).toBe(
       'Aoife chose Upgraded: €10,000. Quote Q-0001 has been sent.',
     )
-    expect(choiceNextLine(100000)).toBe(
+    expect(choiceNextLine(null, 100000)).toBe(
       'Next: take the 10% deposit (€1,000) and agree a start date.',
     )
     expect(choiceCardLine('Aoife Byrne', 'Upgraded', 'Bathroom refit', 1000000)).toBe(

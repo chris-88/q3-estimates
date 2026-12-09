@@ -17,6 +17,7 @@ import {
   type PublicViewResponse,
 } from '@/lib/estimate'
 import { isOptionKey } from '@/lib/options'
+import { readDepositRule, type DepositRule } from '@/lib/deposit'
 import { supabase } from '@/lib/supabase'
 import { toApiError } from './errors'
 
@@ -45,6 +46,8 @@ export type ViewRead = {
   options: PublicOption[] | null
   /** The option chosen on this link (round 15 `response.optionKey`), if any. */
   optionKey: string | null
+  /** Round 16: the tradesman's deposit rule for this version (null: an older server, 10%). */
+  depositRule: DepositRule | null
 }
 
 /**
@@ -88,6 +91,7 @@ export async function readEstimateView(token: string): Promise<ViewRead> {
     view,
     options: view.status === 'viewed' ? offeredOptions(raw) : null,
     optionKey: typeof response?.optionKey === 'string' ? response.optionKey : null,
+    depositRule: readDepositRule((raw as { depositRule?: unknown } | null)?.depositRule),
   }
 }
 
@@ -161,6 +165,8 @@ export type StoredOptions = {
   versionId: string
   estimateId: string
   items: { key: string; name: string; priceCents: number }[]
+  /** Round 16: the deposit rule sent with this version (null: before round 16, 10%). */
+  depositRule: DepositRule | null
 }
 
 /** His options estimates as sent, for the chips ("Chose Upgraded"). A bad row is dropped. */
@@ -191,6 +197,9 @@ export function useEstimateOptions(enabled = true) {
               name: i.name,
               priceCents: i.priceCents,
             })),
+            depositRule: readDepositRule(
+              (r.options as { depositRule?: unknown } | null)?.depositRule,
+            ),
           },
         ]
       })

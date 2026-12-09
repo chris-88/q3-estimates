@@ -20,6 +20,7 @@ import {
 } from '@/lib/estimate-row'
 import { parseOne } from '@/lib/tolerant'
 import { supabase } from '@/lib/supabase'
+import type { DepositRule } from '@/lib/deposit'
 import { toApiError } from './errors'
 import { callTraderFunction } from './functions'
 
@@ -295,6 +296,8 @@ export function usePublish() {
       /** Round 15: three options (a tradesman's estimate); absent: the range, as before. */
       presentation?: 'options'
       options?: { trade: string; words: OptionWords[] }
+      /** Round 16: the deposit rule (absent: 10%, as before). */
+      deposit?: DepositRule
     }) => callTraderFunction('publish', request, PublishResponseSchema),
     onSuccess: (_data, request) => {
       void queryClient.invalidateQueries({ queryKey: estimateKey(request.estimateId) })

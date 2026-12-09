@@ -5,7 +5,9 @@ import {
   RESPONSE_MESSAGE_MAX,
   buildEstimateOptions,
   defaultOptionWords,
+  depositRuleRead,
   optionCopyTrade,
+  readDepositRule,
   buildPublicSnapshot,
   asHouseEstimate,
   canPublish,
@@ -14,7 +16,7 @@ import {
   readScope,
   type PricingState,
 } from '../src/lib/estimate/index.ts'
-import { depositFor } from '../src/lib/pricing/index.ts'
+import { DEFAULT_DEPOSIT_RULE, depositFor } from '../src/lib/pricing/index.ts'
 import type { World } from './fake-backend'
 
 /**
@@ -89,6 +91,8 @@ export type EstimatesWorld = {
   chooseFails: 'rate_limited' | 'offline' | null
   /** Extra fields a newer server might add to the view's options and its body. */
   viewExtra: Record<string, unknown> | null
+  /** A server from before round 16: no deposit rule in any read. */
+  olderServer: boolean
 }
 
 export function newEstimatesWorld(): EstimatesWorld {
@@ -138,6 +142,7 @@ export function newEstimatesWorld(): EstimatesWorld {
     chooseCalls: [],
     chooseFails: null,
     viewExtra: null,
+    olderServer: false,
   }
 }
 
@@ -159,6 +164,17 @@ function filterRows<T extends Record<string, unknown>>(rows: T[], params: URLSea
 }
 
 const PRICE = 1_000_000
+
+/** A stored rule as the reads return it ({ mode, pct }, pct null for materials). */
+const ruleRead = (stored: unknown) => depositRuleRead(readDepositRule(stored))
+
+/** A quote's rule as read: null on a hand-sent quote (no deposit). */
+const quoteRuleRead = (q: Record<string, unknown>) =>
+  q.deposit_mode === 'materials'
+    ? { mode: 'materials', pct: null }
+    : q.deposit_mode === 'percent'
+      ? { mode: 'percent', pct: q.deposit_pct }
+      : null
 
 const PORT = Number(process.env.E2E_PORT ?? 4173)
 
@@ -440,6 +456,9 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       option_key: (q.option as { key?: string } | undefined)?.key ?? null,
       option_name: (q.option as { name?: string } | undefined)?.name ?? null,
       deposit_cents: q.deposit_cents ?? null,
+      ...(ew.olderServer
+        ? {}
+        : { deposit_pct: q.deposit_pct ?? null, deposit_mode: q.deposit_mode ?? null }),
       ...(q.extra as object | undefined),
     }
   }
@@ -573,6 +592,15 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
           })
         } else next = 'held'
       }
+      // Round 16: the deposit rule (absent: 10%); materials needs a detailed materials figure.
+      const pricing = pricingOf(e)
+      const materialsCents =
+        pricing.mode === 'detailed' ? (pricing.detailed?.materialsCents ?? null) : null
+      const rule = withOptions
+        ? (PublishWithOptionsRequestSchema.parse(body).deposit ?? DEFAULT_DEPOSIT_RULE)
+        : null
+      if (rule?.mode === 'materials' && !(materialsCents !== null && materialsCents > 0))
+        return json(route, 400, { error: 'bad_request', reason: 'no_materials' })
       const sentOptions = withOptions
         ? (() => {
             const req = body.options as { trade?: string; words?: unknown } | undefined
@@ -584,6 +612,7 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
               result.quote.centralCents,
               parsed.options?.words ?? defaultOptionWords(trade),
               trade,
+              { rule: rule ?? undefined, materialsCents },
             )
           })()
         : null
@@ -875,7 +904,9 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         // Round 15c: as stored on the quote.
         origin: q.origin ?? 'trader',
         option: q.option ?? null,
-        deposit: q.deposit_cents != null ? { pct: 10, cents: q.deposit_cents } : null,
+        deposit:
+          q.deposit_cents != null ? { pct: q.deposit_pct ?? null, cents: q.deposit_cents } : null,
+        ...(ew.olderServer ? {} : { depositRule: quoteRuleRead(q) }),
       })
     }
 
@@ -1005,10 +1036,13 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
                 summary: i.summary,
                 points: i.points,
                 priceCents: i.priceCents,
-                deposit: depositFor(Number(i.priceCents)),
+                deposit: i.deposit,
                 ...(ew.viewExtra ? { newer: 'field' } : {}),
               })),
             }
+          : {}),
+        ...(offered && !ew.olderServer
+          ? { depositRule: ruleRead(offered.options.depositRule) }
           : {}),
         ...(ew.viewExtra ?? {}),
       })
@@ -1041,7 +1075,8 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         taxLabel: q.tax_label,
         validUntil: q.valid_until,
         option: q.option,
-        deposit: { pct: 10, cents: q.deposit_cents },
+        deposit: { pct: q.deposit_pct, cents: q.deposit_cents },
+        ...(ew.olderServer ? {} : { depositRule: quoteRuleRead(q) }),
       })
       const answerOf = (row: Record<string, unknown>) => ({
         answer: row.answer,
@@ -1094,7 +1129,9 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         return d.toISOString().slice(0, 10)
       })()
       const priceCents = Number(item.priceCents)
-      const depositCents = depositFor(priceCents).cents
+      const stored = item.deposit as { pct: number | null; cents: number } | undefined
+      const quoteRule = readDepositRule(offered!.options.depositRule)
+      const deposit = stored ?? depositFor(priceCents)
       const number = ew.quotes.reduce((n, q) => Math.max(n, Number(q.quote_number)), 0) + 1
       const b = snap.business as Record<string, unknown>
       const qid = crypto.randomUUID()
@@ -1111,7 +1148,9 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         created_at: answeredAt,
         origin: 'customer_choice',
         option: { key: item.key, name: item.name, summary: item.summary, points: item.points },
-        deposit_cents: depositCents,
+        deposit_cents: deposit.cents,
+        deposit_pct: deposit.pct,
+        deposit_mode: quoteRule.mode,
         snapshot: {
           schemaVersion: 1,
           business: { ...b, logoUrl: null },

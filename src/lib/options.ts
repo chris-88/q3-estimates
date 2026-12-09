@@ -5,7 +5,16 @@ import {
   type OptionWords,
   type QuoteSummaryRow,
 } from '@/lib/estimate'
-import { DEPOSIT_PCT, formatEuro, formatEuroWhole } from '@/lib/pricing'
+import { formatEuroWhole } from '@/lib/pricing'
+import {
+  DEPOSIT_DEFAULT,
+  depositClause,
+  depositNextLine,
+  depositSentence,
+  formatAmount,
+  readDepositRule,
+  type DepositRule,
+} from '@/lib/deposit'
 import { answeredAt, firstName, responseLabel } from '@/lib/responses'
 
 /*
@@ -19,10 +28,7 @@ export function isOptionKey(value: unknown): value is OptionKey {
   return typeof value === 'string' && (OPTION_KEYS as readonly string[]).includes(value)
 }
 
-/** "€1,000", or "€10.50" when there are cents (small-job options are whole euros, not tens). */
-export function formatAmount(cents: number): string {
-  return cents % 100 === 0 ? formatEuroWhole(cents) : formatEuro(cents)
-}
+export { formatAmount }
 
 // ------------------------------------------------------------------------------------------
 // The tradesman, before sending
@@ -57,13 +63,21 @@ export function optionPricesLine(items: readonly { priceCents: number }[]): stri
 }
 
 /** The send confirm's commitment, then the way out (UX review 9, mock 5). */
-export function sendOptionsCommitment(customerName: string | null | undefined): string {
+export function sendOptionsCommitment(
+  customerName: string | null | undefined,
+  rule: DepositRule = DEPOSIT_DEFAULT,
+  materialsCents: number | null = null,
+): string {
   const who = firstName(customerName) ?? 'Your customer'
-  return `${who} can pick any of these and gets a quote at that price straight away, with a ${DEPOSIT_PCT}% deposit to get a start date. Only send options for a job you have seen or checked.`
+  return `${who} can pick any of these and gets a quote at that price straight away${depositClause(rule, materialsCents)}. Only send options for a job you have seen or checked.`
 }
 
-export const SEND_OPTIONS_WAY_OUT =
-  'If the job turns out different, you can send an updated quote before the deposit is paid.'
+/** The way out: before the deposit is paid, or (no deposit) before a start date is agreed. */
+export function sendOptionsWayOut(rule: DepositRule = DEPOSIT_DEFAULT): string {
+  return rule.mode === 'percent' && rule.pct === 0
+    ? 'If the job turns out different, you can send an updated quote before you agree a start date.'
+    : 'If the job turns out different, you can send an updated quote before the deposit is paid.'
+}
 
 /** What is wrong with the words as edited, or null (the contract's own caps). */
 export function wordsProblem(words: readonly OptionWords[]): string | null {
@@ -117,15 +131,17 @@ export const chooseHeading = (name: string, priceCents: number) =>
 export const chooseQuoteLine = (business: string) =>
   `You'll get a quote from ${business} at this price straight away.`
 
-/** The deposit line: the first sentence is bold on the page. */
-export function depositLine(depositCents: number | null, business: string) {
-  return {
-    required:
-      depositCents === null
-        ? `A ${DEPOSIT_PCT}% deposit is required to get a start date.`
-        : `A ${DEPOSIT_PCT}% deposit of ${formatAmount(depositCents)} is required to get a start date.`,
-    arrange: `${business} will be in touch to arrange it.`,
-  }
+/**
+ * The deposit line (the first sentence is bold on the page), or null when there is no deposit.
+ * The rule is the tradesman's (round 16); without one (an older server) it reads as 10%.
+ */
+export function depositLine(
+  rule: DepositRule | null,
+  depositCents: number | null,
+  business: string,
+) {
+  const required = depositSentence(rule, depositCents)
+  return required ? { required, arrange: `${business} will be in touch to arrange it.` } : null
 }
 
 export const agreedBetween = (business: string) => `The work is agreed between you and ${business}.`
@@ -152,6 +168,8 @@ export type SummaryChoice = {
   optionName: string | null
   optionKey: string | null
   depositCents: number | null
+  /** Round 16: the deposit rule stored with the quote (null from an older server: 10%). */
+  depositRule: DepositRule | null
 }
 
 export function summaryChoice(q: QuoteSummaryRow): SummaryChoice {
@@ -163,6 +181,12 @@ export function summaryChoice(q: QuoteSummaryRow): SummaryChoice {
     optionName: text(raw.option_name),
     optionKey: text(raw.option_key),
     depositCents: raw.deposit_cents != null && Number.isFinite(deposit) ? deposit : null,
+    depositRule:
+      raw.deposit_mode === 'materials'
+        ? { mode: 'materials' }
+        : raw.deposit_mode === 'percent'
+          ? readDepositRule({ mode: 'percent', pct: raw.deposit_pct })
+          : null,
   }
 }
 
@@ -177,11 +201,9 @@ export function traderChoiceLine(
   return `${who} chose ${optionName ?? 'an option'}: ${formatAmount(priceCents)}. Quote ${quoteNumber} has been sent.`
 }
 
-/** "Next: take the 10% deposit (€1,000) and agree a start date." */
-export function choiceNextLine(depositCents: number | null): string {
-  return depositCents === null
-    ? `Next: take the ${DEPOSIT_PCT}% deposit and agree a start date.`
-    : `Next: take the ${DEPOSIT_PCT}% deposit (${formatAmount(depositCents)}) and agree a start date.`
+/** "Next: take the 25% deposit (€2,500) and agree a start date.", by his rule. */
+export function choiceNextLine(rule: DepositRule | null, depositCents: number | null): string {
+  return depositNextLine(rule, depositCents)
 }
 
 /** Home's card: "Aoife Byrne chose Upgraded for Bathroom refit: €10,000" */

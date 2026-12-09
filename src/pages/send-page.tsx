@@ -28,10 +28,23 @@ import { useServerNotes } from '@/api/estimates'
 import { enquiryConsoleUrl, senderIdentity, senderName, asSent } from '@/lib/sender'
 import { useSender, useUser } from '@/session'
 import { useTraderProfile } from '@/api/profile'
-import { forgetWords, keepWords, startingWords, type DraftWords } from '@/api/options'
+import {
+  forgetWords,
+  keepWords,
+  startingWords,
+  useEstimateOptions,
+  type DraftWords,
+} from '@/api/options'
 import { OptionWordsSheet, OptionsRow } from '@/components/option-words'
 import {
-  SEND_OPTIONS_WAY_OUT,
+  depositRuleLine,
+  effectiveRule,
+  forgetDeposit,
+  startingDeposit,
+  type DepositDraft,
+} from '@/lib/deposit'
+import {
+  sendOptionsWayOut,
   optionPricesLine,
   sendOptionsCommitment,
   withOptionsRange,
@@ -87,6 +100,7 @@ type Problem =
   | { kind: 'offline' }
   | { kind: 'balance' }
   | { kind: 'rate_limited' }
+  | { kind: 'deposit'; reason: 'no_materials' | 'pct' }
   | { kind: 'other' }
 
 function Send({ row, startWords }: { row: EstimateRow; startWords: DraftWords | null }) {
@@ -110,6 +124,19 @@ function Send({ row, startWords }: { row: EstimateRow; startWords: DraftWords | 
   // stale tax mode on a house draft never brings price_changed.
   const forPublish = withOptionsRange(draftWords !== null, asSent(sender, estimateForPublish(row)))
   const check = canPublish(forPublish, identity)
+  const materialsCents =
+    forPublish.pricing.mode === 'detailed'
+      ? (forPublish.pricing.detailed.materialsCents ?? null)
+      : null
+  // Round 16: the deposit he set in the editor (kept on this phone), else the rule the version
+  // sent last went out with, else 10%. Read here, not in a gate, so the screen stays mounted
+  // when the publish changes the estimate's version.
+  const stored = useEstimateOptions(!house && row.current_version_id !== null)
+  const previousRule =
+    (stored.data ?? []).find((o) => o.versionId === row.current_version_id)?.depositRule ?? null
+  const depositDraft: DepositDraft | null = house ? null : startingDeposit(row.id, previousRule)
+  const depositRule = depositDraft ? effectiveRule(depositDraft, materialsCents) : null
+  const ruleLoading = !house && row.current_version_id !== null && stored.isPending && !published
 
   if (published) {
     return (
@@ -150,6 +177,7 @@ function Send({ row, startWords }: { row: EstimateRow; startWords: DraftWords | 
         check.quote.centralCents,
         wordsToSend(draftWords.words),
         draftWords.trade,
+        { rule: depositRule ?? undefined, materialsCents },
       )
     : null
   const wordsWrong = draftWords ? wordsProblem(draftWords.words) : null
@@ -190,12 +218,14 @@ function Send({ row, startWords }: { row: EstimateRow; startWords: DraftWords | 
           ? {
               presentation: 'options' as const,
               options: { trade: draftWords.trade, words: wordsToSend(draftWords.words) },
+              ...(depositRule ? { deposit: depositRule } : {}),
             }
           : {}),
       },
       {
         onSuccess: (response) => {
           forgetWords(row.id)
+          forgetDeposit(row.id)
           setPublished(response)
         },
         onError: (error) => {
@@ -216,6 +246,12 @@ function Send({ row, startWords }: { row: EstimateRow; startWords: DraftWords | 
             return setProblem({ kind: 'balance' })
           if (error.code === 'offline') return setProblem({ kind: 'offline' })
           if (error.code === 'rate_limited') return setProblem({ kind: 'rate_limited' })
+          // Round 16: the deposit rule refused (no materials figure, or an off-step percentage).
+          if (error.code === 'bad_request' && draftWords)
+            return setProblem({
+              kind: 'deposit',
+              reason: error.body.reason === 'no_materials' ? 'no_materials' : 'pct',
+            })
           setProblem({ kind: 'other' })
         },
       },
@@ -279,8 +315,13 @@ function Send({ row, startWords }: { row: EstimateRow; startWords: DraftWords | 
         </h2>
         {options && (
           <>
-            <p className="font-medium">{sendOptionsCommitment(row.customer_name)}</p>
-            <p className="text-muted-foreground text-sm">{SEND_OPTIONS_WAY_OUT}</p>
+            <p className="font-medium">
+              {sendOptionsCommitment(row.customer_name, depositRule ?? undefined, materialsCents)}
+            </p>
+            {depositRule && <p>{depositRuleLine(depositRule, materialsCents)}</p>}
+            <p className="text-muted-foreground text-sm">
+              {sendOptionsWayOut(depositRule ?? undefined)}
+            </p>
           </>
         )}
         {wordsWrong && (
@@ -315,7 +356,7 @@ function Send({ row, startWords }: { row: EstimateRow; startWords: DraftWords | 
         ) : (
           <Button
             className="h-12 w-full text-base"
-            disabled={publish.isPending || wordsWrong !== null}
+            disabled={publish.isPending || wordsWrong !== null || ruleLoading}
             onClick={confirm}
           >
             {publish.isPending
@@ -383,6 +424,14 @@ function ProblemText({ problem, channel }: { problem: Problem; channel: string |
       return (
         <p role="alert" className="text-destructive">
           Too many tries just now. Wait a minute and tap again.
+        </p>
+      )
+    case 'deposit':
+      return (
+        <p role="alert" className="text-destructive">
+          {problem.reason === 'no_materials'
+            ? 'The cost of materials needs a materials figure on a detailed price. Go back to the estimate and add it, or choose a percentage.'
+            : 'The deposit percentage was not accepted. Go back to the estimate and set it again, in steps of 5.'}
         </p>
       )
     case 'other':

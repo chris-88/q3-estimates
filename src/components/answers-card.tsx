@@ -11,6 +11,7 @@ import { QUOTE_NEXT_STEP, quoteCardLine } from '@/lib/quotes'
 import { NEXT_STEP, answerKind, cardLine, responseLabel } from '@/lib/responses'
 import { cn } from '@/lib/utils'
 import { choiceCardLine, choiceChipLabel, choiceNextLine, summaryChoice } from '@/lib/options'
+import type { DepositRule } from '@/lib/deposit'
 
 /*
  * Home's card for answers he has not opened yet (round 13; UX review 7, mock 6; quotes from round
@@ -42,7 +43,12 @@ export type CardItem = {
   answeredAt: string
   priceCents: number | null
   /** Round 15, a choice: the quote that went out by itself. */
-  choice?: { optionName: string | null; quoteNumber: string | null; depositCents: number | null }
+  choice?: {
+    optionName: string | null
+    quoteNumber: string | null
+    depositCents: number | null
+    depositRule: DepositRule | null
+  }
 }
 
 const rank = (item: CardItem) =>
@@ -82,6 +88,7 @@ export function cardItems(
                   optionName: choice?.optionName ?? null,
                   quoteNumber: auto?.quote_number ?? null,
                   depositCents: choice?.depositCents ?? null,
+                  depositRule: choice?.depositRule ?? null,
                 },
               }
             : {}),
@@ -152,7 +159,7 @@ export function AnswersCard({
   }
   const nextStep = (item: CardItem) =>
     item.choice
-      ? `${item.choice.quoteNumber ? `Quote ${item.choice.quoteNumber} has been sent. ` : ''}${choiceNextLine(item.choice.depositCents)}`
+      ? `${item.choice.quoteNumber ? `Quote ${item.choice.quoteNumber} has been sent. ` : ''}${choiceNextLine(item.choice.depositRule, item.choice.depositCents)}`
       : item.kind === 'quote'
         ? item.answer === 'accepted'
           ? QUOTE_NEXT_STEP
