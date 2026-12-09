@@ -460,7 +460,9 @@ export class FakeDb implements Db {
             summary: string
             points: string[]
             priceCents: number
+            deposit?: { pct: number | null; cents: number }
           }[]
+          depositRule?: { mode: string }
         }
       | undefined
     if (!options) return Promise.resolve({ outcome: 'not_options' as const })
@@ -481,8 +483,10 @@ export class FakeDb implements Db {
           taxLabel: 'VAT included',
           validUntil: a.validUntil,
           option: { key: item.key, name: item.name, summary: item.summary, points: item.points },
-          depositPct: 10,
-          depositCents: Math.floor((item.priceCents + 5) / 10),
+          // As the SQL does: the stored deposit, else 10% for versions from before round 16.
+          depositPct: item.deposit ? item.deposit.pct : 10,
+          depositCents: item.deposit ? item.deposit.cents : Math.floor((item.priceCents + 5) / 10),
+          depositMode: options.depositRule?.mode === 'materials' ? 'materials' : 'percent',
         }
       }
       c = { id: crypto.randomUUID(), choice: a.choice, message: a.message, quote }

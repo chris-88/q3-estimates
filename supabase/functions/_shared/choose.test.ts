@@ -332,3 +332,130 @@ Deno.test(
     )
   },
 )
+
+Deno.test(
+  'round 16: 25% stored with the options, returned on the view and the choice',
+  async () => {
+    const db = setup()
+    const token = tokenOf((await publish(db, { deposit: { mode: 'percent', pct: 25 } })).body)
+    const stored = db.published[0]!.options as ReturnType<typeof buildEstimateOptions>
+    assertEquals(stored.depositRule, { mode: 'percent', pct: 25 })
+    assertEquals(
+      stored.items.map((i) => i.deposit.cents),
+      [105_000, 110_000, 116_250],
+    )
+    db.storedOptions.set(ESTIMATE, stored)
+    const view = (
+      await handlePublicView(req(), { token }, { db, storage: null, addressSecret: 's' })
+    ).body as Record<string, unknown>
+    assertEquals(view.depositRule, { mode: 'percent', pct: 25 })
+    assertEquals((view.options as { deposit: unknown }[])[0]!.deposit, { pct: 25, cents: 105_000 })
+    const chose = (
+      await handlePublicChoose(req(), { token, choice: 'basic' }, { db, addressSecret: 's', now })
+    ).body as {
+      quote: { deposit: unknown; depositRule: unknown }
+    }
+    assertEquals(chose.quote.deposit, { pct: 25, cents: 105_000 })
+    assertEquals(chose.quote.depositRule, { mode: 'percent', pct: 25 })
+  },
+)
+
+Deno.test(
+  'round 16: materials on a detailed job: €1,200 on every option, no percentage, no word "materials" in a label',
+  async () => {
+    const db = setup()
+    const token = tokenOf((await publish(db, { deposit: { mode: 'materials' } })).body)
+    const stored = db.published[0]!.options as ReturnType<typeof buildEstimateOptions>
+    assertEquals(
+      stored.items.map((i) => i.deposit),
+      [
+        { pct: null, cents: 120_000 },
+        { pct: null, cents: 120_000 },
+        { pct: null, cents: 120_000 },
+      ],
+    )
+    db.storedOptions.set(ESTIMATE, stored)
+    const view = (
+      await handlePublicView(req(), { token }, { db, storage: null, addressSecret: 's' })
+    ).body as Record<string, unknown>
+    assertEquals(view.depositRule, { mode: 'materials', pct: null })
+    const chose = (
+      await handlePublicChoose(req(), { token, choice: 'top' }, { db, addressSecret: 's', now })
+    ).body as {
+      quote: { deposit: unknown; depositRule: unknown }
+    }
+    assertEquals(chose.quote.deposit, { pct: null, cents: 120_000 })
+    assertEquals(chose.quote.depositRule, { mode: 'materials', pct: null })
+  },
+)
+
+Deno.test(
+  'round 16: materials refused without a materials figure (a single typed price)',
+  async () => {
+    const single = setup()
+    single.estimates.set(ESTIMATE, {
+      owner: OWNER,
+      row: row({ priceMode: 'single', singleInputs: { centralCents: 400_000 } }),
+    })
+    const r = await publish(single, {
+      deposit: { mode: 'materials' },
+      confirmedLowerCents: 400_000,
+      confirmedUpperCents: 440_000,
+    })
+    assertEquals(r.body, { reason: 'no_materials', error: 'bad_request' })
+    const none = setup()
+    none.estimates.set(ESTIMATE, {
+      owner: OWNER,
+      row: row({
+        detailedInputs: {
+          materialsCents: 0,
+          labour: { kind: 'days', days: 5, dailyRateCents: 30_000 },
+          companyCostPct: 10,
+          profitPct: 20,
+        },
+      }),
+    })
+    assertEquals((await publish(none, { deposit: { mode: 'materials' } })).status, 400)
+    assertEquals((await publish(setup(), { deposit: { mode: 'percent', pct: 12 } })).status, 400)
+  },
+)
+
+Deno.test('round 16: the email states the deposit as the rule does; none at zero', () => {
+  const base = {
+    to: 'office@example.com',
+    businessName: 'Doyle',
+    customerName: 'Aoife Byrne',
+    jobTitle: 'Hall',
+    estimateId: ESTIMATE,
+    answer: 'chose',
+    message: null,
+    optionName: 'Standard',
+    priceCents: 950_000,
+    taxLabel: 'VAT included',
+    quoteNumber: 1,
+  }
+  assert(
+    responseEmail({
+      ...base,
+      depositCents: 237_500,
+      depositPct: 25,
+      depositMode: 'percent',
+    }).text.includes('Next: take the 25% deposit (€2,375.00) and agree a start date.'),
+  )
+  const materials = responseEmail({
+    ...base,
+    depositCents: 120_000,
+    depositPct: null,
+    depositMode: 'materials',
+  }).text
+  assert(materials.includes('Next: take the deposit (€1,200.00) and agree a start date.'))
+  assert(!materials.toLowerCase().includes('materials'))
+  const zero = responseEmail({
+    ...base,
+    depositCents: 0,
+    depositPct: 0,
+    depositMode: 'percent',
+  }).text
+  assert(zero.includes('Next: agree a start date.'))
+  assert(!zero.includes('deposit'))
+})

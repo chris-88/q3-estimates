@@ -165,7 +165,9 @@ export const PublicQuoteResponseSchema = z.discriminatedUnion('status', [
       })
       .nullable()
       .optional(),
-    deposit: z.object({ pct: z.number(), cents: z.number() }).nullable().optional(),
+    deposit: z.object({ pct: z.number().nullable(), cents: z.number() }).nullable().optional(),
+    /** Round 16: the rule the deposit follows (null without a deposit, as on a hand quote). */
+    depositRule: z.object({ mode: z.string(), pct: z.number().nullable() }).nullable().optional(),
   }),
   z.object({
     status: z.literal('expired'),

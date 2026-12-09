@@ -34,7 +34,8 @@ const quoteOut = (q: ChosenQuote) => ({
   taxLabel: q.taxLabel,
   validUntil: q.validUntil,
   option: q.option,
-  deposit: { pct: q.depositPct, cents: q.depositCents },
+  deposit: { pct: q.depositMode === 'materials' ? null : q.depositPct, cents: q.depositCents },
+  depositRule: { mode: q.depositMode, pct: q.depositMode === 'materials' ? null : q.depositPct },
 })
 
 export async function handlePublicChoose(

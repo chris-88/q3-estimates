@@ -18,6 +18,7 @@ import {
   type EstimateForPublish,
   type EstimateOptions,
 } from '../_lib/estimate/index.ts'
+import { DEFAULT_DEPOSIT_RULE } from '../_lib/pricing/index.ts'
 import { randomToken, sha256Hex } from './crypto.ts'
 import { fail, ok, type HandlerResult } from './http.ts'
 import { LINK_ORIGIN } from './link.ts'
@@ -102,10 +103,18 @@ export async function handlePublish(
     const trade = optionCopyTrade(
       req.options?.trade ?? (await deps.db.firstTrade(owner).catch(() => null)),
     )
+    // Round 16: the deposit rule (absent: 10%). The materials rule needs the confirmed materials
+    // figure of a detailed price, above zero; a single typed price has none.
+    const rule = req.deposit ?? DEFAULT_DEPOSIT_RULE
+    const materialsCents =
+      priced.pricing.mode === 'detailed' ? (priced.pricing.detailed.materialsCents ?? null) : null
+    if (rule.mode === 'materials' && !(materialsCents !== null && materialsCents > 0))
+      return fail('bad_request', 400, { reason: 'no_materials' })
     options = buildEstimateOptions(
       quote.centralCents,
       req.options?.words ?? defaultOptionWords(trade),
       trade,
+      { rule, materialsCents },
     )
   }
   // The figures the trader confirmed: the range, or with options the basic and top prices.

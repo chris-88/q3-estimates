@@ -77,4 +77,27 @@ describe('three options from the basic', () => {
     // A €105 option states €10.50
     expect(depositFor(10_500)).toEqual({ pct: 10, cents: 1_050 })
   })
+
+  it('round 16: the deposit follows the rule: a percentage of the rounded price, or materials', () => {
+    // €9,500 at 25%: €2,375.00
+    expect(depositFor(950_000, { mode: 'percent', pct: 25 })).toEqual({ pct: 25, cents: 237_500 })
+    // 0%: no deposit, stated as zero
+    expect(depositFor(950_000, { mode: 'percent', pct: 0 })).toEqual({ pct: 0, cents: 0 })
+    // 100%: the whole price
+    expect(depositFor(10_500, { mode: 'percent', pct: 100 })).toEqual({ pct: 100, cents: 10_500 })
+    // Materials €1,200 on any option, no percentage
+    expect(depositFor(1_045_000, { mode: 'materials' }, 120_000)).toEqual({
+      pct: null,
+      cents: 120_000,
+    })
+    // Never more than the option's price
+    expect(depositFor(10_500, { mode: 'materials' }, 120_000)).toEqual({ pct: null, cents: 10_500 })
+    // Refused: steps of 5 only, 0 to 100, and materials need a figure above zero
+    expect(() => depositFor(950_000, { mode: 'percent', pct: 12 })).toThrow()
+    expect(() => depositFor(950_000, { mode: 'percent', pct: 105 })).toThrow()
+    expect(() => depositFor(950_000, { mode: 'materials' }, null)).toThrow()
+    expect(() => depositFor(950_000, { mode: 'materials' }, 0)).toThrow()
+    // No rule: 10% (every version sent before)
+    expect(depositFor(950_000)).toEqual({ pct: 10, cents: 95_000 })
+  })
 })

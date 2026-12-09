@@ -32,8 +32,13 @@ export {
 export { taxLabel, TAX_MODES, type TaxLabelResult, type TaxMode } from './tax.ts'
 export { formatEuro, formatEuroRange, formatEuroWhole, formatMicros } from './format.ts'
 export {
+  DEFAULT_DEPOSIT_RULE,
   DEPOSIT_PCT,
+  DEPOSIT_PCT_STEP,
   depositFor,
+  validDepositPct,
+  type DepositRule,
+  type OptionDeposit,
   OPTION_KEYS,
   OPTION_RULE_VERSION,
   OPTION_UPLIFT_PCT,
