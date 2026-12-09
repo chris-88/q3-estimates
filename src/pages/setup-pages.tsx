@@ -8,6 +8,7 @@ import type { CreditSummary } from '@/lib/estimate'
 import type { BusinessRow } from '@/lib/business'
 import { formatEuro } from '@/lib/pricing'
 import { BusinessForm } from '@/components/business-form'
+import { NotificationsSetting } from '@/components/notifications'
 import { AppLayout } from '@/components/layout'
 import { Button } from '@/components/ui/button'
 import { useSender, useUser } from '@/session'
@@ -166,6 +167,7 @@ export function AccountPage() {
           )}
         </ul>
       )}
+      <NotificationsSetting />
       {signOut.isError && (
         <p role="alert" className="text-destructive">
           Could not sign out. Try again.

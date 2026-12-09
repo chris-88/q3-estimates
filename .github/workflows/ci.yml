@@ -16,6 +16,8 @@ env:
   # The bundle needs a URL and key to boot; fallbacks keep a fork PR (no vars) building.
   VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'http://127.0.0.1:54321' }}
   VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY || 'ci-placeholder-not-a-real-key' }}
+  # A public key only (round 19): the e2e build shows the notifications controls.
+  VITE_VAPID_PUBLIC_KEY: ${{ vars.VITE_VAPID_PUBLIC_KEY || 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U' }}
 
 jobs:
   check:

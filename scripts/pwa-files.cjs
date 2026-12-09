@@ -50,6 +50,43 @@ self.addEventListener('activate', (event) => {
   )
 })
 
+// Round 19: web push. Show the title and body (one per job, by its tag); a tap opens the job in an
+// open window if there is one, else a new one. A field this build does not know is ignored.
+self.addEventListener('push', (event) => {
+  let data = {}
+  try {
+    data = event.data ? event.data.json() : {}
+  } catch {
+    data = {}
+  }
+  const title = typeof data.title === 'string' && data.title ? data.title : 'Q3 Estimates'
+  const body = typeof data.body === 'string' ? data.body : ''
+  const url = typeof data.url === 'string' && data.url.startsWith('/#/') ? data.url : '/#/home'
+  const tag = typeof data.estimateId === 'string' ? 'estimate-' + data.estimateId : undefined
+  event.waitUntil(
+    Promise.all([
+      self.registration.showNotification(title, { body, tag, icon: '/icons/icon-192.png', data: { url } }),
+      // Tell any open window too (it refreshes what it shows; tests read it).
+      self.clients
+        .matchAll({ type: 'window', includeUncontrolled: true })
+        .then((list) => list.forEach((c) => c.postMessage({ type: 'q3-push', title, url }))),
+    ]),
+  )
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const target = (event.notification.data && event.notification.data.url) || '/#/home'
+  const url = new URL(target, self.location.origin).href
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const open = list.find((c) => new URL(c.url).origin === self.location.origin)
+      if (open) return open.focus().then((w) => (w && 'navigate' in w ? w.navigate(url) : open))
+      return self.clients.openWindow(url)
+    }),
+  )
+})
+
 self.addEventListener('fetch', (event) => {
   const request = event.request
   if (request.method !== 'GET') return
