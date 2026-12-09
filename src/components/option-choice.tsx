@@ -11,7 +11,6 @@ import {
   chooseHeading,
   chooseQuoteLine,
   choseLine,
-  depositFor,
   depositLine,
   optionsExplainer,
   sharedFirstPoint,
@@ -184,7 +183,7 @@ export function OptionChoice({
 
   if (stage.kind === 'confirm') {
     const { option } = stage
-    const deposit = depositLine(depositFor(option.priceCents), business)
+    const deposit = depositLine(option.depositCents, business)
     return (
       <section
         aria-labelledby={`${id}-confirm`}

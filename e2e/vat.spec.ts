@@ -106,7 +106,7 @@ test('detailed, VAT included: Before VAT, VAT at 13.5%, Total, and it sends at t
   await expect(r).toContainText('Before VAT€3,712.50')
   await expect(r).toContainText('VAT at 13.5%€501.19')
   await expect(r).toContainText('Total€4,213.69')
-  await expect(r).toContainText('Premium · +10%, €450 more€4,650')
+  await expect(r).toContainText('Premium · +10.7%, €450 more€4,650')
   await r.scrollIntoViewIfNeeded()
   await settle(page)
   await snap(page, 'review-included', false)

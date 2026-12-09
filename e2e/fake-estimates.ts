@@ -14,6 +14,7 @@ import {
   readScope,
   type PricingState,
 } from '../src/lib/estimate/index.ts'
+import { depositFor } from '../src/lib/pricing/index.ts'
 import type { World } from './fake-backend'
 
 /**
@@ -871,6 +872,10 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         },
         response: storedQuoteAnswer(ql),
         answersEnabled: !ew.quoteAnswersOff,
+        // Round 15c: as stored on the quote.
+        origin: q.origin ?? 'trader',
+        option: q.option ?? null,
+        deposit: q.deposit_cents != null ? { pct: 10, cents: q.deposit_cents } : null,
       })
     }
 
@@ -1000,6 +1005,7 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
                 summary: i.summary,
                 points: i.points,
                 priceCents: i.priceCents,
+                deposit: depositFor(Number(i.priceCents)),
                 ...(ew.viewExtra ? { newer: 'field' } : {}),
               })),
             }
@@ -1088,8 +1094,7 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         return d.toISOString().slice(0, 10)
       })()
       const priceCents = Number(item.priceCents)
-      // 10% of the rounded price, half-up, to the cent (as the SQL does).
-      const depositCents = Math.floor((priceCents * 10 + 50) / 100)
+      const depositCents = depositFor(priceCents).cents
       const number = ew.quotes.reduce((n, q) => Math.max(n, Number(q.quote_number)), 0) + 1
       const b = snap.business as Record<string, unknown>
       const qid = crypto.randomUUID()

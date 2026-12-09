@@ -344,6 +344,8 @@ describe('three options (round 15)', () => {
       summary: 'Better fittings',
       points: ['<b>more</b>'],
       priceCents: 1000000,
+      // Round 15c: the server's deposit for a pick of this option.
+      deposit: { pct: 10, cents: 100000 },
     },
     { key: 'top', name: 'Premium', summary: 'Our best', points: ['Best'], priceCents: 1045000 },
   ]
@@ -407,6 +409,21 @@ describe('three options (round 15)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Go back' }))
     expect(screen.getByRole('button', { name: 'Choose Upgraded' })).toHaveFocus()
+  })
+
+  it('an older server with no deposit: the line says 10% without an amount, never one worked out here', async () => {
+    stubFetch(({ path }) => {
+      if (path.endsWith('/functions/v1/public-estimate')) return landing
+      if (path.endsWith('/functions/v1/public-estimate-view'))
+        return {
+          json: { status: 'viewed', estimate: snapshot, presentation: 'options', options },
+        }
+    })
+    const user = userEvent.setup()
+    renderAt(`/e/${TOKEN}`)
+    await user.click(await screen.findByRole('button', { name: 'View estimate' }))
+    await user.click(await screen.findByRole('button', { name: 'Choose Premium' }))
+    expect(screen.getByText('A 10% deposit is required to get a start date.')).toBeInTheDocument()
   })
 
   it('an unknown presentation reads as the range the snapshot carries', async () => {

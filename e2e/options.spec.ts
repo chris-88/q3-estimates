@@ -114,7 +114,7 @@ test('three options end to end: the words, the choice, the quote, the tradesman'
   const result = page.getByRole('region', { name: 'Price result' })
   await expect(result).toContainText('Your customer chooses from')
   await expect(result).toContainText('Standard · your price€9,500')
-  await expect(result).toContainText('Upgraded · +5%, €500 more€10,000')
+  await expect(result).toContainText('Upgraded · +5.3%, €500 more€10,000')
   await expect(result).toContainText('Premium · +10%, €950 more€10,450')
   await expect(result).toContainText(
     'Is €500 enough for the better fittings? If not, raise your price or change the words.',
@@ -480,4 +480,81 @@ test('the grade fixes: one shared safety line, readable words at 360 px, three p
   await expect(page.getByText(/€9,500 – €10,450/)).toHaveCount(0)
   await settle(page)
   await snap(page, 'job-declined-three-prices', true)
+})
+
+test('a €100 job: euro rounding, the real step, and the deposit from the server, with cents', async ({
+  page,
+}) => {
+  ew.profile = { ...ew.profile, trades: ['painter'] }
+  ew.estimates.push(
+    draft(A, {
+      single_inputs: { centralCents: 10000 },
+      draft: { ...draft(A).draft, title: 'Touch-up painting' },
+    }),
+  )
+  await signIn(page)
+  await page.goto(`/#/estimates/${A}/edit`)
+  const result = page.getByRole('region', { name: 'Price result' })
+  await expect(result).toContainText('Standard · your price€100')
+  await expect(result).toContainText('Upgraded · +5%, €5 more€105')
+  await expect(result).toContainText('Premium · +10%, €10 more€110')
+  await expect(result).toContainText('Is €5 enough for the better fittings?')
+  await result.scrollIntoViewIfNeeded()
+  await settle(page)
+  await snap(page, 'editor-100', false)
+  await page.setViewportSize({ width: 360, height: 640 })
+  await result.scrollIntoViewIfNeeded()
+  await settle(page)
+  await snap(page, 'editor-100-360', false)
+  await page.setViewportSize({ width: 390, height: 844 })
+
+  const token = await sendFromCheck(page, A)
+  expect(ew.publishCalls[0]).toMatchObject({
+    confirmedLowerCents: 10000,
+    confirmedUpperCents: 11000,
+  })
+  await view(page, token)
+  await page.getByRole('button', { name: 'Choose Upgraded' }).click()
+  await expect(page.getByRole('heading', { name: 'Choose Upgraded for €105?' })).toBeFocused()
+  await expect(
+    page.locator('strong', { hasText: 'A 10% deposit of €10.50 is required to get a start date.' }),
+  ).toBeVisible()
+  await settle(page)
+  await snap(page, 'customer-confirm-100', false)
+  await page.getByRole('button', { name: 'Send: I choose Upgraded' }).click()
+  await expect(page.getByRole('region', { name: 'Quote: Upgraded' })).toContainText('€105')
+  await expect(page.getByText(/A 10% deposit of €10\.50 is required/)).toBeVisible()
+
+  // Reopened: the quote's origin, option and deposit come from the server, as stored.
+  await view(page, token)
+  await expect(page.getByRole('region', { name: 'Quote: Upgraded' })).toContainText('€105')
+  await expect(page.getByText(/A 10% deposit of €10\.50 is required/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Upgraded means' })).toBeVisible()
+  await settle(page)
+  await snap(page, 'customer-reopened-100', true)
+  await page.setViewportSize({ width: 360, height: 640 })
+  await settle(page)
+  await snap(page, 'customer-reopened-100-360', true)
+  await page.setViewportSize({ width: 390, height: 844 })
+
+  // The tradesman: the deposit as the server gives it.
+  await page.goto('/#/home')
+  const card = page.getByRole('region', { name: /chose Upgraded for Touch-up painting/ })
+  await expect(card).toContainText('Next: take the 10% deposit (€10.50) and agree a start date.')
+})
+
+test('a quote by a pick reads as one only when the server says so (origin)', async ({ page }) => {
+  ew.estimates.push(draft(A))
+  await signIn(page)
+  const token = await sendFromCheck(page, A)
+  await view(page, token)
+  await page.getByRole('button', { name: 'Choose Standard' }).click()
+  await page.getByRole('button', { name: 'Send: I choose Standard' }).click()
+  await expect(page.getByRole('region', { name: 'Quote: Standard' })).toBeVisible()
+  // An older server with no origin: the round 14 quote page, never a guess from the version.
+  const q = ew.quotes[0] as Record<string, unknown>
+  q.origin = undefined
+  await view(page, token)
+  await expect(page.getByRole('region', { name: 'Quote: the price for this work' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Standard means' })).toHaveCount(0)
 })
