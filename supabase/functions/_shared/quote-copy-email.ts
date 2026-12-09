@@ -13,6 +13,9 @@ export type QuoteCopy = {
   paymentPlan: { lines: { key: string; cents: number }[] } | null
   /** The e.q3interiors.ie link of the token the copy was asked for with. */
   link: string
+  /** Round 21: job progress (YYYY-MM-DD), when the tradesman has set it. */
+  depositTakenOn?: string | null
+  startDate?: string | null
 }
 
 const money = (cents: number) => (cents % 100 === 0 ? formatEuroWhole(cents) : formatEuro(cents))
@@ -40,6 +43,9 @@ export const COPY_EMAIL = {
   means: (option: string) => `${option} means`,
   note: (business: string) => `A note from ${business}`,
   online: 'See it online:',
+  depositTaken: (business: string, amount: string, day: string) =>
+    `${business} has marked your deposit of ${amount} as received on ${day}.`,
+  startDate: (date: string) => `Start date: ${date}.`,
 } as const
 
 /** One line for a header: no line breaks or control characters. */
@@ -64,6 +70,12 @@ export function longDate(isoDate: string): string {
   const day = d.toLocaleDateString('en-IE', { weekday: 'short', timeZone: 'UTC' })
   const month = d.toLocaleDateString('en-IE', { month: 'short', timeZone: 'UTC' })
   return `${day} ${d.getUTCDate()} ${month} ${d.getUTCFullYear()}`
+}
+
+/** "9 Dec" from YYYY-MM-DD. */
+export function shortDate(isoDate: string): string {
+  const d = new Date(`${isoDate}T12:00:00Z`)
+  return `${d.getUTCDate()} ${d.toLocaleDateString('en-IE', { month: 'short', timeZone: 'UTC' })}`
 }
 
 type Block = { heading?: string; lines: string[]; list?: boolean }
@@ -102,6 +114,13 @@ export function quoteCopyEmail(to: string, q: QuoteCopy): Mail {
         (l) => `${COPY_EMAIL.planLine[l.key] ?? 'Payment'}: ${money(l.cents)}`,
       ),
     })
+  const progress = [
+    ...(q.depositTakenOn && q.deposit && q.deposit.cents > 0
+      ? [COPY_EMAIL.depositTaken(business, money(q.deposit.cents), shortDate(q.depositTakenOn))]
+      : []),
+    ...(q.startDate ? [COPY_EMAIL.startDate(longDate(q.startDate))] : []),
+  ]
+  if (progress.length > 0) blocks.push({ lines: progress })
   blocks.push({ heading: COPY_EMAIL.included, list: true, lines: s.inclusions })
   blocks.push({
     heading: COPY_EMAIL.notIncluded,

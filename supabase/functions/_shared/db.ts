@@ -179,6 +179,8 @@ export function createDb(): Db {
         paymentPlan: v.payment_plan ?? null,
         depositMode:
           v.deposit_cents == null ? null : v.deposit_mode === 'materials' ? 'materials' : 'percent',
+        depositTakenOn: typeof v.deposit_taken_on === 'string' ? v.deposit_taken_on : null,
+        startDate: typeof v.start_date === 'string' ? v.start_date : null,
         response: resp
           ? {
               answer: String(resp.answer),

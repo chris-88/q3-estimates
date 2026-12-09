@@ -200,6 +200,9 @@ export type QuoteRead = {
   depositMode?: string | null
   /** Round 17: the payment plan stored on the quote (null on hand quotes and older ones). */
   paymentPlan?: unknown
+  /** Round 21: job progress on this version (YYYY-MM-DD or null). */
+  depositTakenOn?: string | null
+  startDate?: string | null
 }
 
 /** Round 14: what the quote answer email needs. */

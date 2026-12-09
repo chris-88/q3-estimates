@@ -1,7 +1,7 @@
 import { assert, assertEquals, assertFalse } from '@std/assert'
 import { buildPublicSnapshot, emptyScope, maskEmail } from '../_lib/estimate/index.ts'
 import { sha256Hex } from './crypto.ts'
-import { handleQuotePublish } from './quote.ts'
+import { handlePublicQuote, handleQuotePublish } from './quote.ts'
 import { quoteCopyEmail, type QuoteCopy } from './quote-copy-email.ts'
 import { handlePublicQuoteEmail } from './quote-email.ts'
 import { buildMessage, SmtpError, type Mail } from './smtp.ts'
@@ -340,4 +340,59 @@ Deno.test('header safe and escaped: breaks in the name and title never reach a h
   assert(mail.html.includes('Bath room &amp; &lt;script&gt;'))
   assert(mail.html.includes('Line one\nLine &lt;two&gt;'))
   assertEquals(maskEmail('x@example.com'), 'x••••@example.com')
+})
+
+Deno.test('round 21: the deposit taken and start date lines, only when set', () => {
+  const both = quoteCopyEmail(
+    TO,
+    copy({
+      deposit: { pct: 10, cents: 100_000 },
+      depositTakenOn: '2026-12-09',
+      startDate: '2027-01-12',
+    }),
+  ).text
+  assert(
+    both.includes(
+      'Pat Sample Plumbing will be in touch to arrange it.\n\nPat Sample Plumbing has marked your deposit of €1,000 as received on 9 Dec.\nStart date: Tue 12 Jan 2027.',
+    ),
+  )
+  const neither = quoteCopyEmail(TO, copy({ deposit: { pct: 10, cents: 100_000 } })).text
+  assertFalse(neither.includes('as received'))
+  assertFalse(neither.includes('Start date'))
+  const dateOnly = quoteCopyEmail(TO, copy({ startDate: '2027-01-11' })).text
+  assert(dateOnly.includes('Start date: Mon 11 Jan 2027.'))
+  const noDeposit = quoteCopyEmail(
+    TO,
+    copy({ deposit: { pct: 0, cents: 0 }, depositTakenOn: '2026-12-09' }),
+  ).text
+  assertFalse(noDeposit.includes('as received'), 'never a received line for a zero deposit')
+})
+
+const quoteDeps = (db: FakeDb) => ({ db, storage: null, addressSecret: 's', answersEnabled: true })
+
+Deno.test('round 21: public-quote and the email carry the stored dates', async () => {
+  const db = setup()
+  const token = await sent(db)
+  const version = db.quoteVersions[0]!
+  db.quoteExtras.set(version.id, {
+    origin: 'customer_choice',
+    deposit: { pct: 10, cents: 100_000 },
+    depositMode: 'percent',
+    depositTakenOn: '2026-12-09',
+    startDate: '2027-01-12',
+  })
+  const read = await handlePublicQuote(req(), { token }, quoteDeps(db))
+  const body = read.body as { depositTakenOn: unknown; startDate: unknown }
+  assertEquals([body.depositTakenOn, body.startDate], ['2026-12-09', '2027-01-12'])
+  const plain = setup()
+  const t2 = await sent(plain)
+  const before = (await handlePublicQuote(req(), { token: t2 }, quoteDeps(plain))).body as {
+    depositTakenOn: unknown
+    startDate: unknown
+  }
+  assertEquals([before.depositTakenOn, before.startDate], [null, null])
+  const m = mailer()
+  await ask(db, m, { token, email: TO })
+  assert(m.out[0]!.text.includes('has marked your deposit of €1,000 as received on 9 Dec.'))
+  assert(m.out[0]!.text.includes('Start date: Tue 12 Jan 2027.'))
 })

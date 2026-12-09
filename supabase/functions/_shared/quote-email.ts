@@ -56,6 +56,8 @@ export async function handlePublicQuoteEmail(
     option: read.option ?? null,
     deposit: read.deposit ?? null,
     paymentPlan: plan(read.paymentPlan),
+    depositTakenOn: read.depositTakenOn ?? null,
+    startDate: read.startDate ?? null,
     link: `${LINK_ORIGIN}/${token}`,
   })
   try {
