@@ -57,7 +57,10 @@ export function QuoteDocument({
         </div>
       ) : (
         <div className="flex flex-col gap-1">
-          <h1 className="text-section font-medium">Here is your quote</h1>
+          <h1 className="text-section font-medium">
+            <span className="print:hidden">Here is your quote</span>
+            <span className="hidden print:inline">Quote</span>
+          </h1>
           <p className="text-muted-foreground text-sm">
             Quote {quote.quoteNumber} · {sentOn} · {quote.jobTitle}
           </p>

@@ -8,6 +8,7 @@ import {
   type DepositRule,
 } from '@/lib/pricing'
 import { readDepositRule as readStoredRule } from '@/lib/estimate'
+import type { PlanLine } from '@/lib/plan'
 
 /** "€1,000", or "€10.50" when there are cents (small-job options are whole euros, not tens). */
 export function formatAmount(cents: number): string {
@@ -77,20 +78,28 @@ export function nextSteps(
   optionName: string,
   rule: DepositRule | null,
   cents: number | null,
-  /** Round 19: with a payment plan, the payments are its lines; the steps point to them. */
-  withPlan = false,
+  /**
+   * Round 19: the payment plan, when there is one. Its deposit line is the deposit; anything
+   * after it is paid as the plan sets out, after the start date is agreed (review 10 grade).
+   */
+  plan: readonly PlanLine[] | null = null,
 ): string[] {
   const told = `${business} has been told you chose ${optionName}, and will be in touch.`
   const date = 'Agree a start date with them.'
-  if (withPlan)
-    return [told, `Pay ${business} as set out under How you'd pay. They'll tell you how.`, date]
-  if (noDeposit(rule, cents)) return [told, date]
-  const amount = cents === null ? '' : ` of ${formatAmount(cents)}`
-  const pay =
-    rule?.mode === 'materials'
-      ? `Pay the deposit${amount} to ${business}. They'll tell you how.`
-      : `Pay the ${rule?.mode === 'percent' ? rule.pct : DEPOSIT_PCT}% deposit${amount} to ${business}. They'll tell you how.`
-  return [told, pay, date]
+  const depositCents = plan ? (plan.find((l) => l.key === 'deposit')?.cents ?? 0) : cents
+  const steps = [told]
+  if (!noDeposit(rule, depositCents)) {
+    const amount = depositCents === null ? '' : ` of ${formatAmount(depositCents)}`
+    steps.push(
+      rule?.mode === 'materials'
+        ? `Pay the deposit${amount} to ${business}. They'll tell you how.`
+        : `Pay the ${rule?.mode === 'percent' ? rule.pct : DEPOSIT_PCT}% deposit${amount} to ${business}. They'll tell you how.`,
+    )
+  }
+  steps.push(date)
+  if (plan?.some((l) => l.key !== 'deposit'))
+    steps.push("Pay the rest as set out under How you'd pay.")
+  return steps
 }
 
 /** The deposit clause in the send confirm's commitment line. */

@@ -79,10 +79,31 @@ describe('the payment plan (round 19)', () => {
     expect(planRuleLine(null)).toBe(
       'Job length: not given. Payment plan: the deposit, then the balance when the job is finished.',
     )
-    expect(nextSteps('Pat', 'Standard', { mode: 'percent', pct: 10 }, 100000, true)).toEqual([
+    const ten = { mode: 'percent', pct: 10 } as const
+    // Long job, 10%: the deposit, the start date, then the rest as the plan sets out.
+    expect(nextSteps('Pat', 'Standard', ten, 100000, plans(6)[0])).toEqual([
       'Pat has been told you chose Standard, and will be in touch.',
-      "Pay Pat as set out under How you'd pay. They'll tell you how.",
+      "Pay the 10% deposit of €1,000 to Pat. They'll tell you how.",
       'Agree a start date with them.',
+      "Pay the rest as set out under How you'd pay.",
     ])
+    // Short job: the same four (the balance is after the deposit).
+    expect(nextSteps('Pat', 'Standard', ten, 100000, plans(3)[0])).toHaveLength(4)
+    // 0% on a long job: no deposit step; the first payment is halfway.
+    expect(nextSteps('Pat', 'Standard', { mode: 'percent', pct: 0 }, 0, plans(6, 0)[0])).toEqual([
+      'Pat has been told you chose Standard, and will be in touch.',
+      'Agree a start date with them.',
+      "Pay the rest as set out under How you'd pay.",
+    ])
+    // Materials: the amount, never the word.
+    const materials = nextSteps('Pat', 'Premium', { mode: 'materials' }, 120000, [
+      { key: 'deposit', cents: 120000 },
+      { key: 'halfway', cents: 160875 },
+      { key: 'completion', cents: 184125 },
+    ])
+    expect(materials[1]).toBe("Pay the deposit of €1,200 to Pat. They'll tell you how.")
+    expect(materials.join(' ')).not.toMatch(/material/i)
+    // No plan: as before, three steps.
+    expect(nextSteps('Pat', 'Standard', ten, 100000, null)).toHaveLength(3)
   })
 })

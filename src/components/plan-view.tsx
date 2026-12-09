@@ -110,20 +110,60 @@ export function JobLength({
         )}
       </div>
       <div aria-live="polite" className="flex flex-col gap-3">
-        {anyStaged ? (
-          <>
-            <p className="text-base font-medium">Payment plan</p>
-            {plans.map((p) => (
-              <div key={p.name} className="flex flex-col gap-1 text-sm">
-                <p className="font-medium">{p.name}</p>
-                <PlanLines lines={p.lines} />
-              </div>
-            ))}
-          </>
-        ) : (
-          <p className="text-sm">{NOT_STAGED}</p>
-        )}
+        {anyStaged ? <PlanTable plans={plans} /> : <p className="text-sm">{NOT_STAGED}</p>}
       </div>
     </div>
+  )
+}
+
+/** Short row words for the editor's table; the customer reads the full words. */
+const ROW_WORDS: Record<string, string> = {
+  deposit: 'Deposit',
+  halfway: 'Halfway',
+  completion: 'When finished',
+  balance: 'When finished',
+}
+
+/** The plan per option as one table: options as columns, payments as rows (review 10 grade). */
+function PlanTable({ plans }: { plans: readonly { name: string; lines: readonly PlanLine[] }[] }) {
+  const keys = ['deposit', 'halfway', 'completion', 'balance'].filter((k) =>
+    plans.some((p) => p.lines.some((l) => l.key === k)),
+  )
+  // Completion and balance read the same; one row when both appear.
+  const rows = keys.filter((k) => !(k === 'balance' && keys.includes('completion')))
+  const cell = (lines: readonly PlanLine[], key: string) => {
+    const line = lines.find((l) => l.key === key || (key === 'completion' && l.key === 'balance'))
+    return line ? formatAmount(line.cents) : '–'
+  }
+  return (
+    <table className="w-full table-fixed text-sm">
+      <caption className="mb-1 text-left text-base font-medium">Payment plan</caption>
+      <thead>
+        <tr>
+          <td className="w-[28%]">
+            <span className="sr-only">Payment</span>
+          </td>
+          {plans.map((p) => (
+            <th key={p.name} scope="col" className="pb-1 text-right font-medium">
+              {p.name}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((key) => (
+          <tr key={key} className="border-rule border-t">
+            <th scope="row" className="py-1 pr-1 text-left font-normal">
+              {ROW_WORDS[key] ?? 'Payment'}
+            </th>
+            {plans.map((p) => (
+              <td key={p.name} className="py-1 text-right tabular-nums">
+                {cell(p.lines, key)}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   )
 }

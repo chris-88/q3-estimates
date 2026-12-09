@@ -163,8 +163,12 @@ export function HomePage() {
   const fresh = history.data ? cardItems(unseen(responses.data ?? []), quotes.data ?? []) : []
   const answersAbove = fresh.length > 0 && answersCardAbove(fresh)
   const sentOne = (history.data ?? []).some((e) => e.estimate.current_version_id !== null)
-  // Round 19: once, after the first send, while he can turn notifications on.
-  const pushDue = usePushCardDue(sentOne)
+  // Round 19: once, after his first estimate has gone out to a customer (shared from the share
+  // step, or already opened), not merely published ("Link created"), while he can turn it on.
+  const sharedOne = (history.data ?? []).some((e) =>
+    ['shared', 'evidenced', 'settled'].includes(String(e.estimate.state)),
+  )
+  const pushDue = usePushCardDue(sharedOne)
   const needsPicks =
     sender.kind === 'business' &&
     profile.data !== undefined &&

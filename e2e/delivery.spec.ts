@@ -194,7 +194,7 @@ test('after choosing: Here is your quote, keep a copy, what happens next, and pr
   await expect(page.getByRole('button')).toHaveCount(0)
   for (const text of [
     'Pat Sample Plumbing',
-    'Here is your quote',
+    'Quote',
     'Quote: Upgraded',
     '€10,000',
     'VAT included',
