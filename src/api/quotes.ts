@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { FunctionError, callPublicFunction, callTraderFunction } from '@/api/functions'
 import {
   CustomerResponseSchema,
+  JobProgressResultSchema,
   PublicQuoteRespondResponseSchema,
   PublicQuoteResponseSchema,
   QuotePublishResponseSchema,
@@ -14,6 +15,7 @@ import {
   type QuotePublishRequest,
   type QuoteSummaryRow,
 } from '@/lib/estimate'
+import { readStartDate, readTakenOn, type JobProgress } from '@/lib/progress'
 import { supabase } from '@/lib/supabase'
 import { toApiError } from './errors'
 
@@ -162,8 +164,99 @@ function tolerantQuote(raw: unknown): unknown {
 
 const TolerantPublicQuoteSchema = z.preprocess(tolerantQuote, PublicQuoteResponseSchema)
 
-export function readPublicQuote(key: QuoteKey): Promise<PublicQuoteResponse> {
-  return callPublicFunction('public-quote', key, TolerantPublicQuoteSchema)
+/** Round 21: a public-quote read, with the deposit taken and the start date when set. */
+export type PublicQuoteRead = PublicQuoteResponse & { progress?: JobProgress }
+
+export async function readPublicQuote(key: QuoteKey): Promise<PublicQuoteRead> {
+  const raw: unknown = await callPublicFunction('public-quote', key, z.unknown())
+  const parsed = TolerantPublicQuoteSchema.safeParse(raw)
+  if (!parsed.success) throw new FunctionError(200, 'server_error', {})
+  if (parsed.data.status !== 'quote') return parsed.data
+  // Read beside the parse, so an older server (neither field) or a stricter schema loses nothing.
+  const body = raw as Record<string, unknown>
+  return {
+    ...parsed.data,
+    progress: {
+      depositTakenOn: readTakenOn(body.depositTakenOn),
+      startDate: readStartDate(body.startDate),
+    },
+  }
+}
+
+// ------------------------------------------------------------------------------------------
+// Round 21: deposit taken and start date (docs/backend.md, "Deposit taken and start date")
+// ------------------------------------------------------------------------------------------
+
+/** True when the server knows about slice 3 (sends the fields, even as null). */
+export function tracksProgress(row: QuoteSummaryRow): boolean {
+  const raw = row as Record<string, unknown>
+  return 'deposit_taken_on' in raw && 'start_date' in raw
+}
+
+/** From a `quote_summaries` row; an older server sends neither field, which reads as nothing. */
+export function summaryProgress(row: QuoteSummaryRow): JobProgress {
+  const raw = row as Record<string, unknown>
+  return {
+    depositTakenOn: readTakenOn(raw.deposit_taken_on),
+    startDate: readStartDate(raw.start_date),
+  }
+}
+
+export type ProgressChange =
+  { kind: 'deposit'; taken: boolean } | { kind: 'start'; date: string | null }
+
+/** A refusal, worded for him; the dates as they stand come back with it. */
+export class ProgressRefused extends Error {
+  readonly result: string
+  readonly progress: JobProgress
+  constructor(result: string, progress: JobProgress) {
+    super(result)
+    this.result = result
+    this.progress = progress
+  }
+}
+
+export function progressProblem(error: unknown): string {
+  if (error instanceof ProgressRefused) {
+    if (error.result === 'past_date') return 'Pick today or a later date.'
+    if (error.result === 'no_deposit') return 'This quote has no deposit to mark.'
+    if (error.result === 'not_agreed')
+      return 'Your customer has not agreed to this quote yet, so there is nothing to mark.'
+    if (error.result === 'no_quote') return 'This job has no quote to mark.'
+    return 'That was not saved. Try again.'
+  }
+  return 'That was not saved. Check your connection and try again.'
+}
+
+export function useJobProgress(estimateId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (change: ProgressChange): Promise<JobProgress> => {
+      const call =
+        change.kind === 'deposit'
+          ? supabase.rpc(change.taken ? 'mark_deposit_taken' : 'unmark_deposit_taken', {
+              p_estimate_id: estimateId,
+            })
+          : supabase.rpc('set_start_date', {
+              p_estimate_id: estimateId,
+              p_start_date: change.date,
+            })
+      const { data, error } = await call
+      if (error) throw toApiError(error)
+      const parsed = JobProgressResultSchema.safeParse(data)
+      const raw = (data ?? {}) as Record<string, unknown>
+      const progress = {
+        depositTakenOn: readTakenOn(raw.deposit_taken_on),
+        startDate: readStartDate(raw.start_date),
+      }
+      // An unknown result reads as not done.
+      if (!parsed.success || parsed.data.result !== 'ok')
+        throw new ProgressRefused(parsed.success ? parsed.data.result : 'unknown', progress)
+      return progress
+    },
+    // Awaited, so the screen shows the saved dates when the call resolves.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: quoteSummariesKey }),
+  })
 }
 
 export type QuoteAnswerOutcome =

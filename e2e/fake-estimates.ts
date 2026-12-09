@@ -509,7 +509,13 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       deposit_cents: q.deposit_cents ?? null,
       ...(ew.olderServer
         ? {}
-        : { deposit_pct: q.deposit_pct ?? null, deposit_mode: q.deposit_mode ?? null }),
+        : {
+            deposit_pct: q.deposit_pct ?? null,
+            deposit_mode: q.deposit_mode ?? null,
+            // Round 21: on the version, never in it.
+            deposit_taken_on: q.deposit_taken_on ?? null,
+            start_date: q.start_date ?? null,
+          }),
       ...(q.extra as object | undefined),
     }
   }
@@ -521,6 +527,52 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
       ids.flatMap((id) => quoteSummary(id) ?? []),
     )
   })
+  // Round 21 (docs/backend.md, "Deposit taken and start date"): on the job's latest version.
+  const progressRpc = (
+    route: Route,
+    act: (q: Record<string, unknown>, body: Record<string, unknown>) => string,
+  ) => {
+    const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>
+    const q = latestQuote(String(body.p_estimate_id))
+    if (!q)
+      return json(route, 200, { result: 'no_quote', deposit_taken_on: null, start_date: null })
+    const result = act(q, body)
+    return json(route, 200, {
+      result,
+      deposit_taken_on: q.deposit_taken_on ?? null,
+      start_date: q.start_date ?? null,
+    })
+  }
+  const agreed = (q: Record<string, unknown>) =>
+    ew.quoteResponses.some((r) => r.quote_version_id === q.id && r.answer === 'accepted')
+  await page.route('**/rest/v1/rpc/mark_deposit_taken', (route) =>
+    progressRpc(route, (q) => {
+      if (!agreed(q)) return 'not_agreed'
+      if (!(Number(q.deposit_cents) > 0)) return 'no_deposit'
+      q.deposit_taken_on ??= today()
+      return 'ok'
+    }),
+  )
+  await page.route('**/rest/v1/rpc/unmark_deposit_taken', (route) =>
+    progressRpc(route, (q) => {
+      q.deposit_taken_on = null
+      return 'ok'
+    }),
+  )
+  await page.route('**/rest/v1/rpc/set_start_date', (route) =>
+    progressRpc(route, (q, body) => {
+      const date = body.p_start_date == null ? null : String(body.p_start_date)
+      if (date === null) {
+        q.start_date = null
+        return 'ok'
+      }
+      if (!agreed(q)) return 'not_agreed'
+      if (date < today()) return 'past_date'
+      q.start_date = date
+      return 'ok'
+    }),
+  )
+
   await page.route('**/rest/v1/rpc/withdraw_quote', (route) => {
     const { p_estimate_id } = route.request().postDataJSON() as { p_estimate_id: string }
     let n = 0
@@ -994,7 +1046,13 @@ export async function fakeEstimates(page: Page, world: World, ew: EstimatesWorld
         option: q.option ?? null,
         deposit:
           q.deposit_cents != null ? { pct: q.deposit_pct ?? null, cents: q.deposit_cents } : null,
-        ...(ew.olderServer ? {} : { depositRule: quoteRuleRead(q) }),
+        ...(ew.olderServer
+          ? {}
+          : {
+              depositRule: quoteRuleRead(q),
+              depositTakenOn: q.deposit_taken_on ?? null,
+              startDate: q.start_date ?? null,
+            }),
         paymentPlan: q.payment_plan ?? null,
       })
     }

@@ -192,6 +192,7 @@ export function QuoteScreen({ quoteKey }: { quoteKey: QuoteKey }) {
           business={quote.business.name}
           figure={figure}
           initial={data.response}
+          startDate={data.progress?.startDate ?? null}
         />
       ) : (
         <p className="font-medium">Ring or email {quote.business.name} to accept.</p>

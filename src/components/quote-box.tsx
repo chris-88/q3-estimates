@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { useWithdrawQuote } from '@/api/quotes'
+import { summaryProgress, tracksProgress, useWithdrawQuote } from '@/api/quotes'
+import { JobProgressControls } from '@/components/job-progress'
+import { UPDATE_CLEARS, nothingOutstanding, progressNextLine } from '@/lib/progress'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { parseQuoteState, quoteStateLabel, type QuoteSummaryRow } from '@/lib/estimate'
 import { formatEuroWhole } from '@/lib/pricing'
@@ -134,7 +136,21 @@ function TraderQuoteBox({
               </p>
             </div>
           )}
-          {accepted && <p>{QUOTE_NEXT_STEP}</p>}
+          {accepted && (
+            <>
+              <p className="font-medium">
+                {progressNextLine(QUOTE_NEXT_STEP, false, null, summaryProgress(quote))}
+              </p>
+              {/* A hand-sent quote has no deposit: only the start date. */}
+              {tracksProgress(quote) && (
+                <JobProgressControls
+                  estimateId={estimateId}
+                  depositCents={null}
+                  progress={summaryProgress(quote)}
+                />
+              )}
+            </>
+          )}
         </div>
       )}
       {accepted ? (
@@ -157,6 +173,7 @@ function TraderQuoteBox({
               {firstName(customerName) ?? 'Your customer'} accepted{' '}
               {formatEuroWhole(quote.price_cents)}. An updated quote replaces it and asks again.
             </p>
+            {tracksProgress(quote) && <p>{UPDATE_CLEARS}</p>}
             <Link
               to={`/estimates/${estimateId}/quote`}
               className={cn(buttonVariants({ variant: 'outline' }), 'h-12 w-full text-base')}
@@ -256,6 +273,10 @@ function ChoiceBox({
 }) {
   const [asking, setAsking] = useState(false)
   const who = firstName(customerName)
+  // Round 21: the deposit taken and the start date move the Next line and the filled button.
+  const progress = summaryProgress(quote)
+  const hasDeposit = depositCents !== null && depositCents > 0
+  const settled = nothingOutstanding(hasDeposit, progress)
   const wa = phone ? whatsAppNumber(phone) : null
   const actions: { label: string; href: string; external?: boolean }[] = []
   if (phone)
@@ -289,15 +310,30 @@ function ChoiceBox({
           <p className="bg-soft rounded-md p-3 break-words whitespace-pre-line">{message}</p>
         </div>
       )}
-      <p>{choiceNextLine(depositRule, depositCents)}</p>
+      <p className="font-medium">
+        {progressNextLine(
+          choiceNextLine(depositRule, depositCents),
+          hasDeposit,
+          depositCents,
+          progress,
+        )}
+      </p>
       {plan && <p className="text-muted-foreground text-sm">{traderPlanLine(plan)}</p>}
+      {tracksProgress(quote) && (
+        <JobProgressControls
+          estimateId={estimateId}
+          depositCents={depositCents}
+          progress={progress}
+        />
+      )}
       {actions.map((action, index) => (
         <a
           key={action.label}
           href={action.href}
           {...(action.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
           className={cn(
-            buttonVariants({ variant: index === 0 ? 'default' : 'outline' }),
+            // Ring stays, but is no longer filled once nothing is outstanding.
+            buttonVariants({ variant: index === 0 && !settled ? 'default' : 'outline' }),
             'h-12 w-full text-base',
           )}
         >
@@ -321,6 +357,7 @@ function ChoiceBox({
           <p id="update-choice-confirm" className="font-medium">
             {updateAfterChoiceAsk(customerName, optionName, quote.price_cents)}
           </p>
+          {tracksProgress(quote) && <p>{UPDATE_CLEARS}</p>}
           <Link
             to={`/estimates/${estimateId}/quote`}
             className={cn(buttonVariants({ variant: 'outline' }), 'h-12 w-full text-base')}

@@ -373,6 +373,7 @@ function Reopened({
           option,
           depositCents: data.deposit?.cents ?? null,
           plan: readPlan(data.paymentPlan),
+          progress: data.progress,
           depositRule,
           answeredAt: stored.answeredAt,
           message: stored.message,

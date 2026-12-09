@@ -19,6 +19,8 @@ import {
 import { formatEuroWhole } from '@/lib/pricing'
 import { nextSteps, type DepositRule } from '@/lib/deposit'
 import { KeepCopy } from '@/components/keep-copy'
+import { NextStepsList } from '@/components/next-steps'
+import { NO_PROGRESS, stepsWithProgress, type JobProgress } from '@/lib/progress'
 import type { QuoteKey } from '@/api/quotes'
 import { HowYoudPay } from '@/components/plan-view'
 import type { PlanLine } from '@/lib/plan'
@@ -387,6 +389,8 @@ export type ChosenView = {
   depositRule: DepositRule | null
   /** Round 19: the payment plan (null: none, as before). */
   plan?: PlanLine[] | null
+  /** Round 21: what the tradesman has marked (absent: nothing, as before). */
+  progress?: JobProgress
   answeredAt: string
   message: string | null
   inclusions: string[]
@@ -418,7 +422,12 @@ export function ChosenQuote({
   }, [takeFocus])
   const { business, option } = view
   const plan = view.plan ?? null
-  const steps = nextSteps(business.name, option.name, view.depositRule, view.depositCents, plan)
+  const steps = stepsWithProgress(
+    nextSteps(business.name, option.name, view.depositRule, view.depositCents, plan),
+    business.name,
+    plan ? (plan.find((l) => l.key === 'deposit')?.cents ?? view.depositCents) : view.depositCents,
+    view.progress ?? NO_PROGRESS,
+  )
   // In the extended window (round 17) the good-until date may have passed: say so, never hide it.
   const [today] = useState(() => dublinDate(new Date()))
   const lapsed = view.validUntil < today
@@ -464,13 +473,7 @@ export function ChosenQuote({
         <h2 id={`${id}-next`} className="text-title font-medium">
           What happens next
         </h2>
-        <ol className="flex flex-col gap-1.5 pl-6">
-          {steps.map((step) => (
-            <li key={step} className="list-decimal">
-              {step}
-            </li>
-          ))}
-        </ol>
+        <NextStepsList steps={steps} />
       </section>
       {plan && <HowYoudPay lines={plan} />}
       {view.message && (
