@@ -172,19 +172,21 @@ test('25% on a €9,500 job: the slider, the confirm, the customer, his next ste
   await both(page, 'customer-confirm-25')
   await page.getByRole('button', { name: 'Send: I choose Upgraded' }).click()
   await expect(
-    page.getByText(/^A 25% deposit of €2,500 is required to get a start date\./),
+    page.getByText(/^Pay the 25% deposit of €2,500 to Pat Sample Plumbing\./),
   ).toBeVisible()
   await view(page, token)
   await expect(page.getByRole('region', { name: 'Quote: Upgraded' })).toBeVisible()
-  await expect(page.getByText(/^A 25% deposit of €2,500 is required/)).toBeVisible()
+  await expect(page.getByText(/^Pay the 25% deposit of €2,500 to/)).toBeVisible()
   await both(page, 'customer-reopened-25', true)
 
   await page.goto('/#/home')
   const card = page.getByRole('region', { name: /chose Upgraded for Bathroom refit/ })
-  await expect(card).toContainText('Next: take the 25% deposit (€2,500) and agree a start date.')
+  await expect(card).toContainText(
+    'Next: ring to take the 25% deposit (€2,500) and agree a start date.',
+  )
   await card.getByRole('link').click()
   await expect(
-    page.getByText('Next: take the 25% deposit (€2,500) and agree a start date.'),
+    page.getByText('Next: ring to take the 25% deposit (€2,500) and agree a start date.'),
   ).toBeVisible()
   await both(page, 'job-deposit-25')
 
@@ -221,13 +223,11 @@ test('the cost of materials on a detailed job: one amount, never the word to the
   await expect(page.locator('main')).not.toContainText(/material/i)
   await both(page, 'customer-confirm-materials')
   await page.getByRole('button', { name: 'Send: I choose Premium' }).click()
-  await expect(
-    page.getByText(/^A deposit of €1,200 is required to get a start date\./),
-  ).toBeVisible()
+  await expect(page.getByText(/^Pay the deposit of €1,200 to Pat Sample Plumbing\./)).toBeVisible()
   await expect(page.locator('main')).not.toContainText(/material/i)
   await page.goto('/#/home')
   await expect(page.getByRole('region', { name: /chose Premium for/ })).toContainText(
-    'Next: take the deposit (€1,200) and agree a start date.',
+    'Next: ring to take the deposit (€1,200) and agree a start date.',
   )
 })
 
@@ -258,7 +258,7 @@ test('no deposit at 0%: the sentence goes everywhere', async ({ page }) => {
   await expect(page.getByText(/deposit/i)).toHaveCount(0)
   await page.goto('/#/home')
   const card = page.getByRole('region', { name: /chose Standard for/ })
-  await expect(card).toContainText('Next: agree a start date.')
+  await expect(card).toContainText('Next: ring to agree a start date.')
   await expect(card).not.toContainText(/deposit/i)
 })
 
@@ -275,6 +275,6 @@ test('a server without the rule: the page reads as today (10%)', async ({ page }
   await page.getByRole('button', { name: 'Send: I choose Upgraded' }).click()
   await page.goto('/#/home')
   await expect(page.getByRole('region', { name: /chose Upgraded for/ })).toContainText(
-    'Next: take the 10% deposit (€1,000) and agree a start date.',
+    'Next: ring to take the 10% deposit (€1,000) and agree a start date.',
   )
 })

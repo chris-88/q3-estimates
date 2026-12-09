@@ -186,10 +186,10 @@ describe('three options, the tradesman after a choice', () => {
     expect(choiceChipLabel('Upgraded')).toBe('Chose Upgraded')
     expect(choiceChipLabel(null)).toBe('Chose an option')
     expect(traderChoiceLine('Aoife Byrne', 'Upgraded', 1000000, 'Q-0001')).toBe(
-      'Aoife chose Upgraded: €10,000. Quote Q-0001 has been sent.',
+      'Aoife chose Upgraded: €10,000. They have quote Q-0001 on their link.',
     )
     expect(choiceNextLine(null, 100000)).toBe(
-      'Next: take the 10% deposit (€1,000) and agree a start date.',
+      'Next: ring to take the 10% deposit (€1,000) and agree a start date.',
     )
     expect(choiceCardLine('Aoife Byrne', 'Upgraded', 'Bathroom refit', 1000000)).toBe(
       'Aoife Byrne chose Upgraded for Bathroom refit: €10,000',

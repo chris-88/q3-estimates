@@ -7,6 +7,7 @@ import { QuoteAnswer, QuoteAnsweredBlock } from '@/components/quote-answer'
 import { LoadingBlock } from '@/components/states'
 import { Button } from '@/components/ui/button'
 import { TokenSchema, dublinDate, initialsFor, type PublicQuoteResponse } from '@/lib/estimate'
+import { KeepCopy } from '@/components/keep-copy'
 import { formatEuroWhole } from '@/lib/pricing'
 import { deadQuoteLine, quoteDate, quoteFigure } from '@/lib/quotes'
 
@@ -42,17 +43,26 @@ export function QuoteDocument({
   children?: React.ReactNode
 }) {
   const { business } = quote
-  const Title = preview ? 'h3' : 'h1'
   const sentOn = formatDay(dublinDate(new Date(quote.sentAt)))
   return (
-    <article className="flex flex-col gap-6">
+    <article className="quote-print flex flex-col gap-6">
       <SenderMark name={business.name} logoUrl={business.logoUrl} initials={business.initials} />
-      <div className="flex flex-col gap-1">
-        <p className="text-muted-foreground text-sm">
-          Quote {quote.quoteNumber} · {sentOn}
-        </p>
-        <Title className="text-section font-medium">{quote.jobTitle}</Title>
-      </div>
+      {preview ? (
+        // Inside the trader's confirm the title is not the page's heading.
+        <div className="flex flex-col gap-1">
+          <p className="text-muted-foreground text-sm">
+            Quote {quote.quoteNumber} · {sentOn}
+          </p>
+          <h3 className="text-section font-medium">{quote.jobTitle}</h3>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-1">
+          <h1 className="text-section font-medium">Here is your quote</h1>
+          <p className="text-muted-foreground text-sm">
+            Quote {quote.quoteNumber} · {sentOn} · {quote.jobTitle}
+          </p>
+        </div>
+      )}
       <section
         aria-label="Quote: the price for this work"
         className="border-action flex flex-col gap-1 rounded-md border-2 p-4"
@@ -62,6 +72,7 @@ export function QuoteDocument({
         <p className="font-medium">{quote.taxLabel}</p>
         <p className="text-sm">Good until {quoteDate(quote.validUntil)}</p>
       </section>
+      {!preview && <KeepCopy title={`Your quote from ${business.name}`} />}
       <p>
         This is one exact price, not a range. It follows the estimate {business.name} sent on{' '}
         {formatDay(quote.estimateDate)}.

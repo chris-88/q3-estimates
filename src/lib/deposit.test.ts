@@ -5,6 +5,7 @@ import {
   depositNextLine,
   depositRuleLine,
   depositSentence,
+  nextSteps,
   effectiveRule,
   forgetDeposit,
   keepDeposit,
@@ -47,14 +48,16 @@ describe("the deposit is the tradesman's choice (round 16)", () => {
 
   it('words his next step by the same rule', () => {
     expect(depositNextLine({ mode: 'percent', pct: 25 }, 250000)).toBe(
-      'Next: take the 25% deposit (€2,500) and agree a start date.',
+      'Next: ring to take the 25% deposit (€2,500) and agree a start date.',
     )
     expect(depositNextLine({ mode: 'materials' }, 120000)).toBe(
-      'Next: take the deposit (€1,200) and agree a start date.',
+      'Next: ring to take the deposit (€1,200) and agree a start date.',
     )
-    expect(depositNextLine({ mode: 'percent', pct: 0 }, 0)).toBe('Next: agree a start date.')
+    expect(depositNextLine({ mode: 'percent', pct: 0 }, 0)).toBe(
+      'Next: ring to agree a start date.',
+    )
     expect(depositNextLine(null, 100000)).toBe(
-      'Next: take the 10% deposit (€1,000) and agree a start date.',
+      'Next: ring to take the 10% deposit (€1,000) and agree a start date.',
     )
   })
 
@@ -98,5 +101,31 @@ describe("the deposit is the tradesman's choice (round 16)", () => {
     keepDeposit('e1', { mode: 'percent', pct: 45 })
     expect(startingDeposit('e1', { mode: 'materials' })).toEqual({ mode: 'percent', pct: 45 })
     forgetDeposit('e1')
+  })
+})
+
+describe('what happens next, for the customer (round 18)', () => {
+  it('follows the deposit rule: three steps, or two with no deposit', () => {
+    expect(
+      nextSteps('Pat Sample Plumbing', 'Upgraded', { mode: 'percent', pct: 25 }, 250000),
+    ).toEqual([
+      'Pat Sample Plumbing has been told you chose Upgraded, and will be in touch.',
+      "Pay the 25% deposit of €2,500 to Pat Sample Plumbing. They'll tell you how.",
+      'Agree a start date with them.',
+    ])
+    expect(nextSteps('Pat', 'Premium', { mode: 'materials' }, 120000)[1]).toBe(
+      "Pay the deposit of €1,200 to Pat. They'll tell you how.",
+    )
+    expect(nextSteps('Pat', 'Premium', { mode: 'materials' }, 120000).join(' ')).not.toMatch(
+      /material/i,
+    )
+    expect(nextSteps('Pat', 'Standard', { mode: 'percent', pct: 0 }, 0)).toEqual([
+      'Pat has been told you chose Standard, and will be in touch.',
+      'Agree a start date with them.',
+    ])
+    // An older server: no rule, today's 10%.
+    expect(nextSteps('Pat', 'Standard', null, 95000)[1]).toBe(
+      "Pay the 10% deposit of €950 to Pat. They'll tell you how.",
+    )
   })
 })
