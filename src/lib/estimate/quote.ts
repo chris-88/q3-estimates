@@ -166,6 +166,14 @@ export const PublicQuoteResponseSchema = z.discriminatedUnion('status', [
       .nullable()
       .optional(),
     deposit: z.object({ pct: z.number().nullable(), cents: z.number() }).nullable().optional(),
+    /** Round 17: the payment plan (null on hand quotes and quotes from before). */
+    paymentPlan: z
+      .object({
+        version: z.string(),
+        lines: z.array(z.object({ key: z.string(), cents: z.number() })),
+      })
+      .nullable()
+      .optional(),
     /** Round 16: the rule the deposit follows (null without a deposit, as on a hand quote). */
     depositRule: z.object({ mode: z.string(), pct: z.number().nullable() }).nullable().optional(),
   }),

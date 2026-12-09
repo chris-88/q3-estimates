@@ -830,6 +830,71 @@ trade, { rule, materialsCents })` puts `depositRule` on the options and `deposit
 - New fields: `depositRule` on `public-estimate-view`, `public-quote` and the choose answer's
   `quote`; `deposit_pct`, `deposit_mode` on `quote_summaries()`.
 
+### A chosen quote's link lifetime (round 17)
+
+Chris, 2026-12-09 (vault `q3-estimates-three-options-brief` v1.4.0, "Ruled by Chris"); migration
+`20261209120000_chosen_quote_lifetime`.
+
+- **What was wrong:** an estimate link expires 30 days after sending (`share_links.expires_at`),
+  while a chosen quote is good for 30 days from the choice, and the customer can reach that quote
+  only through the estimate link (its own token is given to nobody). A choice on day 25 left the
+  quote unreachable from day 30.
+- **The rule, in one place** (`private.chosen_quote_read_until(valid_until)` = good-until + 30
+  days): when a choice creates the quote, the estimate link's `expires_at` moves out to the end of
+  that day, Europe/Dublin (never earlier than it was). Links chosen on before were moved once by
+  the migration. Nothing else changes: an unanswered estimate link still expires 30 days after
+  sending; withdrawing or revising still closes it; the link already holds its final answer, so no
+  new answer can be given (`conflict` with the stored one).
+- **What the customer's reads return in the extended window:** exactly what they return on a live
+  link. `public-estimate`: the landing with `response` (`answer: 'chose'`, `optionKey`) and the
+  `quote` notice. `public-estimate-view`: the estimate, `presentation`, `options`, `depositRule`,
+  `response`, `quote`, and `earlierResponse` where it applies. `public-quote { estimateToken }`:
+  status `quote` with the price, the scope, `origin: 'customer_choice'`, `option`, `deposit`,
+  `depositRule` and `response` (`accepted`) **until 30 days after good-until**, not only until
+  good-until: a quote the customer chose does not read as `expired` in that window. After it, the
+  link expires and reads `not_available` (with `answered` and the contact, round 13d). The `link`
+  preview keeps working in the window. Hand-sent quotes are unchanged: they read `expired` after
+  good-until.
+- **For the app builder:** no new fields. Show the chosen quote read-only from `public-quote
+{ estimateToken }` whenever it answers `quote`; the good-until date may be in the past in this
+  window (say so rather than hide the quote).
+
+### The payment plan (round 17)
+
+Chris, 2026-12-09 (vault `q3-estimates-three-options-brief` v1.5.0, "Payment plan on the quote");
+migration `20261209160000_payment_plan`. Options estimates only; hand-sent quotes and Q3's own
+estimates are unchanged.
+
+- **Publish** (`PublishWithOptionsRequestSchema`): optional `jobWeeks`, the job's length as the
+  tradesman says it, 0.5 to 104 in half weeks (null or absent: 4 weeks or less). It is not shown to
+  the customer.
+- **The rule** (`paymentPlan(priceCents, depositCents, jobWeeks)` in `src/lib/pricing`, version
+  `deposit-halfway-hold5-over-4-weeks-v1`): over 4 weeks, `deposit`; `halfway` = half of (price
+  minus the deposit minus 5% of the price), half-up to the cent; `completion` = the remainder, so the
+  lines always add up to the price. 4 weeks or less: `deposit`, then `balance`. A zero line is left
+  out (no `deposit` line at 0%); a deposit of 95% or more leaves nothing for a halfway payment, so
+  the plan is `deposit` and `balance`. Output is `{ version, lines: [{ key, cents }] }` with keys
+  `deposit`, `halfway`, `completion`, `balance`; no words (the app owns them).
+- **Stored** with the version's options (`options.jobWeeks`, `items[].plan`, beside the deposit
+  rule), immutable, and copied to the automatic quote (`quote_versions.payment_plan`, by a trigger
+  when `choose_option` inserts it). Versions and quotes from before have no plan.
+- **Returned** (null when there is none): the trader's `estimate_version_options` rows
+  (`items[].plan`, `jobWeeks`) and `quote_versions.payment_plan`; `public-estimate-view`
+  `options[].plan`; `public-estimate-choose` `quote.plan`; `public-quote` `paymentPlan`.
+- Worked examples: €10,000 at 10% over 6 weeks gives 1,000 / 4,250 / 4,750; at 3 weeks 1,000 /
+  9,000; €4,650 with €1,200 materials at 6 weeks 1,200 / 1,608.75 / 1,841.25; €10,000 at 0% over 6
+  weeks 4,750 / 5,250 (no deposit line); €4,650 with €1,234.57 materials at 6 weeks 1,234.57 /
+  1,591.47 / 1,823.96.
+
+### For the app builder (round 17, plan)
+
+- Send `jobWeeks` with an options publish (half weeks); preview with `buildEstimateOptions(...,
+{ rule, materialsCents, jobWeeks })`, whose `items[].plan` is what the server stores.
+- Read `plan` / `paymentPlan`; with null (older versions and quotes, hand quotes) keep today's
+  deposit-only behaviour. Print words per key: `deposit` "Deposit to get a start date",
+  `halfway` "Halfway through the job", `completion` and `balance` "When the job is finished" (the
+  brief's wording); an unknown key reads as a plain amount.
+
 ## States
 
 `ESTIMATE_STATES` (`src/lib/estimate/state.ts`, mirrored by `private.next_state` in SQL):

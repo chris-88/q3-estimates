@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { depositFor, OPTION_RULE_VERSION, optionPrices } from './index.ts'
+import {
+  depositFor,
+  OPTION_RULE_VERSION,
+  optionPrices,
+  PAYMENT_PLAN_VERSION,
+  paymentPlan,
+} from './index.ts'
 
 const cents = (basic: number) => optionPrices(basic).map((o) => o.cents)
 
@@ -99,5 +105,60 @@ describe('three options from the basic', () => {
     expect(() => depositFor(950_000, { mode: 'materials' }, 0)).toThrow()
     // No rule: 10% (every version sent before)
     expect(depositFor(950_000)).toEqual({ pct: 10, cents: 95_000 })
+  })
+
+  it('round 17: the payment plan, hand-worked', () => {
+    const lines = (price: number, deposit: number, weeks: number | null) =>
+      paymentPlan(price, deposit, weeks).lines.map((l) => [l.key, l.cents])
+    // €10,000 at 10% over 6 weeks: 1,000 / (10,000 - 1,000 - 500) / 2 = 4,250 / 4,750
+    expect(lines(1_000_000, 100_000, 6)).toEqual([
+      ['deposit', 100_000],
+      ['halfway', 425_000],
+      ['completion', 475_000],
+    ])
+    expect(paymentPlan(1_000_000, 100_000, 6).version).toBe(PAYMENT_PLAN_VERSION)
+    // The same at 3 weeks, at exactly 4, and with no length: deposit and balance
+    for (const weeks of [3, 4, null])
+      expect(lines(1_000_000, 100_000, weeks)).toEqual([
+        ['deposit', 100_000],
+        ['balance', 900_000],
+      ])
+    // 4.5 weeks counts as over 4
+    expect(lines(1_000_000, 100_000, 4.5).map((l) => l[0])).toEqual([
+      'deposit',
+      'halfway',
+      'completion',
+    ])
+    // €4,650 with €1,200 materials at 6 weeks: (4,650 - 1,200 - 232.50) / 2 = 1,608.75; 1,841.25
+    expect(lines(465_000, 120_000, 6)).toEqual([
+      ['deposit', 120_000],
+      ['halfway', 160_875],
+      ['completion', 184_125],
+    ])
+    // 0% at 6 weeks: no deposit line; (10,000 - 500) / 2 = 4,750; 5,250
+    expect(lines(1_000_000, 0, 6)).toEqual([
+      ['halfway', 475_000],
+      ['completion', 525_000],
+    ])
+    // Awkward cents: €4,650 with €1,234.57 materials: 3,182.93 / 2 = 1,591.465 -> 1,591.47; 1,823.96
+    expect(lines(465_000, 123_457, 6)).toEqual([
+      ['deposit', 123_457],
+      ['halfway', 159_147],
+      ['completion', 182_396],
+    ])
+    // A deposit of 95% or more leaves nothing for a halfway payment: deposit and balance
+    expect(lines(1_000_000, 950_000, 6)).toEqual([
+      ['deposit', 950_000],
+      ['balance', 50_000],
+    ])
+    // 100% deposit: one line
+    expect(lines(1_000_000, 1_000_000, 6)).toEqual([['deposit', 1_000_000]])
+    // Always adds up
+    for (const [p, d, w] of [
+      [465_000, 123_457, 6],
+      [10_500, 2_625, 9],
+      [99_900, 0, 5],
+    ] as const)
+      expect(paymentPlan(p, d, w).lines.reduce((n, l) => n + l.cents, 0)).toBe(p)
   })
 })

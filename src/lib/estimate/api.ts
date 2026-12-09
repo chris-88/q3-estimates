@@ -371,6 +371,14 @@ export const PublicViewResponseSchema = z.discriminatedUnion('status', [
            * rule (`depositRule`); `pct` is null for the materials rule, and 0% gives 0.
            */
           deposit: z.object({ pct: z.number().nullable(), cents: z.number() }).optional(),
+          /** Round 17: the payment plan for this option (null on versions from before). */
+          plan: z
+            .object({
+              version: z.string(),
+              lines: z.array(z.object({ key: z.string(), cents: z.number() })),
+            })
+            .nullable()
+            .optional(),
         }),
       )
       .optional(),

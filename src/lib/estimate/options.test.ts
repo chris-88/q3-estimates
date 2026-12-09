@@ -160,4 +160,33 @@ describe('the options on an estimate', () => {
     expect(depositRuleRead({ mode: 'materials' })).toEqual({ mode: 'materials', pct: null })
     expect(depositRuleRead({ mode: 'percent', pct: 25 })).toEqual({ mode: 'percent', pct: 25 })
   })
+
+  it('round 17: each option carries its plan from the job length; the publish takes half weeks', () => {
+    const words = defaultOptionWords('general')
+    const o = buildEstimateOptions(1_000_000, words, 'general', { jobWeeks: 6 })
+    expect(o.jobWeeks).toBe(6)
+    expect(o.items[0]!.plan.lines.map((l) => l.cents)).toEqual([100_000, 425_000, 475_000])
+    expect(
+      buildEstimateOptions(1_000_000, words, 'general').items[0]!.plan.lines.map((l) => l.key),
+    ).toEqual(['deposit', 'balance'])
+    const base = {
+      estimateId: '6f1e2d3c-4b5a-4987-8a6b-5c4d3e2f1a0b',
+      idempotencyKey: '6f1e2d3c-4b5a-4987-8a6b-5c4d3e2f1a0d',
+      confirmedLowerCents: 1,
+      confirmedUpperCents: 2,
+      channel: 'share',
+      presentation: 'options',
+    }
+    expect(PublishWithOptionsRequestSchema.safeParse({ ...base, jobWeeks: 6.5 }).success).toBe(true)
+    expect(PublishWithOptionsRequestSchema.safeParse({ ...base, jobWeeks: 6.25 }).success).toBe(
+      false,
+    )
+    expect(PublishWithOptionsRequestSchema.safeParse({ ...base, jobWeeks: 0 }).success).toBe(false)
+    expect(PublishWithOptionsRequestSchema.safeParse({ ...base, jobWeeks: 105 }).success).toBe(
+      false,
+    )
+    expect(PublishWithOptionsRequestSchema.safeParse({ ...base, jobWeeks: null }).success).toBe(
+      true,
+    )
+  })
 })

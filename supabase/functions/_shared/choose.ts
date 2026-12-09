@@ -59,6 +59,8 @@ export async function handlePublicChoose(
   // The quote a pick sends: the estimate as sent, at the option's stored price. Built here, the
   // price checked again in SQL against the stored option.
   let quoteSnapshot: unknown = {}
+  // Round 17: the stored options give the chosen option's plan for the answer.
+  let storedOptions: { key: string; plan?: unknown }[] = []
   const now = deps.now()
   const validUntil = dublinDatePlus(now, QUOTE_DEFAULT_VALID_DAYS)
   if (choice !== 'declined') {
@@ -67,6 +69,7 @@ export async function handlePublicChoose(
     if (link.presentation !== 'options') return fail('not_options', 409)
     const sent = PublicSnapshotSchema.safeParse(link.snapshot)
     const options = EstimateOptionsSchema.safeParse(link.options)
+    if (options.success) storedOptions = options.data.items
     const item = options.success ? options.data.items.find((i) => i.key === choice) : undefined
     if (!sent.success || !item) return ok(NOT_AVAILABLE)
     const snapshot = QuoteSnapshotSchema.safeParse({
@@ -112,7 +115,13 @@ export async function handlePublicChoose(
         message: r.message,
         answeredAt: r.answeredAt,
       }
-      const quote = r.quote ? { quote: quoteOut(r.quote) } : {}
+      if (r.quote && storedOptions.length === 0) {
+        const link = await deps.db.linkOptions(tokenHash).catch(() => null)
+        const options = EstimateOptionsSchema.safeParse(link?.options)
+        if (options.success) storedOptions = options.data.items
+      }
+      const plan = storedOptions.find((i) => i.key === r.quote?.option.key)?.plan ?? null
+      const quote = r.quote ? { quote: { ...quoteOut(r.quote), plan } } : {}
       if (r.outcome === 'conflict') return fail('conflict', 409, { response, ...quote })
       if (r.created) deps.afterAnswer?.({ responseId: r.responseId, estimateId: r.estimateId })
       return ok(
