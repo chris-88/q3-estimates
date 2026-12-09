@@ -191,6 +191,8 @@ async function present(read: QuoteRead, deps: PublicQuoteDeps) {
     option: read.option ?? null,
     deposit: read.deposit ?? null,
     paymentPlan: read.paymentPlan ?? null,
+    depositTakenOn: read.depositTakenOn ?? null,
+    startDate: read.startDate ?? null,
     depositRule: read.deposit
       ? {
           mode: read.depositMode ?? 'percent',

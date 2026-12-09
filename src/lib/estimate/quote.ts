@@ -176,6 +176,9 @@ export const PublicQuoteResponseSchema = z.discriminatedUnion('status', [
       .optional(),
     /** Round 16: the rule the deposit follows (null without a deposit, as on a hand quote). */
     depositRule: z.object({ mode: z.string(), pct: z.number().nullable() }).nullable().optional(),
+    /** Round 21: the day the tradesman marked the deposit taken, and the start date (YYYY-MM-DD). */
+    depositTakenOn: z.string().nullable().optional(),
+    startDate: z.string().nullable().optional(),
   }),
   z.object({
     status: z.literal('expired'),
@@ -239,6 +242,9 @@ export const QuoteSummaryRowSchema = z.looseObject({
   message: z.string().nullable(),
   answered_at: z.string().nullable(),
   seen_at: z.string().nullable(),
+  /** Round 21 (absent from an older server). */
+  deposit_taken_on: z.string().nullable().optional(),
+  start_date: z.string().nullable().optional(),
 })
 export type QuoteSummaryRow = z.infer<typeof QuoteSummaryRowSchema>
 
@@ -273,3 +279,19 @@ export function maskEmail(address: string): string {
   if (at < 1) return '••••'
   return `${address[0]}••••${address.slice(at)}`
 }
+
+/** Round 21: the answer of mark_deposit_taken, unmark_deposit_taken and set_start_date. */
+export const JOB_PROGRESS_RESULTS = [
+  'ok',
+  'no_quote',
+  'not_agreed',
+  'no_deposit',
+  'past_date',
+] as const
+export const JobProgressResultSchema = z.looseObject({
+  /** Open: a refusal this build does not know reads as not done. */
+  result: z.string(),
+  deposit_taken_on: z.string().nullable(),
+  start_date: z.string().nullable(),
+})
+export type JobProgressResult = z.infer<typeof JobProgressResultSchema>
