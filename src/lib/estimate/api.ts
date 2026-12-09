@@ -44,6 +44,10 @@ export const ERROR_CODES = [
   'bridge_unavailable',
   // Round 13 (additive): an answer before the estimate was viewed.
   'not_viewed',
+  // Round 20 (additive): Email me a copy.
+  'bad_email',
+  'email_limit',
+  'email_not_sent',
   // Round 15 (additive): three options.
   'not_options',
   'options_estimate',

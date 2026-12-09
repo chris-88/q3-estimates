@@ -255,6 +255,10 @@ export function createDb(): Db {
         where l.id = ${linkId}`
       return r?.options ?? null
     },
+    async claimQuoteEmail(linkId, limit) {
+      const [r] = await q`select private.claim_quote_email(${linkId}, ${limit}) as ok`
+      return r?.ok === true
+    },
     async pushClaim(kind, ref) {
       const [r] = await q`select private.push_claim(${kind}, ${ref}) as p`
       const v = r?.p as Record<string, unknown> | null

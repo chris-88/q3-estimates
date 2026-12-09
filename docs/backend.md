@@ -958,6 +958,54 @@ generate-vapid-keys` prints the first two. Any unset or malformed: nothing is cl
   its endpoint is among his `push_subscriptions` rows.
 - A payload field this build does not know is ignored; without `url`, open Home.
 
+## Email me a copy (round 20)
+
+Vault `q3-estimates-three-options-brief` v1.6.0, "Email me a copy", and `q3-ux-review-10`
+mock panels 3 and 4. Migration `20261209220000_quote_email`.
+
+### `public-quote-email` (anon key)
+
+- **Request** (`PublicQuoteEmailRequestSchema`): `{ token, email }` (the quote's own token) or
+  `{ estimateToken, email }` (the estimate token a quote was chosen on, as `public-quote` takes).
+  `email`: one address, at most 254 characters, no spaces, quotes, angle brackets or line breaks.
+- **200** `{ status: 'sent', maskedEmail }`, e.g. `"a••••@gmail.com"` (first letter, four dots,
+  the domain): the relay accepted the message.
+- **Errors:** `400 bad_email` (the address is not usable); `200 not_available` (unknown,
+  withdrawn or replaced link, or a quote the page cannot show, including an expired one; a chosen
+  quote reads in its extended window as the page does); `409 email_limit` (3 sends for this link
+  already); `502 email_not_sent` (the relay refused it, for example a 550, or mail is not set up;
+  nothing was sent, so do not say "Sent"); `429 rate_limited` (20 an hour per hashed address);
+  `400 bad_request`.
+- **The email** is built on the server from the stored quote, never from what the client sends:
+  from "<Business name> via Q3" on the stack's sender address; Reply-To the business email as
+  sent on the quote when there is one (else none, and the phone is in the body); subject "Your
+  quote from <Business>: <job>". Plain text with a simple HTML twin (everything escaped): "Here is
+  your quote Q-0001 from <Business>.", the job and option, the price and VAT line, "Good until Fri
+  8 Jan 2027", the deposit sentence as the page words it (percent: "A 10% deposit of €1,000 is
+  required to get a start date. <Business> will be in touch to arrange it."; materials: "A deposit
+  of €1,200 is required …"; zero: "<Business> will be in touch to agree a start date."; none on a
+  hand-sent quote), "How you'd pay" with the plan's lines when there is a plan ("Deposit to get a
+  start date", "Halfway through the job", "When the job is finished"), What's included, Not
+  included, "<Option> means" with its points, the note, "See it online:" with the e.q3interiors.ie
+  link of the token used, and the tradesman's name, phone and email. Words in
+  `supabase/functions/_shared/quote-copy-email.ts` (`COPY_EMAIL`).
+- **The address** is used for that one send and never stored or logged; a refusal is logged with
+  addresses cut to their domain. The count per link (`private.quote_email_sends`) holds the link and
+  the time only; a send the relay refuses still counts (it guards the relay), a refusal before
+  sending (bad address, unavailable) does not. An updated quote is a new link with its own three. Header-safe: line breaks and control characters in the business name or job title
+  become spaces, and the address and Reply-To must be plain addresses.
+- Nothing goes to the tradesman (no email, no push).
+
+### For the app builder (round 20)
+
+- "Email me a copy" calls `public-quote-email` with the same token form the page read the quote
+  with. On `sent`, show "Sent to <maskedEmail>." and the spam-folder line; on `email_limit`, say
+  this quote has already been emailed the most times allowed; on `bad_email`, keep the field and
+  say the address does not look right; on `email_not_sent`, say it could not be sent and offer
+  Share; `not_available` as the page does.
+- Import `PublicQuoteEmailRequestSchema`, `PublicQuoteEmailResponseSchema`, `QUOTE_EMAIL_LIMIT`
+  from `src/lib/estimate`. New error codes: `bad_email`, `email_limit`, `email_not_sent`.
+
 ## States
 
 `ESTIMATE_STATES` (`src/lib/estimate/state.ts`, mirrored by `private.next_state` in SQL):

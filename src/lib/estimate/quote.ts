@@ -244,3 +244,32 @@ export type QuoteSummaryRow = z.infer<typeof QuoteSummaryRowSchema>
 
 /** On the estimate's own public answers once a quote exists (no second token). */
 export const EstimateQuoteNoticeSchema = z.object({ quoteNumber: z.string(), sentAt: z.string() })
+
+/** Round 20: "Email me a copy" sends per quote link, in all. */
+export const QUOTE_EMAIL_LIMIT = 3
+
+/** An address the copy can go to: one plain address, no spaces, quotes or angle brackets. */
+export const CopyEmailSchema = z
+  .string()
+  .trim()
+  .max(254)
+  .regex(/^[^\s<>"'(),;:\\@]+@[^\s<>"'(),;:\\@]+\.[^\s<>"'(),;:\\@]+$/)
+
+/** POST public-quote-email (anon key): by the quote's token or the estimate's, and the address. */
+export const PublicQuoteEmailRequestSchema = z.union([
+  z.object({ token: TokenSchema, email: CopyEmailSchema }),
+  z.object({ estimateToken: TokenSchema, email: CopyEmailSchema }),
+])
+
+/** 200: the relay accepted it; `maskedEmail` for "Sent to a••••@gmail.com". */
+export const PublicQuoteEmailResponseSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('sent'), maskedEmail: z.string() }),
+  z.object({ status: z.literal('not_available') }),
+])
+
+/** "a••••@gmail.com": the first letter, four dots and the domain. */
+export function maskEmail(address: string): string {
+  const at = address.lastIndexOf('@')
+  if (at < 1) return '••••'
+  return `${address[0]}••••${address.slice(at)}`
+}
